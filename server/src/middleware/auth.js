@@ -1,7 +1,7 @@
 
 import jwt from "jsonwebtoken";
-import User from "../models/User.js";
-import Employee from "../models/Employee.js";
+import User from "../modules/users/models/User.js";
+import Employee from "../modules/employees/models/Employee.js";
 
 // Authenticate user using JWT
 export const protect = async (req, res, next) => {

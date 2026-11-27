@@ -11,11 +11,11 @@ import "dotenv/config";
 import readline from "node:readline/promises";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import User from "./models/User.js";
-import Employee from "./models/Employee.js";
-import Attendance from "./models/Attendance.js";
-import DailyReport from "./models/DailyReport.js";
-import LeaveRequest from "./models/LeaveRequest.js";
+import User from "./modules/users/models/User.js";
+import Employee from "./modules/employees/models/Employee.js";
+import Attendance from "./modules/attendance/models/Attendance.js";
+import DailyReport from "./modules/daily-reports/models/DailyReport.js";
+import LeaveRequest from "./modules/leave/models/LeaveRequest.js";
 
 const args = process.argv.slice(2);
 const force = args.includes("--force");

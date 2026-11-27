@@ -1,0 +1,116 @@
+import {
+  checkInService,
+  lunchOutService,
+  lunchInService,
+  checkOutService,
+  myHistoryService,
+  listAllService,
+} from "../services/attendanceService.js";
+
+import { wrap } from "../../../shared/utils/wrap.js";
+// =====================================
+// CHECK IN
+// POST /api/attendance/check-in
+// =====================================
+
+
+export const checkIn = wrap(async (req, res) => {
+  if (!req.employee) {
+    return res.status(403).json({
+      message: "Employee profile not found.",
+    });
+  }
+
+  const result = await checkInService(req.employee);
+
+  return res.status(result.statusCode).json(result.data);
+});
+
+// =====================================
+// LUNCH OUT
+// POST /api/attendance/lunch-out
+// =====================================
+
+
+export const lunchOut = wrap(async (req, res) => {
+  if (!req.employee) {
+    return res.status(403).json({
+      message: "Employee profile not found.",
+    });
+  }
+
+  const result = await lunchOutService(req.employee._id);
+
+  return res.status(result.statusCode).json(result.data);
+});
+
+// =====================================
+// LUNCH IN
+// POST /api/attendance/lunch-in
+// =====================================
+
+
+export const lunchIn = wrap(async (req, res) => {
+  if (!req.employee) {
+    return res.status(403).json({
+      message: "Employee profile not found.",
+    });
+  }
+
+  const result = await lunchInService(req.employee._id);
+
+  return res.status(result.statusCode).json(result.data);
+});
+
+
+// =====================================
+// CHECK OUT
+// POST /api/attendance/check-out
+// =====================================
+
+export const checkOut = wrap(async (req, res) => {
+  if (!req.employee) {
+    return res.status(403).json({
+      message: "Employee profile not found.",
+    });
+  }
+
+  const result = await checkOutService(req.employee._id);
+
+  return res.status(result.statusCode).json(result.data);
+});
+
+// =====================================
+// EMPLOYEE / MANAGER PERSONAL HISTORY
+// GET /api/attendance/me
+// =====================================
+
+export const myHistory = wrap(async (req, res) => {
+  if (!req.employee) {
+    return res.status(403).json({
+      message: "Employee profile not found.",
+    });
+  }
+
+  const result = await myHistoryService(
+    req.employee._id,
+    req.query.month
+  );
+
+  return res.status(result.statusCode).json(result.data);
+});
+
+// =====================================
+// ADMIN / MANAGER ORGANISATION ATTENDANCE
+// GET /api/attendance
+// =====================================
+
+export const listAll = wrap(async (req, res) => {
+  const result = await listAllService(
+    req.query,
+    req.user.role,
+    req.employee?._id
+  );
+
+  return res.status(result.statusCode).json(result.data);
+});

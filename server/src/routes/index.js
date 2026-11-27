@@ -7,20 +7,20 @@ import {
   requireEmployeeProfile,
 } from "../middleware/auth.js";
 
-import * as auth from "../controllers/auth.js";
-import * as emp from "../controllers/employee.js";
-import * as att from "../controllers/attendance.js";
-import * as rep from "../controllers/report.js";
-import * as lv from "../controllers/leave.js";
-import * as task from "../controllers/task.js";
-import * as taskAssignment from "../controllers/taskAssignment.js";
-import * as payroll from "../controllers/payroll.js";
-import * as notification from "../controllers/notification.js";
-import * as announcement from "../controllers/announcement.js";
-import * as policy from "../controllers/policy.js";
-import * as performance from "../controllers/performance.js";
+import * as auth from "../modules/auth/controllers/auth.js";
+import * as emp from "../modules/employees/controllers/employee.js";
+import * as att from "../modules/attendance/controllers/attendance.js";
+import * as rep from "../modules/reports/controllers/report.js";
+import * as lv from "../modules/leave/controllers/leave.js";
+import * as task from "../modules/tasks/controllers/task.js";
+import * as taskAssignment from "../modules/tasks/controllers/taskAssignment.js";
+import * as payroll from "../modules/payroll/controllers/payroll.js";
+import * as notification from "../modules/notifications/controllers/notification.js";
+import * as announcement from "../modules/announcements/controllers/announcement.js";
+import * as policy from "../modules/policies/controllers/policy.js";
+import * as performance from "../modules/performance/controllers/performance.js";
 import { policyUpload } from "../middleware/policyUpload.js";
-import { dashboard } from "../controllers/dashboard.js";
+import { dashboard } from "../modules/dashboard/controllers/dashboard.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
 
 const r = Router();
@@ -458,12 +458,13 @@ r.get(
 );
 
 // Employee / Manager: View published announcements only
+// HR / Manager / Employee: View published announcements
 r.get(
   "/announcements/employee",
   protect,
-  managerOrEmployee,
+  authorize("admin", "manager", "employee"),
   requireManagerProfile,
-  announcement.listAnnouncements
+  announcement.listPublishedAnnouncements
 );
 
 // HR: View individual announcement

@@ -1,0 +1,899 @@
+
+import mongoose from "mongoose";
+
+import Attendance from "../models/Attendance.js";
+import Employee from "../../employees/models/Employee.js";
+import LeaveRequest from "../../leave/models/LeaveRequest.js";
+import Notification from "../../notifications/models/Notification.js";
+
+import {
+  todayStr,
+  minutesOfDay,
+  isValidDateStr,
+  dayOfWeek,
+} from "../../../shared/utils/time.js";
+
+// =====================================
+// ATTENDANCE POLICY
+// =====================================
+
+const LATE_AFTER = 9 * 60 + 45; // 09:45 AM IST
+const MAX_LUNCH_MINUTES = 60;
+
+const HALF_DAY_MINUTES = 240;
+const FULL_DAY_MINUTES = 480;
+
+const MONTHLY_LATE_ALLOWANCE = 2;
+const INDIA_OFFSET_MINUTES = 330;
+
+const ATTENDANCE_STATUSES = [
+  "Present",
+  "Absent",
+  "Half Day",
+  "Late",
+  "Leave",
+];
+
+const isStr = (value) =>
+  typeof value === "string";
+
+const EMPLOYEE_POPULATE = {
+  path: "employee",
+  select:
+    "employeeId department designation personal.firstName personal.middleName personal.lastName user",
+  populate: {
+    path: "user",
+    select: "name email",
+  },
+};
+
+// =====================================
+// DATE HELPERS
+// =====================================
+
+// Convert YYYY-MM-DD into India timezone UTC boundaries.
+const getIndiaDayRange = (date) => {
+  const [year, month, day] = date.split("-").map(Number);
+
+  const start = new Date(
+    Date.UTC(year, month - 1, day) -
+      INDIA_OFFSET_MINUTES * 60 * 1000
+  );
+
+  const nextDay = new Date(
+    start.getTime() + 24 * 60 * 60 * 1000
+  );
+
+  const end = new Date(nextDay.getTime() - 1);
+
+  return { start, end };
+};
+
+// Calculate whole minutes between two timestamps.
+const getMinutesBetween = (start, end) => {
+  if (!start || !end) return 0;
+
+  return Math.max(
+    Math.round(
+      (new Date(end) - new Date(start)) / 60000
+    ),
+    0
+  );
+};
+
+// Calculate actual working minutes, excluding lunch.
+const getWorkingMinutes = (record, checkOutAt) => {
+  const totalMinutes = getMinutesBetween(
+    record.checkInAt,
+    checkOutAt
+  );
+
+  const lunchMinutes = Number(
+    record.lunchMinutes || 0
+  );
+
+  return Math.max(totalMinutes - lunchMinutes, 0);
+};
+
+// Determine attendance status from working duration.
+const getAttendanceStatus = (workingMinutes) => {
+  if (workingMinutes >= FULL_DAY_MINUTES) {
+    return "Present";
+  }
+
+  if (workingMinutes >= HALF_DAY_MINUTES) {
+    return "Half Day";
+  }
+
+  return "Absent";
+};
+
+// =====================================
+// MONTHLY LATE ARRIVAL HELPER
+// =====================================
+
+const getMonthlyLateCount = async (employeeId, date) => {
+  const currentMonth = date.slice(0, 7);
+
+  return Attendance.countDocuments({
+    employee: employeeId,
+    date: {
+      $gte: `${currentMonth}-01`,
+      $lte: `${currentMonth}-31`,
+    },
+    isLate: true,
+  });
+};
+
+// =====================================
+// EMPLOYEE NAME HELPER
+// =====================================
+
+const getEmployeeName = (employee) => {
+  const personal = employee.personal || {};
+
+  return (
+    [
+      personal.firstName,
+      personal.middleName,
+      personal.lastName,
+    ]
+      .filter(Boolean)
+      .join(" ") ||
+    employee.user?.name ||
+    "Employee"
+  );
+};
+
+// =====================================
+// MANAGER HIERARCHY HELPER
+// =====================================
+
+// Get all direct and indirect reports of a manager.
+const getSubordinateIds = async (managerId) => {
+  const visited = new Set([String(managerId)]);
+  const subordinateIds = [];
+
+  let currentLevel = [managerId];
+
+  while (currentLevel.length) {
+    const children = await Employee.find({
+      manager: { $in: currentLevel },
+    }).select("_id");
+
+    const nextLevel = [];
+
+    for (const child of children) {
+      const id = String(child._id);
+
+      if (!visited.has(id)) {
+        visited.add(id);
+        subordinateIds.push(child._id);
+        nextLevel.push(child._id);
+      }
+    }
+
+    currentLevel = nextLevel;
+  }
+
+  return subordinateIds;
+};
+
+
+export const checkInService = async (employee) => {
+  const date = todayStr();
+  const now = new Date();
+
+  // Late only after 09:45 AM IST.
+  const late = minutesOfDay(now) > LATE_AFTER;
+
+  try {
+    // Create attendance first.
+    const record = await Attendance.create({
+      employee: employee._id,
+      date,
+      checkInAt: now,
+      status: "Present",
+      isLate: late,
+      totalMinutes: 0,
+      workingMinutes: 0,
+      lunchMinutes: 0,
+    });
+
+    // On-time check-in.
+    if (!late) {
+      return {
+        statusCode: 201,
+        data: {
+          message: "Check-in successful. You are on time.",
+          record,
+          lateInfo: null,
+        },
+      };
+    }
+
+    // Calculate monthly late count.
+    const monthlyLateCount = await getMonthlyLateCount(
+      employee._id,
+      date
+    );
+
+    const exceededAllowance =
+      monthlyLateCount > MONTHLY_LATE_ALLOWANCE;
+
+    const remainingLates = Math.max(
+      MONTHLY_LATE_ALLOWANCE - monthlyLateCount,
+      0
+    );
+
+    // Employee details from authenticated employee profile.
+    const employeeName = getEmployeeName(employee);
+    const employeeCode = employee.employeeId || "";
+    const department = employee.department || "";
+
+    // Original warning messages.
+    let warningText;
+
+    if (exceededAllowance) {
+      warningText =
+        `You have checked in late ${monthlyLateCount} times this month. ` +
+        `Your monthly allowance of ${MONTHLY_LATE_ALLOWANCE} late check-ins has been exceeded. ` +
+        "This attendance has been flagged for HR review.";
+    } else {
+      const ordinal =
+        monthlyLateCount === 1 ? "1st" : "2nd";
+
+      warningText =
+        `This is your ${ordinal} late check-in this month. ` +
+        `${remainingLates} late allowance remaining this month.`;
+    }
+
+    // Create HR notification without affecting attendance.
+    let notificationCreated = false;
+
+    try {
+      await Notification.findOneAndUpdate(
+        {
+          recipientRole: "admin",
+          type: "LATE_ARRIVAL",
+          attendance: record._id,
+        },
+        {
+          $setOnInsert: {
+            recipientRole: "admin",
+            type: "LATE_ARRIVAL",
+
+            title: exceededAllowance
+              ? "Monthly Late Allowance Exceeded"
+              : "Employee Late Arrival",
+
+            message:
+              `${employeeName} checked in late on ${date}. ` +
+              `Monthly late count: ${monthlyLateCount}.`,
+
+            employee: employee._id,
+            attendance: record._id,
+
+            data: {
+              employeeName,
+              employeeCode,
+              department,
+              attendanceDate: date,
+              checkInAt: now,
+              monthlyLateCount,
+              allowedLates: MONTHLY_LATE_ALLOWANCE,
+              exceededAllowance,
+            },
+
+            isRead: false,
+          },
+        },
+        {
+          upsert: true,
+          new: true,
+          setDefaultsOnInsert: true,
+        }
+      );
+
+      notificationCreated = true;
+    } catch (notificationError) {
+      console.error(
+        "Late arrival notification creation failed:",
+        notificationError
+      );
+    }
+
+    return {
+      statusCode: 201,
+      data: {
+        message: "Check-in successful. You are marked late.",
+        record,
+        lateInfo: {
+          isLate: true,
+          monthlyLateCount,
+          allowedLates: MONTHLY_LATE_ALLOWANCE,
+          remainingLates,
+          exceededAllowance,
+          warningText,
+        },
+        notificationCreated,
+      },
+    };
+  } catch (error) {
+    if (error.code === 11000) {
+      const duplicateError = new Error(
+        "Already checked in today."
+      );
+
+      duplicateError.statusCode = 409;
+      throw duplicateError;
+    }
+
+    throw error;
+  }
+};
+
+
+export const lunchOutService = async (employeeId) => {
+  const record = await Attendance.findOne({
+    employee: employeeId,
+    date: todayStr(),
+  });
+
+  if (!record) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Please check in before starting lunch.",
+      },
+    };
+  }
+
+  if (record.checkOutAt) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "You have already checked out today.",
+      },
+    };
+  }
+
+  if (record.lunchOutAt && !record.lunchInAt) {
+    return {
+      statusCode: 409,
+      data: {
+        message: "Your lunch break is already in progress.",
+      },
+    };
+  }
+
+  if (record.lunchInAt) {
+    return {
+      statusCode: 409,
+      data: {
+        message: "You have already completed your lunch break today.",
+      },
+    };
+  }
+
+  const now = new Date();
+
+  if (now < record.checkInAt) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Invalid lunch start time.",
+      },
+    };
+  }
+
+  record.lunchOutAt = now;
+
+  await record.save();
+
+  return {
+    statusCode: 200,
+    data: {
+      message: "Lunch break started successfully.",
+      record,
+    },
+  };
+};
+
+
+export const lunchInService = async (employeeId) => {
+  const record = await Attendance.findOne({
+    employee: employeeId,
+    date: todayStr(),
+  });
+
+  if (!record) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Attendance record not found.",
+      },
+    };
+  }
+
+  if (record.checkOutAt) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "You have already checked out today.",
+      },
+    };
+  }
+
+  if (!record.lunchOutAt) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Please start your lunch break first.",
+      },
+    };
+  }
+
+  if (record.lunchInAt) {
+    return {
+      statusCode: 409,
+      data: {
+        message: "Lunch break has already been completed.",
+      },
+    };
+  }
+
+  const now = new Date();
+
+  if (now < record.lunchOutAt) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Invalid lunch return time.",
+      },
+    };
+  }
+
+  const lunchMinutes = getMinutesBetween(
+    record.lunchOutAt,
+    now
+  );
+
+  record.lunchInAt = now;
+  record.lunchMinutes = lunchMinutes;
+
+  // Preserve actual duration.
+  // Do not prevent the employee from returning after 60 minutes.
+  record.lunchOverLimit =
+    lunchMinutes > MAX_LUNCH_MINUTES;
+
+  await record.save();
+
+  return {
+    statusCode: 200,
+    data: {
+      message: record.lunchOverLimit
+        ? `Lunch completed in ${lunchMinutes} minutes. The permitted lunch duration is 60 minutes.`
+        : "Lunch completed successfully.",
+      record,
+      lunchOverLimit: record.lunchOverLimit,
+    },
+  };
+};
+
+
+export const checkOutService = async (employeeId) => {
+  const record = await Attendance.findOne({
+    employee: employeeId,
+    date: todayStr(),
+  });
+
+  if (!record) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Please check in first.",
+      },
+    };
+  }
+
+  if (record.checkOutAt) {
+    return {
+      statusCode: 409,
+      data: {
+        message: "Already checked out today.",
+      },
+    };
+  }
+
+  if (record.lunchOutAt && !record.lunchInAt) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Please complete your lunch break before checking out.",
+      },
+    };
+  }
+
+  const checkOutAt = new Date();
+
+  if (checkOutAt < record.checkInAt) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Invalid check-out time.",
+      },
+    };
+  }
+
+  record.checkOutAt = checkOutAt;
+
+  // Total elapsed duration, including lunch.
+  record.totalMinutes = getMinutesBetween(
+    record.checkInAt,
+    checkOutAt
+  );
+
+  // Actual working duration, excluding lunch.
+  record.workingMinutes = getWorkingMinutes(
+    record,
+    checkOutAt
+  );
+
+  // Determine attendance from actual working duration.
+  record.status = getAttendanceStatus(
+    record.workingMinutes
+  );
+
+  await record.save();
+
+  return {
+    statusCode: 200,
+    data: {
+      message: "Check-out successful.",
+      record,
+      attendanceSummary: {
+        totalMinutes: record.totalMinutes,
+        lunchMinutes: record.lunchMinutes,
+        workingMinutes: record.workingMinutes,
+        isLate: record.isLate,
+        status: record.status,
+      },
+    },
+  };
+};
+
+
+export const myHistoryService = async (employeeId, month) => {
+  if (
+    month !== undefined &&
+    (
+      typeof month !== "string" ||
+      !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)
+    )
+  ) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Month must be in YYYY-MM format.",
+      },
+    };
+  }
+
+  const filter = {
+    employee: employeeId,
+  };
+
+  if (month) {
+    const [year, monthNumber] = month
+      .split("-")
+      .map(Number);
+
+    const lastDay = new Date(
+      Date.UTC(year, monthNumber, 0)
+    ).getUTCDate();
+
+    filter.date = {
+      $gte: `${month}-01`,
+      $lte: `${month}-${String(lastDay).padStart(2, "0")}`,
+    };
+  }
+
+  const items = await Attendance.find(filter)
+    .sort({ date: -1 });
+
+  const summary = {};
+
+  for (const record of items) {
+    summary[record.status] =
+      (summary[record.status] || 0) + 1;
+
+    if (record.isLate) {
+      summary.LateArrival =
+        (summary.LateArrival || 0) + 1;
+    }
+  }
+
+  return {
+    statusCode: 200,
+    data: {
+      items,
+      summary,
+    },
+  };
+};
+
+export const listAllService = async (
+  query,
+  userRole,
+  managerEmployeeId
+) => {
+  const {
+    date,
+    employee,
+    status,
+    department,
+  } = query;
+
+  // Validate filter types.
+  if (
+    [date, employee, status, department].some(
+      (value) =>
+        value !== undefined && !isStr(value)
+    )
+  ) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Invalid filter values.",
+      },
+    };
+  }
+
+  if (date && !isValidDateStr(date)) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Date must be in YYYY-MM-DD format.",
+      },
+    };
+  }
+
+  if (
+    status &&
+    !ATTENDANCE_STATUSES.includes(status)
+  ) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Invalid attendance status.",
+      },
+    };
+  }
+
+  if (
+    employee &&
+    !mongoose.isValidObjectId(employee)
+  ) {
+    return {
+      statusCode: 400,
+      data: {
+        message: "Invalid employee ID.",
+      },
+    };
+  }
+
+  const isAdmin = userRole === "admin";
+  const isManager = userRole === "manager";
+
+  if (!isAdmin && !isManager) {
+    return {
+      statusCode: 403,
+      data: {
+        message:
+          "You are not allowed to view team attendance.",
+      },
+    };
+  }
+
+  // Build employee access scope.
+  let allowedIds = null;
+
+  if (isManager) {
+    if (!managerEmployeeId) {
+      return {
+        statusCode: 403,
+        data: {
+          message: "Manager employee profile not found.",
+        },
+      };
+    }
+
+    allowedIds = await getSubordinateIds(
+      managerEmployeeId
+    );
+  }
+
+  // Apply department restriction.
+  if (department) {
+    const departmentIds = await Employee.find({
+      department,
+    }).distinct("_id");
+
+    if (allowedIds !== null) {
+      const allowedSet = new Set(
+        allowedIds.map(String)
+      );
+
+      allowedIds = departmentIds.filter((id) =>
+        allowedSet.has(String(id))
+      );
+    } else {
+      allowedIds = departmentIds;
+    }
+  }
+
+  // Verify requested employee belongs to final access scope.
+  if (
+    employee &&
+    allowedIds !== null &&
+    !allowedIds.some(
+      (id) => String(id) === employee
+    )
+  ) {
+    return {
+      statusCode: 403,
+      data: {
+        message:
+          "You cannot access this employee's attendance.",
+      },
+    };
+  }
+
+  if (
+    allowedIds !== null &&
+    allowedIds.length === 0
+  ) {
+    return {
+      statusCode: 200,
+      data: [],
+    };
+  }
+
+  // Build attendance query.
+  const filter = {};
+
+  if (date) {
+    filter.date = date;
+  }
+
+  if (status) {
+    filter.status = status;
+  }
+
+  if (employee) {
+    filter.employee = employee;
+  } else if (allowedIds !== null) {
+    filter.employee = {
+      $in: allowedIds,
+    };
+  }
+
+  const items = await Attendance.find(filter)
+    .populate(EMPLOYEE_POPULATE)
+    .sort({ date: -1, checkInAt: -1 })
+    .limit(200);
+
+  // Calculate synthetic Absent / Leave records
+  // for past or current working days.
+  const wantsSynthetic =
+    Boolean(date) &&
+    !employee &&
+    date <= todayStr() &&
+    dayOfWeek(date) !== 0 &&
+    (!status || ["Absent", "Leave"].includes(status));
+
+  let extra = [];
+
+  if (wantsSynthetic) {
+    const { start, end } = getIndiaDayRange(date);
+
+    const empFilter = {
+      employmentStatus: {
+        $in: ["active", "probation"],
+      },
+      joiningDate: {
+        $lte: end,
+      },
+    };
+
+    if (department) {
+      empFilter.department = department;
+    }
+
+    if (allowedIds !== null) {
+      empFilter._id = {
+        $in: allowedIds,
+      };
+    }
+
+    const [
+      employees,
+      marked,
+      onLeave,
+    ] = await Promise.all([
+      Employee.find(empFilter)
+        .select(
+          "employeeId department designation personal.firstName personal.middleName personal.lastName user"
+        )
+        .populate("user", "name email"),
+
+      Attendance.find({
+        date,
+      }).distinct("employee"),
+
+      LeaveRequest.find({
+        status: "Approved",
+        startDate: { $lte: end },
+        endDate: { $gte: start },
+      }).distinct("employee"),
+    ]);
+
+    const markedSet = new Set(
+      marked.map(String)
+    );
+
+    const leaveSet = new Set(
+      onLeave.map(String)
+    );
+
+    extra = employees
+      .filter(
+        (employeeRecord) =>
+          !markedSet.has(String(employeeRecord._id))
+      )
+      .map((employeeRecord) => {
+        const isOnLeave = leaveSet.has(
+          String(employeeRecord._id)
+        );
+
+        return {
+          _id: `synthetic-${employeeRecord._id}`,
+
+          employee: {
+            _id: employeeRecord._id,
+            employeeId: employeeRecord.employeeId,
+            department: employeeRecord.department,
+            designation: employeeRecord.designation,
+            personal: employeeRecord.personal,
+
+            user: {
+              name: employeeRecord.user?.name || "-",
+              email: employeeRecord.user?.email || "",
+            },
+          },
+
+          date,
+          checkInAt: null,
+          checkOutAt: null,
+          totalMinutes: 0,
+          workingMinutes: 0,
+          lunchMinutes: 0,
+          isLate: false,
+          status: isOnLeave ? "Leave" : "Absent",
+        };
+      })
+      .filter(
+        (record) =>
+          !status || record.status === status
+      );
+  }
+
+  return {
+    statusCode: 200,
+    data: [
+      ...items,
+      ...extra,
+    ],
+  };
+};
