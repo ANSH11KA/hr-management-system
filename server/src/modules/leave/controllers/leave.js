@@ -7,6 +7,7 @@ import {
   getLeaves,
   getSubordinateIds,
   decideLeave,
+  overrideLeaveDecision,
   cancelLeaveRequest,
 } from "../services/leaveService.js";
 
@@ -254,15 +255,73 @@ export const decide = wrap(async (req, res) => {
   }
 
   try {
-    const updatedLeave = await decideLeave({
-      id,
-      status,
-      reviewNote: reviewNote.trim(),
-      userId: req.user._id,
-    });
+const updatedLeave = await decideLeave({
+  id,
+  status,
+  reviewNote: reviewNote.trim(),
+  userId: req.user._id,
+  reviewerRole: req.user.role,
+  managerEmployeeId: req.employee?._id || null,
+});
 
     return res.json({
       message: `Leave request ${status.toLowerCase()} successfully.`,
+      leave: updatedLeave,
+    });
+    } catch (error) {
+    return handleServiceError(res, error);
+  }
+});
+
+// HR overrides an already approved or rejected leave decision.
+export const overrideLeave = wrap(async (req, res) => {
+  const { id } = req.params;
+  const { status, reason } = req.body;
+
+  if (req.user.role !== "admin") {
+    return res.status(403).json({
+      message: "Only HR can override leave decisions.",
+    });
+  }
+
+  if (!mongoose.isValidObjectId(id)) {
+    return res.status(400).json({
+      message: "Invalid leave request ID.",
+    });
+  }
+
+  if (!["Approved", "Rejected"].includes(status)) {
+    return res.status(400).json({
+      message: "Status must be Approved or Rejected.",
+    });
+  }
+
+  if (
+    typeof reason !== "string" ||
+    !reason.trim()
+  ) {
+    return res.status(400).json({
+      message: "An override reason is required.",
+    });
+  }
+
+  if (reason.trim().length > 1000) {
+    return res.status(400).json({
+      message: "Override reason cannot exceed 1000 characters.",
+    });
+  }
+
+  try {
+    const updatedLeave = await overrideLeaveDecision({
+      id,
+      status,
+      reason: reason.trim(),
+      userId: req.user._id,
+      reviewerRole: req.user.role,
+    });
+
+    return res.json({
+      message: `Leave decision overridden to ${status.toLowerCase()} successfully.`,
       leave: updatedLeave,
     });
   } catch (error) {

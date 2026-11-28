@@ -1,6 +1,47 @@
 
 import mongoose from "mongoose";
 
+
+const leaveReviewSchema = new mongoose.Schema(
+  {
+    reviewer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+
+    reviewerRole: {
+      type: String,
+      enum: ["admin", "manager"],
+      required: true,
+    },
+
+    status: {
+      type: String,
+      enum: ["Approved", "Rejected"],
+      required: true,
+    },
+
+    note: {
+      type: String,
+      maxlength: 1000,
+      trim: true,
+      default: "",
+    },
+
+    reviewedAt: {
+      type: Date,
+      default: Date.now,
+    },
+
+    isOverride: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  { _id: true }
+);
+
 const leaveSchema = new mongoose.Schema(
   {
     employee: {
@@ -84,6 +125,13 @@ const leaveSchema = new mongoose.Schema(
       enum: ["Pending", "Allocated", "Reversed"],
       default: "Pending",
     },
+        // Incremented each time an approved leave is allocated.
+    // Keeps transaction idempotency keys unique across override cycles.
+    allocationVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
 
     allocatedAt: {
       type: Date,
@@ -113,6 +161,10 @@ const leaveSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    reviewHistory: {
+  type: [leaveReviewSchema],
+  default: [],
+},
   },
   { timestamps: true }
 );

@@ -1,6 +1,129 @@
 
 import mongoose from "mongoose";
 
+// =====================================================
+// TASK BREAKDOWN STEP SCHEMA
+// =====================================================
+
+const breakdownStepSchema = new mongoose.Schema(
+  {
+    order: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+
+    title: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 150,
+    },
+
+    description: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: "",
+    },
+
+    date: {
+      type: String,
+      required: true,
+      match: /^\d{4}-\d{2}-\d{2}$/,
+    },
+
+    startTime: {
+      type: String,
+      required: true,
+      match: /^([01]\d|2[0-3]):[0-5]\d$/,
+    },
+
+    endTime: {
+      type: String,
+      required: true,
+      match: /^([01]\d|2[0-3]):[0-5]\d$/,
+    },
+
+    status: {
+      type: String,
+      enum: [
+        "Incomplete",
+        "In Progress",
+        "Completed",
+        "On Hold",
+      ],
+      default: "Incomplete",
+    },
+
+    blocker: {
+      hasBlocker: {
+        type: Boolean,
+        default: false,
+      },
+
+      description: {
+        type: String,
+        trim: true,
+        maxlength: 1000,
+        default: "",
+      },
+
+      resolutionPlan: {
+        type: String,
+        trim: true,
+        maxlength: 1000,
+        default: "",
+      },
+
+      status: {
+        type: String,
+        enum: ["Open", "Resolved"],
+        default: "Open",
+      },
+
+      resolutionNote: {
+        type: String,
+        trim: true,
+        maxlength: 1000,
+        default: "",
+      },
+    },
+
+    employeeRemark: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: "",
+    },
+
+    managerRemark: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: "",
+    },
+
+    managerRemarkAt: {
+      type: Date,
+      default: null,
+    },
+
+    managerRemarkBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+  },
+  {
+    _id: true,
+  }
+);
+
+// =====================================================
+// TASK ASSIGNMENT SCHEMA
+// =====================================================
+
 const taskAssignmentSchema = new mongoose.Schema(
   {
     title: {
@@ -66,6 +189,12 @@ const taskAssignmentSchema = new mongoose.Schema(
       default: "",
     },
 
+    // Employee task breakdown steps
+    breakdown: {
+      type: [breakdownStepSchema],
+      default: [],
+    },
+
     completedAt: {
       type: Date,
       default: null,
@@ -81,6 +210,10 @@ const taskAssignmentSchema = new mongoose.Schema(
   }
 );
 
+// =====================================================
+// INDEXES
+// =====================================================
+
 taskAssignmentSchema.index({
   assignedTo: 1,
   status: 1,
@@ -91,6 +224,10 @@ taskAssignmentSchema.index({
   assignedBy: 1,
   createdAt: -1,
 });
+
+// =====================================================
+// MODEL EXPORT
+// =====================================================
 
 export default mongoose.model(
   "TaskAssignment",

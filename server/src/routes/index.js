@@ -244,6 +244,24 @@ r.patch(
   taskAssignment.updateProgress
 );
 
+// Save breakdown steps (Employee)
+r.put(
+  "/task-assignments/:id/breakdown",
+  protect,
+  employeeOnly,
+  requireEmployeeProfile,
+  taskAssignment.saveBreakdown
+);
+
+// Save remark on a breakdown step (HR / Manager)
+r.patch(
+  "/task-assignments/:id/breakdown/:stepId/manager-remark",
+  protect,
+  adminOrManager,
+  requireManagerProfile,
+  taskAssignment.saveManagerRemark
+);
+
 // Deactivate assignment (Admin / Manager)
 r.patch(
   "/task-assignments/:id/deactivate",
@@ -350,26 +368,35 @@ r.get(
   lv.listLeaves
 );
 
-// Approve leave (Admin)
+// Approve leave (Admin or reporting Manager)
 r.patch(
   "/leaves/:id/approve",
   protect,
-  admin,
+  adminOrManager,
+  requireManagerProfile,
   (req, res, next) => {
     req.body.status = "Approved";
     return lv.decide(req, res, next);
   }
 );
-
-// Reject leave (Admin)
+// Reject leave (Admin or reporting Manager)
 r.patch(
   "/leaves/:id/reject",
   protect,
-  admin,
+  adminOrManager,
+  requireManagerProfile,
   (req, res, next) => {
     req.body.status = "Rejected";
     return lv.decide(req, res, next);
   }
+);
+
+// HR: Override an already approved or rejected leave decision
+r.patch(
+  "/leaves/:id/override",
+  protect,
+  admin,
+  lv.overrideLeave
 );
 
 // =====================================

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Mail, Phone, Building2, Briefcase, CalendarDays, Hash, ShieldCheck } from "lucide-react";
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import StatusBadge from "../components/StatusBadge";
+import StatusBadge from "../components/shared/StatusBadge";
 
 const Item = ({ icon: Icon, label, value }) => (
   <div className="flex items-start gap-3 rounded-xl border border-slate-100 p-4">

@@ -390,6 +390,377 @@ export const updateProgress = wrap(async (req, res) => {
   });
 });
 
+
+
+// =====================================
+// SAVE EMPLOYEE TASK BREAKDOWN
+// Employee: Own active assignment only
+// Manager remarks are preserved from the database
+// =====================================
+
+export const saveBreakdown = wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({
+      message: "Invalid task assignment ID",
+    });
+  }
+
+  if (!req.employee) {
+    return res.status(403).json({
+      message: "Employee profile not found",
+    });
+  }
+
+  if (!Array.isArray(req.body.steps)) {
+    return res.status(400).json({
+      message: "Breakdown steps must be an array",
+    });
+  }
+
+  if (req.body.steps.length > 100) {
+    return res.status(400).json({
+      message: "A maximum of 100 breakdown steps is allowed",
+    });
+  }
+
+  const assignment = await TaskAssignment.findOne({
+    _id: req.params.id,
+    assignedTo: req.employee._id,
+    isActive: true,
+  });
+
+  if (!assignment) {
+    return res.status(404).json({
+      message: "Active task assignment not found",
+    });
+  }
+
+  if (assignment.status === "Completed") {
+    return res.status(400).json({
+      message: "Completed tasks cannot be modified",
+    });
+  }
+
+  const existingSteps = new Map(
+    assignment.breakdown.map((step) => [
+      String(step._id),
+      step,
+    ])
+  );
+
+  const allowedStatuses = [
+    "Incomplete",
+    "In Progress",
+    "Completed",
+    "On Hold",
+  ];
+
+  const allowedBlockerStatuses = ["Open", "Resolved"];
+
+  const sanitizedSteps = [];
+
+  for (let index = 0; index < req.body.steps.length; index++) {
+    const step = req.body.steps[index];
+
+    if (!step || typeof step !== "object" || Array.isArray(step)) {
+      return res.status(400).json({
+        message: `Invalid breakdown step at position ${index + 1}`,
+      });
+    }
+
+    const title =
+      typeof step.title === "string" ? step.title.trim() : "";
+
+    const description =
+      typeof step.description === "string"
+        ? step.description.trim()
+        : "";
+
+    const date =
+      typeof step.date === "string" ? step.date.trim() : "";
+
+    const startTime =
+      typeof step.startTime === "string"
+        ? step.startTime.trim()
+        : "";
+
+    const endTime =
+      typeof step.endTime === "string"
+        ? step.endTime.trim()
+        : "";
+
+    const status = step.status || "Incomplete";
+
+    if (!title || title.length > 150) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Title is required and must not exceed 150 characters`,
+      });
+    }
+
+    if (description.length > 1000) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Description must not exceed 1000 characters`,
+      });
+    }
+
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+
+    if (!dateMatch) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Date must use YYYY-MM-DD format`,
+      });
+    }
+
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
+    const parsedDate = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      parsedDate.getUTCFullYear() !== year ||
+      parsedDate.getUTCMonth() !== month - 1 ||
+      parsedDate.getUTCDate() !== day
+    ) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Invalid calendar date`,
+      });
+    }
+
+    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+    if (!timePattern.test(startTime) || !timePattern.test(endTime)) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Start and end times must use HH:mm format`,
+      });
+    }
+
+    if (endTime <= startTime) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: End time must be later than start time`,
+      });
+    }
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Invalid status`,
+      });
+    }
+
+    const blocker =
+      step.blocker && typeof step.blocker === "object"
+        ? step.blocker
+        : {};
+
+    if (
+      step.blocker !== undefined &&
+      (!step.blocker ||
+        typeof step.blocker !== "object" ||
+        Array.isArray(step.blocker))
+    ) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Invalid blocker details`,
+      });
+    }
+
+    const hasBlocker = blocker.hasBlocker ?? false;
+
+    if (typeof hasBlocker !== "boolean") {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Invalid blocker flag`,
+      });
+    }
+
+    const blockerDescription =
+      typeof blocker.description === "string"
+        ? blocker.description.trim()
+        : "";
+
+    const resolutionPlan =
+      typeof blocker.resolutionPlan === "string"
+        ? blocker.resolutionPlan.trim()
+        : "";
+
+    const resolutionNote =
+      typeof blocker.resolutionNote === "string"
+        ? blocker.resolutionNote.trim()
+        : "";
+
+    const blockerStatus = blocker.status || "Open";
+
+    if (
+      blockerDescription.length > 1000 ||
+      resolutionPlan.length > 1000 ||
+      resolutionNote.length > 1000
+    ) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Blocker fields must not exceed 1000 characters`,
+      });
+    }
+
+    if (!allowedBlockerStatuses.includes(blockerStatus)) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Invalid blocker status`,
+      });
+    }
+
+    const employeeRemark =
+      typeof step.employeeRemark === "string"
+        ? step.employeeRemark.trim()
+        : "";
+
+    if (employeeRemark.length > 1000) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Employee remark must not exceed 1000 characters`,
+      });
+    }
+
+    let existingStep = null;
+
+    if (step._id !== undefined && step._id !== null) {
+      if (!mongoose.Types.ObjectId.isValid(step._id)) {
+        return res.status(400).json({
+          message: `Step ${index + 1}: Invalid step ID`,
+        });
+      }
+
+      existingStep = existingSteps.get(String(step._id));
+
+      if (!existingStep) {
+        return res.status(400).json({
+          message: `Step ${index + 1}: Step does not belong to this assignment`,
+        });
+      }
+    }
+
+    const sanitizedStep = {
+      order: index + 1,
+      title,
+      description,
+      date,
+      startTime,
+      endTime,
+      status,
+      blocker: {
+        hasBlocker,
+        description: blockerDescription,
+        resolutionPlan,
+        status: blockerStatus,
+        resolutionNote,
+      },
+      employeeRemark,
+      managerRemark: existingStep
+        ? existingStep.managerRemark
+        : "",
+      managerRemarkAt: existingStep
+        ? existingStep.managerRemarkAt
+        : null,
+      managerRemarkBy: existingStep
+        ? existingStep.managerRemarkBy
+        : null,
+    };
+
+    if (existingStep) {
+      sanitizedStep._id = existingStep._id;
+    }
+
+    sanitizedSteps.push(sanitizedStep);
+  }
+
+  assignment.breakdown = sanitizedSteps;
+
+  await assignment.save();
+
+  return res.status(200).json({
+    message: "Task breakdown saved successfully",
+    breakdown: assignment.breakdown,
+  });
+});
+
+
+// =====================================
+// SAVE MANAGER / HR REMARK ON BREAKDOWN STEP
+// HR: Any active assignment
+// Manager: Their reporting hierarchy only
+// =====================================
+
+export const saveManagerRemark = wrap(async (req, res) => {
+  if (
+    !mongoose.Types.ObjectId.isValid(req.params.id) ||
+    !mongoose.Types.ObjectId.isValid(req.params.stepId)
+  ) {
+    return res.status(400).json({
+      message: "Invalid task assignment ID or breakdown step ID",
+    });
+  }
+
+  if (!["admin", "manager"].includes(req.user.role)) {
+    return res.status(403).json({
+      message: "You are not authorized to add manager remarks",
+    });
+  }
+
+  if (
+    typeof req.body.managerRemark !== "string" ||
+    req.body.managerRemark.trim().length > 1000
+  ) {
+    return res.status(400).json({
+      message: "Manager remark must be a string of up to 1000 characters",
+    });
+  }
+
+  const assignment = await TaskAssignment.findOne({
+    _id: req.params.id,
+    isActive: true,
+  });
+
+  if (!assignment) {
+    return res.status(404).json({
+      message: "Active task assignment not found",
+    });
+  }
+
+  if (req.user.role === "manager") {
+    if (!req.employee) {
+      return res.status(403).json({
+        message: "Manager employee profile not found",
+      });
+    }
+
+    const subordinateIds = await getSubordinateIds(
+      req.employee._id
+    );
+
+    const isSubordinate = subordinateIds.some(
+      (id) => String(id) === String(assignment.assignedTo)
+    );
+
+    if (!isSubordinate) {
+      return res.status(403).json({
+        message: "You can add remarks only to tasks assigned to your team members",
+      });
+    }
+  }
+
+  const step = assignment.breakdown.id(req.params.stepId);
+
+  if (!step) {
+    return res.status(404).json({
+      message: "Breakdown step not found",
+    });
+  }
+
+  step.managerRemark = req.body.managerRemark.trim();
+  step.managerRemarkAt = new Date();
+  step.managerRemarkBy = req.user._id;
+
+  await assignment.save();
+
+  return res.status(200).json({
+    message: "Manager remark saved successfully",
+    breakdown: assignment.breakdown,
+  });
+});
+
 // =====================================
 // DEACTIVATE TASK ASSIGNMENT
 // Admin: Any assignment

@@ -24,8 +24,8 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import Alert from "../components/Alert";
-import StatusBadge from "../components/StatusBadge";
+import Alert from "../components/shared/Alert";
+import StatusBadge from "../components/shared/StatusBadge";
 
 // --------------------------------------------------
 // Date helpers

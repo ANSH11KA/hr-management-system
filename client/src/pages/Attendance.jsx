@@ -25,8 +25,8 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import StatusBadge from "../components/StatusBadge";
-import Alert from "../components/Alert";
+import StatusBadge from "../components/shared/StatusBadge";
+import Alert from "../components/shared/Alert";
 
 const TZ = "Asia/Kolkata";
 
