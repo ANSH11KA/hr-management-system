@@ -12,7 +12,7 @@ import { AnnouncementBox } from "../components/dashboard/AnnouncementBox";
 import { PeopleCards } from "../components/dashboard/PeopleCards";
 import { AttendanceCards } from "../components/dashboard/AttendanceCards";
 import { adminStats, managerStats } from "../components/dashboard/statConfig";
-import { leaveRow, reportRow } from "../components/dashboard/listRows";
+import { leaveRow, reportRow } from "../components/dashboard/ListRows";
 
 // ---------- main ----------
 export default function Dashboard() {
