@@ -28,8 +28,8 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import StatusBadge from "../components/StatusBadge";
-import Alert from "../components/Alert";
+import StatusBadge from "../components/shared/StatusBadge";
+import Alert from "../components/shared/Alert";
 
 const emptyForm = {
   leaveType: "Casual",
@@ -97,18 +97,18 @@ const getRequestedDays = (row) => {
 const getEmployeeName = (row) =>
   row.employee?.personal
     ? [
-        row.employee.personal.firstName,
-        row.employee.personal.middleName,
-        row.employee.personal.lastName,
-      ]
-        .filter(Boolean)
-        .join(" ") ||
-      row.employee?.user?.name ||
-      row.employee?.name ||
-      "Employee"
+      row.employee.personal.firstName,
+      row.employee.personal.middleName,
+      row.employee.personal.lastName,
+    ]
+      .filter(Boolean)
+      .join(" ") ||
+    row.employee?.user?.name ||
+    row.employee?.name ||
+    "Employee"
     : row.employee?.user?.name ||
-      row.employee?.name ||
-      "Employee";
+    row.employee?.name ||
+    "Employee";
 
 const getEmployeeId = (row) =>
   row.employee?.employeeId ||
@@ -291,8 +291,8 @@ export default function Leaves() {
 
     const request = reviewer
       ? api.get("/leaves", {
-          params: status ? { status } : {},
-        })
+        params: status ? { status } : {},
+      })
       : api.get("/leaves/me");
 
     request
@@ -505,7 +505,7 @@ export default function Leaves() {
 
   // Admin decision: approve or reject.
   const decide = async (id, action) => {
-    if (!admin || busyId) return;
+    if (!reviewer || busyId) return;
 
     const actionLabel =
       action === "approve" ? "approval" : "rejection";
@@ -546,6 +546,68 @@ export default function Leaves() {
     }
   };
 
+  // HR override: change an existing Approved or Rejected decision.
+  const overrideDecision = async (row) => {
+    if (!admin || busyId) return;
+
+    const newStatus =
+      row.status === "Approved" ? "Rejected" : "Approved";
+
+    const confirmed = window.confirm(
+      `Are you sure you want to override this leave decision to ${newStatus}?`
+    );
+
+    if (!confirmed) return;
+
+    const reason = window.prompt(
+      `Enter the mandatory reason for overriding this decision to ${newStatus}:`
+    );
+
+    if (reason === null) return;
+
+    if (!reason.trim()) {
+      setMsg({
+        type: "error",
+        text: "An override reason is required.",
+      });
+      return;
+    }
+
+    if (reason.trim().length > 1000) {
+      setMsg({
+        type: "error",
+        text: "Override reason cannot exceed 1000 characters.",
+      });
+      return;
+    }
+
+    setBusyId(row._id);
+    setMsg({
+      type: "",
+      text: "",
+    });
+
+    try {
+      await api.patch(`/leaves/${row._id}/override`, {
+        status: newStatus,
+        reason: reason.trim(),
+      });
+
+      setMsg({
+        type: "ok",
+        text: `Leave decision successfully overridden to ${newStatus}.`,
+      });
+
+      setReloadKey((key) => key + 1);
+    } catch (error) {
+      setMsg({
+        type: "error",
+        text: errMsg(error),
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
   // Employee cancellation.
   const cancel = async (id) => {
     if (busyId) return;
@@ -1110,18 +1172,16 @@ export default function Leaves() {
                 key={value}
                 type="button"
                 onClick={() => setTab(value)}
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${
-                  active
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                }`}
+                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${active
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
               >
                 {value}
 
                 <span
-                  className={`ml-2 text-xs ${
-                    active ? "text-indigo-100" : "text-slate-400"
-                  }`}
+                  className={`ml-2 text-xs ${active ? "text-indigo-100" : "text-slate-400"
+                    }`}
                 >
                   {value === "All" ? rows.length : count(value)}
                 </span>
@@ -1370,13 +1430,12 @@ export default function Leaves() {
                         label="Leave duration"
                         value={
                           row.dayType === "HalfDay"
-                            ? `Half Day (${
-                                row.halfDaySession === "FirstHalf"
-                                  ? "First Half"
-                                  : row.halfDaySession === "SecondHalf"
-                                    ? "Second Half"
-                                    : "Session not specified"
-                              })`
+                            ? `Half Day (${row.halfDaySession === "FirstHalf"
+                              ? "First Half"
+                              : row.halfDaySession === "SecondHalf"
+                                ? "Second Half"
+                                : "Session not specified"
+                            })`
                             : `${leaveDays} day(s)`
                         }
                         icon={CalendarClock}
@@ -1450,20 +1509,21 @@ export default function Leaves() {
                 )}
 
                 {/* Action footer */}
-                {(admin && isPending) ||
-                (!reviewer && isPending) ||
-                (manager && isPending) ? (
+                {(admin &&
+                  (isPending || ["Approved", "Rejected"].includes(row.status))) ||
+                  (!reviewer && isPending) ||
+                  (manager && isPending) ? (
                   <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div className="text-xs text-slate-500">
                       {admin
                         ? "Review this application and record your decision."
                         : manager
-                          ? "This request is awaiting HR review."
+                          ? "Review this request from your reporting employee."
                           : "You can cancel this request while it is pending."}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {admin && isPending && (
+                      {reviewer && isPending && (
                         <>
                           <button
                             type="button"
@@ -1517,11 +1577,25 @@ export default function Leaves() {
                         </button>
                       )}
 
-                      {manager && isPending && (
-                        <span className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
-                          HR review required
-                        </span>
-                      )}
+                      {admin &&
+                        ["Approved", "Rejected"].includes(row.status) && (
+                          <button
+                            type="button"
+                            disabled={isBusy || !!busyId}
+                            onClick={() => overrideDecision(row)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-white px-4 py-2.5 text-xs font-semibold text-amber-700 transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {isBusy ? (
+                              <RefreshCw
+                                size={14}
+                                className="animate-spin"
+                              />
+                            ) : (
+                              <RefreshCw size={14} />
+                            )}
+                            Override decision
+                          </button>
+                        )}
                     </div>
                   </div>
                 ) : null}

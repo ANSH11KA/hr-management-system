@@ -1,0 +1,1118 @@
+
+
+import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
+import fs from "fs";
+import path from "path";
+
+import User from "../../../modules/users/models/User.js";
+import Employee from "../../../modules/employees/models/Employee.js";
+
+import { wrap } from "../../../shared/utils/wrap.js";
+
+import {
+  validateManager,
+  belongsToManager,
+  getManagerHierarchy,
+  safeEmployeePopulate,
+} from "../services/employeeService.js";
+
+import {
+  isStr,
+  cleanText,
+  parseObject,
+  parseArray,
+  normalizePersonal,
+  normalizeBank,
+  normalizePersonalPatch,
+  normalizeBankPatch,
+  makeEmployeeName,
+} from "../utils/employeeUtils.js";
+
+import {
+  decrypt,
+  prepareSensitiveFields,
+  decryptPrivateFields,
+  decryptEmployeeSubdocuments,
+} from "../utils/employeeEncryption.js";
+
+import {
+  validateProfile,
+  validatePhone,
+  validateJoiningDate,
+} from "../utils/employeeValidation.js";
+
+import {
+  PRIVATE_UPLOAD_DIR,
+  getUploadedFile,
+  getUploadedDocuments,
+  cleanupUploadedFiles,
+  removePrivateFile,
+  uploadedFileMetadata,
+  uploadedDocumentMetadata,
+  rejectWithCleanup,
+} from "../utils/employeeFileUtils.js";
+
+
+
+// --------------------------------------------------
+// CONSTANTS AND PRIVATE UPLOAD DIRECTORY
+// --------------------------------------------------
+
+const ACTIVE_STATUSES = ["active", "probation"];
+
+const EMPLOYMENT_STATUSES = [
+  "active",
+  "probation",
+  "terminated",
+  "inactive",
+];
+
+const USER_ROLES = ["admin", "manager", "employee"];
+
+// --------------------------------------------------
+// CREATE EMPLOYEE / MANAGER
+// --------------------------------------------------
+
+export const createEmployee = wrap(async (req, res) => {
+  const body = req.body || {};
+
+  const personal = normalizePersonal(
+    parseObject(body.personal)
+  );
+
+  const contact = parseObject(body.contact);
+  const bank = normalizeBank(
+    parseObject(body.bank)
+  );
+
+  const socialMedia = parseObject(
+    body.socialMedia
+  );
+
+  const emergencyContact = parseObject(
+    body.emergencyContact
+  );
+
+  const previousEmployment = parseObject(
+    body.previousEmployment
+  );
+
+  const education = parseArray(body.education);
+
+  const {
+    email,
+    password,
+    role,
+    employeeId,
+    phone,
+    department,
+    designation,
+    joiningDate,
+    manager,
+    employmentType,
+    workLocation,
+    probationMonths,
+    salary,
+  } = body;
+
+  if (
+    !isStr(email) ||
+    !email.trim() ||
+    !isStr(password) ||
+    password.length < 8 ||
+    !isStr(employeeId) ||
+    !employeeId.trim() ||
+    !isStr(department) ||
+    !department.trim() ||
+    !joiningDate
+  ) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Name, email, password, employee ID, department and joining date are required."
+    );
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid email address."
+    );
+  }
+
+  const name = makeEmployeeName(personal);
+
+  if (!name) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Employee first name and last name are required."
+    );
+  }
+
+  const profileError = validateProfile(
+    personal,
+    bank,
+    education
+  );
+
+  if (profileError) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      profileError
+    );
+  }
+
+  if (!validateJoiningDate(joiningDate)) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid joining date."
+    );
+  }
+
+  if (!validatePhone(phone)) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid phone number."
+    );
+  }
+
+  if (
+    salary !== "" &&
+    salary != null &&
+    (
+      !Number.isFinite(Number(salary)) ||
+      Number(salary) < 0
+    )
+  ) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid salary."
+    );
+  }
+
+  if (probationMonths !== "" &&
+      probationMonths != null &&
+      (
+        !Number.isInteger(Number(probationMonths)) ||
+        Number(probationMonths) < 0
+      )
+  ) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid probation duration."
+    );
+  }
+
+  if (manager) {
+    const managerError = await validateManager(
+      null,
+      manager
+    );
+
+    if (managerError) {
+      return rejectWithCleanup(
+        req,
+        res,
+        400,
+        managerError
+      );
+    }
+  }
+
+  const accountRole =
+    USER_ROLES.includes(role) && role !== "admin"
+      ? role
+      : "employee";
+
+  const encrypted = prepareSensitiveFields(
+    personal,
+    bank
+  );
+
+  const profileFile = getUploadedFile(
+    req.files,
+    "profilePicture"
+  );
+
+  const documentFiles = getUploadedDocuments(
+    req.files
+  );
+
+  const documentTypes = parseArray(
+    body.documentTypes
+  );
+
+  let user;
+  let employee;
+
+  try {
+    user = await User.create({
+      name,
+      email: email.trim().toLowerCase(),
+      role: accountRole,
+      passwordHash: await bcrypt.hash(
+        password,
+        10
+      ),
+    });
+
+    employee = await Employee.create({
+      employeeId: employeeId.trim(),
+      user: user._id,
+
+      phone: cleanText(phone) || undefined,
+      department: department.trim(),
+      designation: cleanText(designation),
+      joiningDate: new Date(joiningDate),
+      manager: manager || null,
+
+      personal: encrypted.personal,
+      contact,
+      bank: encrypted.bank,
+      socialMedia,
+      education,
+      emergencyContact,
+      previousEmployment,
+
+      employmentType:
+        employmentType || "Full-time",
+
+      workLocation: cleanText(workLocation),
+
+      probationMonths:
+        Number(probationMonths) || 0,
+
+      salary:
+        salary === "" || salary == null
+          ? null
+          : Number(salary),
+
+      profilePicture: profileFile
+        ? uploadedFileMetadata(profileFile)
+        : undefined,
+
+      documents: documentFiles.map(
+        (file, index) =>
+          uploadedDocumentMetadata(
+            file,
+            documentTypes[index]
+          )
+      ),
+    });
+
+    await safeEmployeePopulate(employee);
+
+    return res.status(201).json({
+      message: "Employee created successfully.",
+      employee: decryptPrivateFields(employee),
+    });
+  } catch (error) {
+    if (employee?._id) {
+      await Employee.findByIdAndDelete(
+        employee._id
+      );
+    }
+
+    if (user?._id) {
+      await User.findByIdAndDelete(user._id);
+    }
+
+    await cleanupUploadedFiles(req.files);
+
+    throw error;
+  }
+});
+
+// --------------------------------------------------
+// LIST EMPLOYEES
+// --------------------------------------------------
+
+export const listEmployees = wrap(async (req, res) => {
+  const { search, department, status } = req.query;
+
+  const page = Math.max(
+    parseInt(req.query.page, 10) || 1,
+    1
+  );
+
+  const limit = Math.min(
+    Math.max(
+      parseInt(req.query.limit, 10) || 10,
+      1
+    ),
+    50
+  );
+
+  const filter = {};
+
+  if (department) {
+    filter.department = department;
+  }
+
+  if (status) {
+    if (!EMPLOYMENT_STATUSES.includes(status)) {
+      return res.status(400).json({
+        message: "Invalid employment status.",
+      });
+    }
+
+    filter.employmentStatus = status;
+  }
+
+  if (search) {
+    const escaped = String(search).replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&"
+    );
+
+    const regex = new RegExp(escaped, "i");
+
+    const users = await User.find({
+      $or: [
+        { name: regex },
+        { email: regex },
+      ],
+    }).select("_id");
+
+    filter.$or = [
+      { employeeId: regex },
+      {
+        user: {
+          $in: users.map(user => user._id),
+        },
+      },
+    ];
+  }
+
+  if (req.user.role === "manager") {
+    if (!req.employee) {
+      return res.status(403).json({
+        message: "Manager profile not found.",
+      });
+    }
+
+    filter._id = {
+      $in: await getManagerHierarchy(
+        req.employee._id
+      ),
+    };
+  }
+
+  let employeeQuery = Employee.find(filter).select(
+    "-personal.panNumber " +
+    "-personal.aadhaarNumber " +
+    "-personal.voterIdNumber " +
+    "-personal.passportNumber " +
+    "-bank.accountNumber"
+  );
+
+  if (req.user.role === "admin") {
+    employeeQuery = employeeQuery.select(
+      "+salary"
+    );
+  } else {
+    employeeQuery = employeeQuery.select(
+      "-salary"
+    );
+  }
+
+  const [items, total] = await Promise.all([
+    employeeQuery
+      .populate("user", "name email role isActive")
+      .populate("manager", "employeeId")
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+
+    Employee.countDocuments(filter),
+  ]);
+
+  return res.json({
+    items,
+    total,
+    page,
+    pages: Math.ceil(total / limit),
+  });
+});
+
+// --------------------------------------------------
+// GET SINGLE EMPLOYEE
+// --------------------------------------------------
+
+export const getEmployee = wrap(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({
+      message: "Invalid employee ID.",
+    });
+  }
+
+  let query = Employee.findById(req.params.id);
+
+  if (req.user.role === "admin") {
+    query = query.select(
+      "+personal.panNumber " +
+      "+personal.aadhaarNumber " +
+      "+personal.voterIdNumber " +
+      "+personal.passportNumber " +
+      "+bank.accountNumber " +
+      "+salary"
+    );
+  }
+
+  const employee = await safeEmployeePopulate(query);
+
+  if (!employee) {
+    return res.status(404).json({
+      message: "Employee not found.",
+    });
+  }
+
+  if (req.user.role !== "admin") {
+    if (!req.employee) {
+      return res.status(403).json({
+        message: "Employee profile not found.",
+      });
+    }
+
+    const isSelf =
+      String(employee._id) ===
+      String(req.employee._id);
+
+    const isSubordinate =
+      req.user.role === "manager" &&
+      await belongsToManager(
+        employee,
+        req.employee._id
+      );
+
+    if (!isSelf && !isSubordinate) {
+      return res.status(403).json({
+        message: "You cannot access this employee profile.",
+      });
+    }
+
+    return res.json(
+      decryptEmployeeSubdocuments(employee)
+    );
+  }
+
+  return res.json(
+    decryptPrivateFields(employee)
+  );
+});
+
+// --------------------------------------------------
+// UPDATE EMPLOYEE
+// --------------------------------------------------
+
+export const updateEmployee = wrap(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid employee ID."
+    );
+  }
+
+  const employee = await Employee.findById(
+    req.params.id
+  ).select(
+    "+personal.panNumber " +
+    "+personal.aadhaarNumber " +
+    "+personal.voterIdNumber " +
+    "+personal.passportNumber " +
+    "+bank.accountNumber " +
+    "+salary"
+  );
+
+  if (!employee) {
+    return rejectWithCleanup(
+      req,
+      res,
+      404,
+      "Employee not found."
+    );
+  }
+
+  const body = req.body || {};
+
+  const currentPersonal = employee.personal?.toObject
+    ? employee.personal.toObject()
+    : { ...(employee.personal || {}) };
+
+  const currentBank = employee.bank?.toObject
+    ? employee.bank.toObject()
+    : { ...(employee.bank || {}) };
+
+  // Decrypt existing values before merging.
+  currentPersonal.panNumber = decrypt(
+    currentPersonal.panNumber
+  );
+
+  currentPersonal.aadhaarNumber = decrypt(
+    currentPersonal.aadhaarNumber
+  );
+
+  currentPersonal.voterIdNumber = decrypt(
+    currentPersonal.voterIdNumber
+  );
+
+  currentPersonal.passportNumber = decrypt(
+    currentPersonal.passportNumber
+  );
+
+  currentBank.accountNumber = decrypt(
+    currentBank.accountNumber
+  );
+
+  const incomingPersonal =
+    body.personal !== undefined
+      ? normalizePersonalPatch(
+          parseObject(body.personal)
+        )
+      : {};
+
+  const incomingBank =
+    body.bank !== undefined
+      ? normalizeBankPatch(
+          parseObject(body.bank)
+        )
+      : {};
+
+  const mergedPersonal = {
+    ...currentPersonal,
+    ...incomingPersonal,
+  };
+
+  const mergedBank = {
+    ...currentBank,
+    ...incomingBank,
+  };
+
+  const education =
+    body.education !== undefined
+      ? parseArray(body.education)
+      : employee.education || [];
+
+  // Validate the complete profile whenever
+  // personal, bank or education data changes.
+  if (
+    body.personal !== undefined ||
+    body.bank !== undefined ||
+    body.education !== undefined
+  ) {
+    const profileError = validateProfile(
+      mergedPersonal,
+      mergedBank,
+      education
+    );
+
+    if (profileError) {
+      return rejectWithCleanup(
+        req,
+        res,
+        400,
+        profileError
+      );
+    }
+
+    const encrypted = prepareSensitiveFields(
+      mergedPersonal,
+      mergedBank
+    );
+
+    employee.personal = encrypted.personal;
+    employee.bank = encrypted.bank;
+  }
+
+  if (body.contact !== undefined) {
+    employee.contact = parseObject(
+      body.contact
+    );
+  }
+
+  if (body.socialMedia !== undefined) {
+    employee.socialMedia = parseObject(
+      body.socialMedia
+    );
+  }
+
+  if (body.education !== undefined) {
+    employee.education = education;
+  }
+
+  if (body.emergencyContact !== undefined) {
+    employee.emergencyContact = parseObject(
+      body.emergencyContact
+    );
+  }
+
+  if (body.previousEmployment !== undefined) {
+    employee.previousEmployment = parseObject(
+      body.previousEmployment
+    );
+  }
+
+  // ------------------------------------------------
+  // BASIC EMPLOYEE INFORMATION
+  // ------------------------------------------------
+
+  const allowed = [
+    "phone",
+    "department",
+    "designation",
+    "joiningDate",
+    "manager",
+    "employmentStatus",
+    "employeeId",
+    "employmentType",
+    "workLocation",
+    "probationMonths",
+    "salary",
+  ];
+
+  for (const key of allowed) {
+    if (body[key] === undefined) continue;
+
+    if (key === "manager") {
+      employee.manager = body.manager || null;
+    } else if (key === "salary") {
+      employee.salary =
+        body.salary === "" || body.salary === null
+          ? null
+          : Number(body.salary);
+    } else if (key === "probationMonths") {
+      employee.probationMonths =
+        Number(body.probationMonths);
+    } else {
+      employee[key] = body[key];
+    }
+  }
+
+  // ------------------------------------------------
+  // VALIDATION
+  // ------------------------------------------------
+
+  if (!validatePhone(employee.phone)) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid phone number."
+    );
+  }
+
+  if (
+    employee.joiningDate &&
+    !validateJoiningDate(employee.joiningDate)
+  ) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid joining date."
+    );
+  }
+
+  if (
+    !EMPLOYMENT_STATUSES.includes(
+      employee.employmentStatus
+    )
+  ) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid employment status."
+    );
+  }
+
+  if (
+    employee.salary !== null &&
+    employee.salary !== undefined &&
+    (
+      !Number.isFinite(Number(employee.salary)) ||
+      Number(employee.salary) < 0
+    )
+  ) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid salary."
+    );
+  }
+
+  if (
+    !Number.isInteger(employee.probationMonths) ||
+    employee.probationMonths < 0
+  ) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Invalid probation duration."
+    );
+  }
+
+  if (employee.manager) {
+    const managerError = await validateManager(
+      employee._id,
+      employee.manager
+    );
+
+    if (managerError) {
+      return rejectWithCleanup(
+        req,
+        res,
+        400,
+        managerError
+      );
+    }
+  }
+
+  if (
+    !ACTIVE_STATUSES.includes(
+      employee.employmentStatus
+    ) &&
+    req.employee &&
+    String(req.employee._id) === String(employee._id)
+  ) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "You cannot deactivate your own account."
+    );
+  }
+
+  // ------------------------------------------------
+  // FILE UPLOADS
+  // ------------------------------------------------
+
+  const profileFile = getUploadedFile(
+    req.files,
+    "profilePicture"
+  );
+
+  const documentFiles = getUploadedDocuments(
+    req.files
+  );
+
+  const documentTypes = parseArray(
+    body.documentTypes
+  );
+
+  const oldProfileFilename =
+    employee.profilePicture?.filename;
+
+  if (profileFile) {
+    employee.profilePicture =
+      uploadedFileMetadata(profileFile);
+  }
+
+  for (
+    let index = 0;
+    index < documentFiles.length;
+    index++
+  ) {
+    employee.documents.push(
+      uploadedDocumentMetadata(
+        documentFiles[index],
+        documentTypes[index]
+      )
+    );
+  }
+
+  // ------------------------------------------------
+  // SAVE EMPLOYEE
+  // ------------------------------------------------
+
+  try {
+    await employee.save();
+  } catch (error) {
+    await cleanupUploadedFiles(req.files);
+    throw error;
+  }
+
+  // Update associated login account.
+  await User.findByIdAndUpdate(
+    employee.user,
+    {
+      isActive: ACTIVE_STATUSES.includes(
+        employee.employmentStatus
+      ),
+      ...(body.personal !== undefined
+        ? {
+            name: makeEmployeeName(
+              mergedPersonal
+            ),
+          }
+        : {}),
+    }
+  );
+
+  await safeEmployeePopulate(employee);
+
+  // Remove old profile picture only after
+  // the new picture has been successfully saved.
+  if (
+    profileFile &&
+    oldProfileFilename &&
+    oldProfileFilename !== profileFile.filename
+  ) {
+    await removePrivateFile(
+      oldProfileFilename
+    );
+  }
+
+  return res.json({
+    message: "Employee updated successfully.",
+    employee: decryptPrivateFields(employee),
+  });
+});
+
+// --------------------------------------------------
+// DEACTIVATE EMPLOYEE
+// --------------------------------------------------
+
+export const deactivateEmployee = wrap(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({
+      message: "Invalid employee ID.",
+    });
+  }
+
+  const employee = await Employee.findById(
+    req.params.id
+  );
+
+  if (!employee) {
+    return res.status(404).json({
+      message: "Employee not found.",
+    });
+  }
+
+  if (
+    String(employee.user) ===
+    String(req.user._id)
+  ) {
+    return res.status(400).json({
+      message: "You cannot deactivate your own account.",
+    });
+  }
+
+  employee.employmentStatus = "inactive";
+
+  await employee.save();
+
+  await User.findByIdAndUpdate(
+    employee.user,
+    {
+      isActive: false,
+    }
+  );
+
+  return res.json({
+    message: "Employee deactivated successfully.",
+  });
+});
+
+// --------------------------------------------------
+// GET EMPLOYEE PROFILE PICTURE
+// --------------------------------------------------
+
+export const getEmployeeProfilePicture = wrap(
+  async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid employee ID.",
+      });
+    }
+
+    const employee = await Employee.findById(
+      req.params.id
+    );
+
+    if (!employee) {
+      return res.status(404).json({
+        message: "Employee not found.",
+      });
+    }
+
+    if (req.user.role !== "admin") {
+      if (!req.employee) {
+        return res.status(403).json({
+          message: "Employee profile not found.",
+        });
+      }
+
+      const isSelf =
+        String(employee._id) ===
+        String(req.employee._id);
+
+      const isSubordinate =
+        req.user.role === "manager" &&
+        await belongsToManager(
+          employee,
+          req.employee._id
+        );
+
+      if (!isSelf && !isSubordinate) {
+        return res.status(403).json({
+          message: "You cannot access this profile picture.",
+        });
+      }
+    }
+
+    const filename =
+      employee.profilePicture?.filename;
+
+    if (!filename) {
+      return res.status(404).json({
+        message: "Profile picture not found.",
+      });
+    }
+
+    const safeFilename = path.basename(filename);
+
+    const filePath = path.resolve(
+      PRIVATE_UPLOAD_DIR,
+      safeFilename
+    );
+
+    if (
+      !filePath.startsWith(
+        PRIVATE_UPLOAD_DIR + path.sep
+      )
+    ) {
+      return res.status(400).json({
+        message: "Invalid file path.",
+      });
+    }
+
+    try {
+      await fs.promises.access(
+        filePath,
+        fs.constants.R_OK
+      );
+    } catch {
+      return res.status(404).json({
+        message: "Profile picture file not found.",
+      });
+    }
+
+    res.setHeader(
+      "Content-Type",
+      employee.profilePicture.mimeType ||
+        "application/octet-stream"
+    );
+
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store"
+    );
+
+    return res.sendFile(filePath);
+  }
+);
+
+// --------------------------------------------------
+// DOWNLOAD EMPLOYEE DOCUMENT - ADMIN ONLY
+// --------------------------------------------------
+
+export const downloadEmployeeDocument = wrap(
+  async (req, res) => {
+    const { id, documentId } = req.params;
+
+    if (
+      !mongoose.isValidObjectId(id) ||
+      !mongoose.isValidObjectId(documentId)
+    ) {
+      return res.status(400).json({
+        message: "Invalid employee or document ID.",
+      });
+    }
+
+    const employee = await Employee.findById(id);
+
+    if (!employee) {
+      return res.status(404).json({
+        message: "Employee not found.",
+      });
+    }
+
+    const document = employee.documents.id(
+      documentId
+    );
+
+    if (!document) {
+      return res.status(404).json({
+        message: "Document not found.",
+      });
+    }
+
+    const safeFilename = path.basename(
+      document.filename
+    );
+
+    const filePath = path.resolve(
+      PRIVATE_UPLOAD_DIR,
+      safeFilename
+    );
+
+    if (
+      !filePath.startsWith(
+        PRIVATE_UPLOAD_DIR + path.sep
+      )
+    ) {
+      return res.status(400).json({
+        message: "Invalid file path.",
+      });
+    }
+
+    try {
+      await fs.promises.access(
+        filePath,
+        fs.constants.R_OK
+      );
+    } catch {
+      return res.status(404).json({
+        message: "Document file not found.",
+      });
+    }
+
+    res.setHeader(
+      "Content-Type",
+      document.mimeType ||
+        "application/octet-stream"
+    );
+
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store"
+    );
+
+    return res.download(
+      filePath,
+      path.basename(document.originalName)
+    );
+  }
+);
