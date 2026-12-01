@@ -19,6 +19,8 @@ import * as notification from "../modules/notifications/controllers/notification
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
 import * as performance from "../modules/performance/controllers/performance.js";
+import * as teamHelpRequest from "../modules/tasks/controllers/teamHelpRequest.js";
+
 import { policyUpload } from "../middleware/policyUpload.js";
 import { dashboard } from "../modules/dashboard/controllers/dashboard.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
@@ -269,6 +271,71 @@ r.patch(
   adminOrManager,
   requireManagerProfile,
   taskAssignment.deactivateAssignment
+);
+
+// =====================================
+// TEAM HELP REQUEST ROUTES
+// =====================================
+
+// List requests: Admin, Manager, Employee
+r.get(
+  "/help-requests",
+  protect,
+  authorize("admin", "manager", "employee"),
+  requireManagerProfile,
+  teamHelpRequest.listHelpRequests
+);
+
+// List eligible teammates: Employee
+r.get(
+  "/help-requests/team-members",
+  protect,
+  employeeOnly,
+  requireEmployeeProfile,
+  teamHelpRequest.listTeamMembers
+);
+
+// Create help request: Employee
+r.post(
+  "/help-requests",
+  protect,
+  employeeOnly,
+  requireEmployeeProfile,
+  teamHelpRequest.createHelpRequest
+);
+
+// Helper accepts or declines: Employee
+r.patch(
+  "/help-requests/:id/helper-response",
+  protect,
+  employeeOnly,
+  requireEmployeeProfile,
+  teamHelpRequest.respondToHelpRequest
+);
+
+// Manager or HR approves/rejects: Manager, Admin
+r.patch(
+  "/help-requests/:id/manager-response",
+  protect,
+  adminOrManager,
+  requireManagerProfile,
+  teamHelpRequest.respondToManagerHelpRequest
+);
+
+r.patch(
+  "/help-requests/:id/revoke",
+  protect,
+  adminOrManager,
+  requireManagerProfile,
+  teamHelpRequest.revokeHelpRequest
+);
+// Requester cancels: Employee
+r.patch(
+  "/help-requests/:id/cancel",
+  protect,
+  employeeOnly,
+  requireEmployeeProfile,
+  teamHelpRequest.cancelHelpRequest
 );
 
 // =====================================

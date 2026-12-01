@@ -120,6 +120,42 @@ const breakdownStepSchema = new mongoose.Schema(
   }
 );
 
+
+const taskActivitySchema = new mongoose.Schema(
+  {
+    actor: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Employee",
+      required: true,
+    },
+
+    action: {
+      type: String,
+      enum: [
+        "progress_updated",
+        "breakdown_updated",
+      ],
+      required: true,
+    },
+
+    details: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: "",
+    },
+
+    createdAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  {
+    _id: true,
+  }
+);
+
+
 // =====================================================
 // TASK ASSIGNMENT SCHEMA
 // =====================================================
@@ -151,6 +187,36 @@ const taskAssignmentSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+    },
+     isSelfAssigned: {
+  type: Boolean,
+  default: false,
+  index: true,
+},
+
+helpers: [
+  {
+    employee: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Employee",
+      required: true,
+    },
+
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+
+    approvedAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+],
+    activityHistory: {
+      type: [taskActivitySchema],
+      default: [],
     },
 
     dueDate: {
