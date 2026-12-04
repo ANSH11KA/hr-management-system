@@ -90,6 +90,11 @@ const permissionDefinitions = [
   ["Manage job levels", "organization.job_level.manage", "organization", "job_level_manage"],
   ["Manage locations", "organization.location.manage", "organization", "location_manage"],
   ["Manage employee transfers", "organization.transfer.manage", "organization", "transfer_manage"],
+
+  // Access control (role management)
+  ["View roles and permissions", "role.read", "access_control", "read"],
+  ["Manage custom roles", "role.manage", "access_control", "manage"],
+  ["Manage user access", "user.access.manage", "access_control", "user_access_manage"],
 ];
 
 // Role permission policy.

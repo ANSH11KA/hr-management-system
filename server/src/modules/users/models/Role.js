@@ -27,12 +27,6 @@ const roleSchema = new mongoose.Schema(
                 ref: "Permission",
             },
         ],
-        permissions: [
-            {
-                type: mongoose.Schema.Types.ObjectId,
-                ref: "Permission",
-            },
-        ],
         isSystem: {
             type: Boolean,
             default: false,
