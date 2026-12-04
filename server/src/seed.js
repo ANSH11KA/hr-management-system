@@ -62,3 +62,8 @@ await mk("Demo Employee", "emp@demo.com", "employee", "EMP002", "Engineering");
 
 console.log("Seeded");
 await mongoose.disconnect();
+
+// Create the default permissions and roles and link the seeded users to them.
+// Runs only after a successful seed: the cancel and production-refusal paths exit above.
+// The script connects, upserts and disconnects on its own.
+await import("./scripts/initializePermissions.js");

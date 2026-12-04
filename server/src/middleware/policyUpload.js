@@ -34,7 +34,7 @@ const fileFilter = (req, file, cb) => {
     extension !== ".pdf"
   ) {
     return cb(
-      new Error("Only PDF documents are allowed.")
+      Object.assign(new Error("Only PDF documents are allowed."), { statusCode: 400 })
     );
   }
 

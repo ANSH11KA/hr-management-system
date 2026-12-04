@@ -651,16 +651,17 @@ const existingTransfer = await EmployeeTransfer.findById(
   transferId
 ).select("status requestedBy");
 
+    // Check existence first: a missing transfer must return 404, not a TypeError.
+    if (!existingTransfer) {
+      throw createError("Transfer request was not found.", 404);
+    }
+
 if (sameId(existingTransfer.requestedBy, reviewedBy)) {
   throw createError(
     "You cannot approve or reject your own transfer request.",
     403
   );
 }
-
-    if (!existingTransfer) {
-      throw createError("Transfer request was not found.", 404);
-    }
 
     throw createError(
       "Only pending transfer requests can be reviewed.",

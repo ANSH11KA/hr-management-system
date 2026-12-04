@@ -1,4 +1,5 @@
 
+import "../config/dns.js";
 import "dotenv/config";
 import mongoose from "mongoose";
 
