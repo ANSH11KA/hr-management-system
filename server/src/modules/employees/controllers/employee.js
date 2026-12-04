@@ -43,6 +43,10 @@ import {
 } from "../utils/employeeValidation.js";
 
 import {
+  validateEmployeeOrganization,
+} from "../../organization/utils/organizationValidation.js";
+
+import {
   PRIVATE_UPLOAD_DIR,
   getUploadedFile,
   getUploadedDocuments,
@@ -68,7 +72,7 @@ const EMPLOYMENT_STATUSES = [
   "inactive",
 ];
 
-const USER_ROLES = ["admin", "manager", "employee"];
+const USER_ROLES = ["hr", "manager", "employee"];
 
 // --------------------------------------------------
 // CREATE EMPLOYEE / MANAGER
@@ -235,8 +239,22 @@ export const createEmployee = wrap(async (req, res) => {
     }
   }
 
+  const organizationValidation =
+    await validateEmployeeOrganization(body);
+
+  if (organizationValidation.error) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      organizationValidation.error
+    );
+  }
+
+  const organization = organizationValidation.values;
+
   const accountRole =
-    USER_ROLES.includes(role) && role !== "admin"
+    USER_ROLES.includes(role) && role !== "hr"
       ? role
       : "employee";
 
@@ -276,11 +294,26 @@ export const createEmployee = wrap(async (req, res) => {
       employeeId: employeeId.trim(),
       user: user._id,
 
+      // Legacy organization fields (preserved)
       phone: cleanText(phone) || undefined,
       department: department.trim(),
       designation: cleanText(designation),
       joiningDate: new Date(joiningDate),
       manager: manager || null,
+
+      // Structured organization references
+      company: organization.company,
+      businessUnitId: organization.businessUnitId,
+      departmentId: organization.departmentId,
+      subDepartmentId: organization.subDepartmentId,
+      designationId: organization.designationId,
+      jobLevelId: organization.jobLevelId,
+      locationId: organization.locationId,
+
+      // Additional reporting relationships
+      functionalManager: organization.functionalManager,
+      projectManagers: organization.projectManagers,
+      siteManager: organization.siteManager,
 
       personal: encrypted.personal,
       contact,
@@ -422,7 +455,7 @@ export const listEmployees = wrap(async (req, res) => {
     "-bank.accountNumber"
   );
 
-  if (req.user.role === "admin") {
+  if (req.user.role === "hr") {
     employeeQuery = employeeQuery.select(
       "+salary"
     );
@@ -464,7 +497,7 @@ export const getEmployee = wrap(async (req, res) => {
 
   let query = Employee.findById(req.params.id);
 
-  if (req.user.role === "admin") {
+  if (req.user.role === "hr") {
     query = query.select(
       "+personal.panNumber " +
       "+personal.aadhaarNumber " +
@@ -483,7 +516,7 @@ export const getEmployee = wrap(async (req, res) => {
     });
   }
 
-  if (req.user.role !== "admin") {
+  if (req.user.role !== "hr") {
     if (!req.employee) {
       return res.status(403).json({
         message: "Employee profile not found.",
@@ -686,10 +719,38 @@ export const updateEmployee = wrap(async (req, res) => {
     "workLocation",
     "probationMonths",
     "salary",
+
+    // Structured organization references
+    "company",
+    "businessUnitId",
+    "departmentId",
+    "subDepartmentId",
+    "designationId",
+    "jobLevelId",
+    "locationId",
+
+    // Additional reporting relationships
+    "functionalManager",
+    "projectManagers",
+    "siteManager",
   ];
 
+  const structuredOrganizationFields = new Set([
+  "company",
+  "businessUnitId",
+  "departmentId",
+  "subDepartmentId",
+  "designationId",
+  "jobLevelId",
+  "locationId",
+  "functionalManager",
+  "projectManagers",
+  "siteManager",
+]);
   for (const key of allowed) {
     if (body[key] === undefined) continue;
+
+if (structuredOrganizationFields.has(key)) continue;
 
     if (key === "manager") {
       employee.manager = body.manager || null;
@@ -705,6 +766,80 @@ export const updateEmployee = wrap(async (req, res) => {
       employee[key] = body[key];
     }
   }
+
+    // ------------------------------------------------
+  // ORGANIZATION VALIDATION
+  // ------------------------------------------------
+
+  const organizationValidation =
+    await validateEmployeeOrganization(
+      {
+        company:
+          body.company !== undefined
+            ? body.company
+            : employee.company,
+
+        businessUnitId:
+          body.businessUnitId !== undefined
+            ? body.businessUnitId
+            : employee.businessUnitId,
+
+        departmentId:
+          body.departmentId !== undefined
+            ? body.departmentId
+            : employee.departmentId,
+
+        subDepartmentId:
+          body.subDepartmentId !== undefined
+            ? body.subDepartmentId
+            : employee.subDepartmentId,
+
+        designationId:
+          body.designationId !== undefined
+            ? body.designationId
+            : employee.designationId,
+
+        jobLevelId:
+          body.jobLevelId !== undefined
+            ? body.jobLevelId
+            : employee.jobLevelId,
+
+        locationId:
+          body.locationId !== undefined
+            ? body.locationId
+            : employee.locationId,
+
+        functionalManager:
+          body.functionalManager !== undefined
+            ? body.functionalManager
+            : employee.functionalManager,
+
+        projectManagers:
+          body.projectManagers !== undefined
+            ? body.projectManagers
+            : employee.projectManagers,
+
+        siteManager:
+          body.siteManager !== undefined
+            ? body.siteManager
+            : employee.siteManager,
+      },
+      employee._id
+    );
+
+  if (organizationValidation.error) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      organizationValidation.error
+    );
+  }
+
+  Object.assign(
+    employee,
+    organizationValidation.values
+  );
 
   // ------------------------------------------------
   // VALIDATION
@@ -957,7 +1092,7 @@ export const getEmployeeProfilePicture = wrap(
       });
     }
 
-    if (req.user.role !== "admin") {
+    if (req.user.role !== "hr") {
       if (!req.employee) {
         return res.status(403).json({
           message: "Employee profile not found.",

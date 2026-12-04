@@ -3,46 +3,60 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Users, Clock, FileText, CalendarDays, User, LogOut, Menu, X,
   ClipboardCheck, ClipboardList, Wallet, ReceiptText, Bell, CheckCheck,
-  AlertTriangle, RefreshCw, Check, Megaphone, BookOpen, Award,
+  AlertTriangle, RefreshCw, Check, Megaphone, BookOpen, Award, Building2, Network,  GitBranch,Layers3,
+  BriefcaseBusiness,
+ MapPin,
+ ArrowLeftRight
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
 import api from "../api";
+import { AnnouncementMarquee } from "../components/layout/AnnouncementMarquee";
 
 const adminLinks = [
-  ["/", "Dashboard", LayoutDashboard],
-  ["/employees", "Employees", Users],
-  ["/tasks", "All Tasks", ClipboardList],
-  ["/attendance", "Attendance", Clock],
-  ["/reports", "Daily Reports", FileText],
-  ["/leaves", "Leave Requests", CalendarDays],
-  ["/payroll", "Payroll Management", Wallet],
-  ["/announcements", "Announcements", Megaphone],
-  ["/policies", "Company Policies", FileText],
-  ["/hr-performance", "Performance Management", Award],
-];
-const managerLinks = [
-  ["/", "Dashboard", LayoutDashboard],
-  ["/tasks", "Team Tasks", ClipboardList],
-  ["/attendance", "Team Attendance", Clock],
-  ["/reports", "Review Daily Reports", ClipboardCheck],
-  ["/leaves", "Team Leave Requests", CalendarDays],
-  ["/manager-performance", "Daily Performance", Award],
-  ["/profile", "Profile", User],
-];
-const empLinks = [
-  ["/", "Dashboard", LayoutDashboard],
-  ["/tasks", "My Tasks", ClipboardList],
-  ["/attendance", "My Attendance", Clock],
-  ["/reports", "My Reports", FileText],
-  ["/leaves", "My Leaves", CalendarDays],
-  ["/my-payroll", "My Payroll", ReceiptText],
-  ["/profile", "Profile", User],
-  ["/company-policies", "Company Policies", BookOpen],
-  ["/my-performance", "My Performance", Award],
+  ["/", "Dashboard", LayoutDashboard, ["dashboard.read"]],
+  ["/employees", "Employees", Users, ["employee.read"]],
+  ["/organization/company", "Company Profile", Building2, ["organization.company.manage"]],
+  ["/organization/business-units", "Business Units", Network, ["organization.business_unit.manage"]],
+  ["/organization/departments", "Departments", GitBranch, ["organization.department.manage"]],
+  ["/organization/job-levels", "Job Levels", Layers3, ["organization.job_level.manage"]],
+  ["/organization/designations", "Designations", BriefcaseBusiness, ["organization.designation.manage"]],
+  ["/organization/locations", "Locations", MapPin, ["organization.location.manage"]],
+  ["/organization/transfers", "Employee Transfers", ArrowLeftRight, ["organization.transfer.manage"]],
+  ["/tasks", "All Tasks", ClipboardList, ["task.read"]],
+  ["/attendance", "Attendance", Clock, ["attendance.org.read"]],
+  ["/reports", "Daily Reports", FileText, ["dar.review"]],
+  ["/leaves", "Leave Requests", CalendarDays, ["leave.org.read", "leave.review"]],
+  ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "payroll.org.read"]],
+  ["/announcements", "Announcements", Megaphone, ["announcement.manage"]],
+  ["/policies", "Company Policies", FileText, ["policy.manage"]],
+  ["/hr-performance", "Performance Management", Award, ["performance.hr.manage"]],
 ];
 
-const roleLabel = { admin: "HR / Admin", manager: "Manager", employee: "Employee" };
+const managerLinks = [
+  ["/", "Dashboard", LayoutDashboard, ["dashboard.read"]],
+  ["/tasks", "Team Tasks", ClipboardList, ["task_assignment.read"]],
+  ["/attendance", "Team Attendance", Clock, ["attendance.team.read"]],
+  ["/reports", "Review Daily Reports", ClipboardCheck, ["dar.team.read", "dar.review"]],
+  ["/leaves", "Team Leave Requests", CalendarDays, ["leave.team.read", "leave.review"]],
+  ["/manager-performance", "Daily Performance", Award, ["performance.team.read"]],
+  ["/profile", "Profile", User, ["employee.profile.read"]],
+];
+
+const empLinks = [
+  ["/", "Dashboard", LayoutDashboard, ["dashboard.read"]],
+  ["/tasks", "My Tasks", ClipboardList, ["task_assignment.read"]],
+  ["/attendance", "My Attendance", Clock, ["attendance.own.read"]],
+  ["/reports", "My Reports", FileText, ["dar.own.read"]],
+  ["/leaves", "My Leaves", CalendarDays, ["leave.own.read"]],
+  ["/my-payroll", "My Payroll", ReceiptText, ["payroll.own.read"]],
+  ["/profile", "Profile", User, ["employee.profile.read"]],
+  ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],
+  ["/my-performance", "My Performance", Award, ["performance.own.read"]],
+];
+
+const roleLabel = { hr: "HR", manager: "Manager", employee: "Employee" };
+
 
 const formatDate = d => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-");
 const formatTime = d => (d ? new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }) : "-");
@@ -54,7 +68,7 @@ function UserBadge({ user }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">{initials}</span>
-      <div className="min-w-0 leading-tight">
+      <div className="min-w-0 max-w-[9rem] leading-tight sm:max-w-[14rem]">
         <p className="truncate text-sm font-bold text-slate-900">{user.name || "User"}</p>
         <p className="truncate text-xs text-slate-500">{designation}</p>
       </div>
@@ -129,7 +143,23 @@ export default function Layout() {
   const [nLoading, setNLoading] = useState(false);
   const [nError, setNError] = useState("");
   const [markingId, setMarkingId] = useState(null);
-  const isAdmin = user?.role === "admin";
+  const isAdmin = user?.permissions?.includes("notification.read") ?? false;
+
+  const [announcements, setAnnouncements] = useState([]);
+  const refreshAnnouncements = async () => {
+    try {
+      const { data } = await api.get("/announcements/employee");
+      setAnnouncements(Array.isArray(data.announcements) ? data.announcements : []);
+    } catch (err) {
+      console.error("Failed to load announcements:", err);
+    }
+  };
+  useEffect(() => {
+    if (!user) return;
+    refreshAnnouncements();
+    const id = setInterval(refreshAnnouncements, 300000);
+    return () => clearInterval(id);
+  }, [user?.role]);
 
   const fetchNotifications = async (loader = false) => {
     if (!isAdmin) return;
@@ -171,7 +201,39 @@ export default function Layout() {
 
   if (!user) return null;
 
-  const links = user.role === "admin" ? adminLinks : user.role === "manager" ? managerLinks : empLinks;
+const assignedRoles = [
+  ...new Set([
+    ...(Array.isArray(user.roles) ? user.roles : []),
+    user.role,
+  ].filter(Boolean)),
+];
+
+// HR takes priority over Manager, and Manager over Employee
+// when the same route exists in multiple navigation lists.
+const roleNavigation = [
+  ...(assignedRoles.includes("hr") ? adminLinks : []),
+  ...(assignedRoles.includes("manager") ? managerLinks : []),
+  ...(assignedRoles.includes("employee") ? empLinks : []),
+];
+
+const userPermissions = Array.isArray(user.permissions)
+  ? user.permissions
+  : [];
+
+const seenPaths = new Set();
+
+const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
+  if (seenPaths.has(path)) return false;
+
+  const hasPermission = requiredPermissions.some((permission) =>
+    userPermissions.includes(permission)
+  );
+
+  if (!hasPermission) return false;
+
+  seenPaths.add(path);
+  return true;
+});
 
   const handleLogout = () => {
     if (window.confirm("Log out of HRMS?")) {
@@ -207,20 +269,18 @@ export default function Layout() {
           ))}
         </nav>
 
-        <div className="border-t border-white/10 p-3">
-          <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-400 transition hover:bg-red-500/10 hover:text-red-400">
-            <LogOut size={18} /> Logout
-          </button>
-        </div>
       </aside>
 
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur md:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="sticky top-0 z-10 flex items-center gap-4 border-b border-slate-200 bg-white/90 px-4 py-2.5 backdrop-blur md:px-6">
+          <div className="flex shrink-0 items-center gap-3">
             <button className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><Menu size={21} /></button>
             <UserBadge user={user} />
           </div>
 
+          <AnnouncementMarquee items={announcements} />
+
+          <div className="flex shrink-0 items-center gap-2">
           {isAdmin && (
             <div className="relative">
               <button type="button" aria-label="Notifications" title="HR Notifications"
@@ -279,11 +339,15 @@ export default function Layout() {
               )}
             </div>
           )}
+          <button type="button" onClick={handleLogout} title="Log out" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600">
+            <LogOut size={17} /><span className="hidden sm:inline">Logout</span>
+          </button>
+          </div>
         </header>
 
         {/* wide enough for the calendar to take one third of the screen */}
         <main className="mx-auto max-w-[1600px] p-4 md:p-6">
-          <Outlet />
+          <Outlet context={{ announcements, refreshAnnouncements }} />
         </main>
       </div>
     </div>

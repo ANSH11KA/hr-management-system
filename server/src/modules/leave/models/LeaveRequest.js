@@ -12,7 +12,7 @@ const leaveReviewSchema = new mongoose.Schema(
 
     reviewerRole: {
       type: String,
-      enum: ["admin", "manager"],
+      enum: ["hr", "manager"],
       required: true,
     },
 

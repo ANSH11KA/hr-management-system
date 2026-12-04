@@ -259,7 +259,7 @@ const AllocationDetails = ({ row }) => {
 export default function Leaves() {
   const { user } = useAuth();
 
-  const admin = user?.role === "admin";
+  const admin = user?.role === "hr";
   const manager = user?.role === "manager";
   const reviewer = admin || manager;
 

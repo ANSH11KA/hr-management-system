@@ -70,3 +70,16 @@ export const isOverdue = (task) => {
 
   return due < new Date();
 };
+
+export const formatDateTime = (date) => {
+  if (!date) return "Not specified";
+
+  return new Date(date).toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+};

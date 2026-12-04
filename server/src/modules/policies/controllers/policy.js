@@ -27,7 +27,7 @@ const POLICY_CATEGORIES = [
 
 const POLICY_STATUSES = ["Draft", "Published", "Inactive"];
 
-const isAdmin = (req) => req.user?.role === "admin";
+const isAdmin = (req) => req.user?.role === "hr";
 
 const getFilePath = (filename) =>
   path.join(uploadDir, path.basename(filename));

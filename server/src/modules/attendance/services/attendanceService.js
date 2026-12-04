@@ -254,13 +254,13 @@ export const checkInService = async (employee) => {
     try {
       await Notification.findOneAndUpdate(
         {
-          recipientRole: "admin",
+          recipientRole: "hr",
           type: "LATE_ARRIVAL",
           attendance: record._id,
         },
         {
           $setOnInsert: {
-            recipientRole: "admin",
+            recipientRole: "hr",
             type: "LATE_ARRIVAL",
 
             title: exceededAllowance
@@ -683,7 +683,7 @@ export const listAllService = async (
     };
   }
 
-  const isAdmin = userRole === "admin";
+  const isAdmin = userRole === "hr";
   const isManager = userRole === "manager";
 
   if (!isAdmin && !isManager) {

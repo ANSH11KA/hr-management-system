@@ -34,7 +34,7 @@ const allowedTypes = [
 const fileFilter = (req, file, cb) => {
   if (!allowedTypes.includes(file.mimetype)) {
     return cb(
-      new Error("Only JPG, PNG, WEBP and PDF files are allowed.")
+      Object.assign(new Error("Only JPG, PNG, WEBP and PDF files are allowed."), { statusCode: 400 })
     );
   }
 
@@ -42,7 +42,7 @@ const fileFilter = (req, file, cb) => {
     file.fieldname === "profilePicture" &&
     !["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)
   ) {
-    return cb(new Error("Profile picture must be an image."));
+    return cb(Object.assign(new Error("Profile picture must be an image."), { statusCode: 400 }));
   }
 
   cb(null, true);

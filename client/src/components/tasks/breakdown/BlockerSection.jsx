@@ -1,5 +1,4 @@
 import { ShieldAlert } from "lucide-react";
-
 import { inputClass, labelClass } from "./breakdownUtils";
 
 export default function BlockerSection({ step, canEdit, onChange }) {

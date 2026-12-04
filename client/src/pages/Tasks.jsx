@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
 import useTaskAssignments from "../hooks/useTaskAssignments";
+import useHelpRequests from "../hooks/useHelpRequests";
 
 import TaskHeader from "../components/tasks/TaskHeader";
 import TaskAlerts from "../components/tasks/TaskAlerts";
@@ -12,18 +13,22 @@ import TaskList from "../components/tasks/TaskList";
 import CreateTaskModal from "../components/tasks/CreateTaskModal";
 import UpdateProgressModal from "../components/tasks/UpdateProgressModal";
 import TaskBreakdownModal from "../components/tasks/TaskBreakdownModal";
+import HelpRequestsPanel from "../components/tasks/help/HelpRequestsPanel";
+import HelpRequestModal from "../components/tasks/help/HelpRequestModal";
 import { getEmployeeName } from "../components/tasks/taskUtils";
 
 export default function Tasks() {
   const { user } = useAuth();
 
   const role = user?.role;
-  const isAdmin = role === "admin";
+  const isAdmin = role === "hr";
   const isManager = role === "manager";
   const isEmployee = role === "employee";
 
   const canAssign = isAdmin || isManager;
   const canDeactivate = isAdmin || isManager;
+  // Employees can create tasks for themselves.
+  const canCreate = canAssign || isEmployee;
 
   const {
     tasks,
@@ -41,6 +46,9 @@ export default function Tasks() {
     deactivateTask,
     applyBreakdown,
   } = useTaskAssignments(canAssign);
+
+  // employee asks -> teammate accepts -> manager approves
+  const help = useHelpRequests(() => fetchTasks(false));
 
   // ---------- filters ----------
 
@@ -72,6 +80,7 @@ export default function Tasks() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [progressTask, setProgressTask] = useState(null);
   const [breakdownTaskId, setBreakdownTaskId] = useState(null);
+  const [helpTask, setHelpTask] = useState(null);
 
   // Look the task up by id so the modal always sees the latest data.
   const breakdownTask = tasks.find((t) => t._id === breakdownTaskId) || null;
@@ -100,11 +109,12 @@ export default function Tasks() {
   }
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="space-y-4 pb-8">
       <TaskHeader
         isAdmin={isAdmin}
         isManager={isManager}
-        canAssign={canAssign}
+        canCreate={canCreate}
+        createLabel={isEmployee ? "New Task" : "Assign Task"}
         refreshing={refreshing}
         onRefresh={() => fetchTasks(false)}
         onAssign={openCreateModal}
@@ -118,6 +128,14 @@ export default function Tasks() {
       />
 
       <TaskStats tasks={tasks} />
+
+      <HelpRequestsPanel
+        requests={help.requests}
+        submitting={help.submitting}
+        onHelperRespond={help.respondAsHelper}
+        onManagerRespond={help.respondAsManager}
+        onCancel={help.cancelRequest}
+      />
 
       <TaskFilters
         search={search}
@@ -134,16 +152,22 @@ export default function Tasks() {
         isAdmin={isAdmin}
         isManager={isManager}
         isEmployee={isEmployee}
-        canAssign={canAssign}
+        canAssign={canCreate}
+        firstTaskLabel={isEmployee ? "Create Your First Task" : "Assign First Task"}
         canDeactivate={canDeactivate}
         onAssignFirst={openCreateModal}
         onUpdateProgress={openProgressModal}
         onDeactivate={deactivateTask}
         onOpenBreakdown={(task) => setBreakdownTaskId(task._id)}
+        onRequestHelp={(task) => {
+          setError("");
+          setHelpTask(task);
+        }}
       />
 
-      {showCreateModal && canAssign && (
+      {showCreateModal && canCreate && (
         <CreateTaskModal
+          selfAssign={isEmployee}
           employees={employees}
           submitting={submitting}
           onClose={() => setShowCreateModal(false)}
@@ -157,6 +181,20 @@ export default function Tasks() {
           submitting={submitting}
           onClose={() => setProgressTask(null)}
           onSubmit={updateProgress}
+        />
+      )}
+
+      {helpTask && isEmployee && (
+        <HelpRequestModal
+          task={helpTask}
+          submitting={help.submitting}
+          loadTeamMembers={help.loadTeamMembers}
+          onClose={() => setHelpTask(null)}
+          onSubmit={async (payload) => {
+            const message = await help.createRequest(payload);
+            if (!message) setSuccess("Help request sent to your teammate.");
+            return message;
+          }}
         />
       )}
 

@@ -2,7 +2,7 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 
-export default function ProtectedRoute({ role }) {
+export default function ProtectedRoute({ role, permission, permissions }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
@@ -16,26 +16,39 @@ export default function ProtectedRoute({ role }) {
     );
   }
 
-  // User is not logged in
   if (!user) {
-    return (
-      <Navigate
-        to="/login"
-        state={{ from: location }}
-        replace
-      />
-    );
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Check allowed roles
-  if (role) {
-    const allowedRoles = Array.isArray(role)
-      ? role
-      : [role];
+  // Support both legacy role and multiple assigned roles.
+  const assignedRoles = [
+    ...(Array.isArray(user.roles) ? user.roles : []),
+    user.role,
+  ].filter(Boolean);
 
-    if (!allowedRoles.includes(user.role)) {
+  if (role) {
+    const allowedRoles = Array.isArray(role) ? role : [role];
+
+    if (!allowedRoles.some((item) => assignedRoles.includes(item))) {
       return <Navigate to="/" replace />;
     }
+  }
+
+  // Support one permission or a list of required permissions.
+  const userPermissions = Array.isArray(user.permissions)
+    ? user.permissions
+    : [];
+
+  if (permission && !userPermissions.includes(permission)) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (
+    Array.isArray(permissions) &&
+    permissions.length > 0 &&
+    !permissions.some((item) => userPermissions.includes(item))
+  ) {
+    return <Navigate to="/" replace />;
   }
 
   return <Outlet />;

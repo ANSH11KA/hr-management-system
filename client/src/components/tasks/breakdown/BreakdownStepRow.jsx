@@ -1,11 +1,5 @@
-import {
-  ChevronDown,
-  CalendarDays,
-  Clock,
-  ShieldAlert,
-  MessageSquare,
-  FileText,
-} from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, ShieldAlert, MessageSquare, FileText } from "lucide-react";
 
 import {
   stepStatusStyles,
@@ -15,21 +9,18 @@ import {
   minutesBetween,
 } from "./breakdownUtils";
 
-function Field({ label, children }) {
-  return (
-    <div>
-      <p className="text-[11px] text-slate-400">{label}</p>
-      <p className="text-sm font-semibold text-slate-700">{children}</p>
-    </div>
-  );
-}
-
-// One breakdown step. Click the row to show its full details,
-// including the employee remark and the manager remark.
+// One breakdown step.
+//  - date + time are shown once, in small text, under the title
+//  - the arrow shows description / blocker details
+//  - the "Remarks" button shows the employee and manager remarks
 export default function BreakdownStepRow({ step, index, open, onToggle }) {
+  const [remarksOpen, setRemarksOpen] = useState(false);
+
   const duration = formatDuration(minutesBetween(step.startTime, step.endTime));
   const blocker = step.blocker || {};
   const openBlocker = blocker.hasBlocker && blocker.status === "Open";
+  const hasRemarks = Boolean(step.employeeRemark || step.managerRemark);
+  const hasDetails = Boolean(step.description || blocker.hasBlocker);
 
   return (
     <li
@@ -39,34 +30,29 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
     >
       {/* ROW */}
 
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full items-center gap-2.5 px-3 py-2 text-left"
-      >
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white">
-          {index + 1}
-        </span>
-
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-slate-800">
-            {step.title || "Untitled step"}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 basis-40 items-center gap-2.5 text-left"
+        >
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white">
+            {index + 1}
           </span>
 
-          <span className="flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <CalendarDays size={12} />
-              {formatDate(step.date)}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-slate-800">
+              {step.title || "Untitled step"}
             </span>
 
-            <span className="inline-flex items-center gap-1">
-              <Clock size={12} />
-              {formatTime(step.startTime)} – {formatTime(step.endTime)}
-              {duration && <span className="text-slate-400">({duration})</span>}
+            <span className="block truncate text-[11px] leading-tight text-slate-400">
+              {formatDate(step.date)} · {formatTime(step.startTime)} –{" "}
+              {formatTime(step.endTime)}
+              {duration && ` · ${duration}`}
             </span>
           </span>
-        </span>
+        </button>
 
         <span className="flex shrink-0 items-center gap-1.5">
           {blocker.hasBlocker && (
@@ -82,15 +68,6 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
             </span>
           )}
 
-          {step.managerRemark && (
-            <span
-              title="Manager remark added"
-              className="rounded-md bg-violet-100 p-1 text-violet-700"
-            >
-              <MessageSquare size={12} />
-            </span>
-          )}
-
           <span
             className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
               stepStatusStyles[step.status] || stepStatusStyles.Incomplete
@@ -98,20 +75,95 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
           >
             {step.status || "Incomplete"}
           </span>
+
+          <button
+            type="button"
+            onClick={() => setRemarksOpen((prev) => !prev)}
+            aria-expanded={remarksOpen}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+              remarksOpen
+                ? "border-violet-300 bg-violet-50 text-violet-700"
+                : "border-slate-200 text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            <MessageSquare size={12} />
+            Remarks
+            {hasRemarks && (
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  step.managerRemark ? "bg-violet-500" : "bg-slate-400"
+                }`}
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-label="Toggle details"
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100"
+          >
+            <ChevronDown
+              size={16}
+              className={`transition-transform ${open ? "rotate-180" : ""}`}
+            />
+          </button>
         </span>
+      </div>
 
-        <ChevronDown
-          size={16}
-          className={`shrink-0 text-slate-400 transition-transform ${
-            open ? "rotate-180" : ""
-          }`}
-        />
-      </button>
+      {/* REMARKS (only after clicking the Remarks button) */}
 
-      {/* DETAILS */}
+      {remarksOpen && (
+        <div className="grid grid-cols-1 gap-2 border-t border-slate-100 p-2.5 md:grid-cols-2">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+            <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+              <FileText size={13} />
+              Employee remark
+            </p>
+
+            {step.employeeRemark ? (
+              <p className="whitespace-pre-wrap text-sm text-slate-700">
+                {step.employeeRemark}
+              </p>
+            ) : (
+              <p className="text-sm italic text-slate-400">No remark added.</p>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-violet-200 bg-violet-50/60 p-2.5">
+            <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-violet-700">
+              <MessageSquare size={13} />
+              Manager remark
+              {step.managerRemark && step.managerRemarkAt && (
+                <span className="font-normal text-violet-500">
+                  · {formatDate(step.managerRemarkAt)}
+                </span>
+              )}
+            </p>
+
+            {step.managerRemark ? (
+              <p className="whitespace-pre-wrap text-sm text-slate-700">
+                {step.managerRemark}
+              </p>
+            ) : (
+              <p className="text-sm italic text-slate-400">
+                No remark from the manager yet.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* DETAILS (arrow) */}
 
       {open && (
         <div className="space-y-3 border-t border-slate-100 p-3">
+          {!hasDetails && (
+            <p className="text-xs italic text-slate-400">
+              No extra details for this step.
+            </p>
+          )}
+
           {step.description && (
             <div>
               <p className="text-[11px] text-slate-400">What will be done</p>
@@ -120,13 +172,6 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
               </p>
             </div>
           )}
-
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Field label="Date">{formatDate(step.date)}</Field>
-            <Field label="Start time">{formatTime(step.startTime)}</Field>
-            <Field label="End time">{formatTime(step.endTime)}</Field>
-            <Field label="Duration">{duration || "—"}</Field>
-          </div>
 
           {blocker.hasBlocker && (
             <div
@@ -173,47 +218,6 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
               )}
             </div>
           )}
-
-          {/* REMARKS */}
-
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-              <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                <FileText size={13} />
-                Employee remark
-              </p>
-
-              {step.employeeRemark ? (
-                <p className="whitespace-pre-wrap text-sm text-slate-700">
-                  {step.employeeRemark}
-                </p>
-              ) : (
-                <p className="text-sm italic text-slate-400">No remark added.</p>
-              )}
-            </div>
-
-            <div className="rounded-lg border border-violet-200 bg-violet-50/60 p-2.5">
-              <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-violet-700">
-                <MessageSquare size={13} />
-                Manager remark
-                {step.managerRemark && step.managerRemarkAt && (
-                  <span className="font-normal text-violet-500">
-                    · {formatDate(step.managerRemarkAt)}
-                  </span>
-                )}
-              </p>
-
-              {step.managerRemark ? (
-                <p className="whitespace-pre-wrap text-sm text-slate-700">
-                  {step.managerRemark}
-                </p>
-              ) : (
-                <p className="text-sm italic text-slate-400">
-                  No remark from the manager yet.
-                </p>
-              )}
-            </div>
-          </div>
         </div>
       )}
     </li>

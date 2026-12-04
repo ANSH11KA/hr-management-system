@@ -25,12 +25,37 @@ const userSchema = new mongoose.Schema(
       select: false,
     },
 
+    // Legacy single role. Retained for backward compatibility.
     role: {
       type: String,
-      enum: ["admin", "manager", "employee"],
+      enum: ["hr", "manager", "employee"],
       default: "employee",
       required: true,
     },
+
+    // Multiple roles assigned to this user.
+    roles: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Role",
+      },
+    ],
+
+    // Additional permissions granted directly to this user.
+    directPermissions: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Permission",
+      },
+    ],
+
+    // Permissions explicitly denied to this user.
+    deniedPermissions: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Permission",
+      },
+    ],
 
     isActive: {
       type: Boolean,
@@ -42,4 +67,7 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-export default mongoose.model("User", userSchema);
+const User =
+  mongoose.models.User || mongoose.model("User", userSchema);
+
+export default User;

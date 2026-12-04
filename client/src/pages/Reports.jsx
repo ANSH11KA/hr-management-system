@@ -241,7 +241,7 @@ export default function Reports() {
   const { user } = useAuth();
 
   const role = user?.role;
-  const admin = role === "admin";
+  const admin = role === "hr";
   const manager = role === "manager";
   const reviewer = admin || manager;
 

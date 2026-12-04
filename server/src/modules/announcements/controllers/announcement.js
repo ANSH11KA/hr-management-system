@@ -43,7 +43,7 @@ export const createAnnouncement = wrap(async (req, res) => {
 
 // HR views all announcements; other permitted roles see published announcements.
 export const listAnnouncements = wrap(async (req, res) => {
-  const isAdmin = req.user.role === "admin";
+  const isAdmin = req.user.role === "hr";
 
   const announcements = await listAnnouncementsService(isAdmin);
 
@@ -65,7 +65,7 @@ export const getAnnouncement = wrap(async (req, res) => {
 
   const announcement = await getAnnouncementService(
     id,
-    req.user.role === "admin"
+    req.user.role === "hr"
   );
 
   if (!announcement) {

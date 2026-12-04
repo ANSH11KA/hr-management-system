@@ -5,9 +5,9 @@ const notificationSchema = new mongoose.Schema(
   {
     recipientRole: {
       type: String,
-      enum: ["admin"],
+      enum: ["hr"],
       required: true,
-      default: "admin",
+      default: "hr",
       index: true,
     },
 

@@ -1,4 +1,12 @@
 // middleware/error.js
+
+// Safe, user-facing messages for upload limits enforced by multer.
+const UPLOAD_ERROR_MESSAGES = {
+  LIMIT_FILE_SIZE: "File is too large. The maximum size is 5 MB.",
+  LIMIT_FILE_COUNT: "Too many files uploaded.",
+  LIMIT_UNEXPECTED_FILE: "Unexpected file field.",
+};
+
 export const notFound = (req, res) =>
   res.status(404).json({ message: "Route not found" });
 
@@ -33,8 +41,18 @@ export const errorHandler = (err, req, res, next) => {
   if (err.type === "entity.too.large")
     return res.status(413).json({ message: "Request body too large" });
 
+  // Upload limits enforced by multer (file size, file count, unexpected field)
+  if (err.name === "MulterError")
+    return res.status(err.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({
+      message: UPLOAD_ERROR_MESSAGES[err.code] || "Invalid file upload.",
+    });
+
   console.error(err); // log internally, never send the stack to the client
-  res.status(err.status || 500).json({
-    message: err.status && err.status < 500 ? err.message : "Server error",
+  // Services set statusCode; Express and body-parser set status.
+  // Express 5 throws on invalid codes, so anything outside 400-599 becomes 500.
+  const status = Number(err.statusCode ?? err.status);
+  const code = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
+  res.status(code).json({
+    message: code < 500 ? err.message : "Server error",
   });
 };

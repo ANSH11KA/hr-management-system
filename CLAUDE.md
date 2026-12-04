@@ -1,0 +1,72 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+Full-stack HRMS (employees, attendance, daily activity reports, leave, tasks, payroll, performance, policies, announcements, organization structure). Two independent npm projects; there is no root `package.json`, so run every `npm` command from inside `server/` or `client/`.
+
+- `server/`: Node 22, Express 5, Mongoose 9, ES modules (`"type": "module"`, imports need explicit `.js` extensions)
+- `client/`: React 19 + Vite 8, React Router 7, Tailwind CSS v4 (via `@tailwindcss/vite`), Axios, plain JS/JSX (no TypeScript)
+
+## Commands
+
+```bash
+# server/
+npm run dev                # nodemon src/app.js, http://localhost:5000
+npm start
+npm run seed               # DESTRUCTIVE: wipes users/employees/attendance/DARs/leaves, then creates demo users
+                           # prompts for the DB name; `npm run seed -- --yes` skips the prompt; refuses in production without --force
+npm run init:permissions   # upserts the Permission/Role catalogue (src/scripts/initializePermissions.js)
+
+# client/
+npm run dev                # http://localhost:5173
+npm run build
+npx eslint .               # ESLint is configured (eslint.config.js) but has no npm script
+```
+
+There is no automated test suite in either project.
+
+### Environment
+
+`server/.env` (see `.env.example`): `PORT`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (comma-separated allowed origins; `localhost:5173` is added automatically outside production), `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS`, `EMPLOYEE_DATA_KEY` (base64 32-byte key used to encrypt sensitive employee fields in `modules/employees/utils/employeeEncryption.js`).
+
+`client/.env`: `VITE_API_URL` (e.g. `http://localhost:5000/api`). Embedded at build time; restart Vite after changes.
+
+`server/src/config/dns.js` is imported first in `app.js` and `seed.js` to force public DNS so `mongodb+srv` SRV lookups work on restrictive networks.
+
+## Backend architecture
+
+- `src/app.js`: helmet, CORS allow-list, 100kb JSON limit, rate limit on `/api/auth/login`, mounts everything under `/api`, then `notFound` / `errorHandler`.
+- `src/routes/index.js`: the **single** router file for every endpoint (~1000 lines). Each route is a middleware chain: `protect → authorize(...roles) → requireEmployeeProfile / requireManagerProfile → [upload middleware] → controller`.
+- `src/modules/<feature>/{controllers,models,services,utils}`: feature-based modules. Controllers are wrapped with `wrap()` from `src/shared/utils/wrap.js` so async errors reach the error handler. Larger features (employees, leave, attendance, tasks, announcements, organization) put business logic in `services/`; others still keep it in controllers.
+- `src/middleware/error.js`: central error mapping (Mongo duplicate key → 409, CastError/ValidationError → 400, etc.). Throw errors with a `.status` < 500 to send their message to the client; 5xx messages are replaced with "Server error".
+- `src/shared/utils/time.js`: business timezone is **Asia/Kolkata**. Attendance/DAR dates are stored as `YYYY-MM-DD` strings in IST; timestamps are UTC. Use these helpers (`todayStr`, `isValidDateStr`, …) rather than `new Date()` arithmetic.
+- `src/shared/utils/rules.js`, `payrollCalculator.js`: the `RULES` constants (weekly offs, late counts), month/leave-date helpers and missed-day computation, plus payroll math.
+
+### Auth and authorization
+
+- JWT in `Authorization: Bearer`. `protect` (`middleware/auth.js`) reloads the user on every request (so deactivation takes effect immediately), populates `roles`, and attaches `req.user` and `req.employee` (the Employee doc linked via `Employee.user`; may be null for HR accounts).
+- Roles: `hr` (admin), `manager`, `employee`. In routes, `admin`/`hrOnly` both mean `authorize("hr")`. `authorize` checks both the legacy `User.role` string and the newer `User.roles` (Role refs).
+- An RBAC layer is being introduced: `Role` / `Permission` models, `User.directPermissions` / `deniedPermissions` (denials win), `permissionService.getUserPermissionCodes/hasPermission`, and `requirePermission("code")` in `middleware/permission.js`. Only a few routes use it so far; most still use role-based `authorize`. Permission codes are defined in `scripts/initializePermissions.js`.
+- Managers' data scope is their direct and indirect reports (via `Employee.manager`); identity always comes from `req.user`/`req.employee`, never the request body.
+
+### Uploads
+
+Multer disk storage under `server/private_uploads/` (git-ignored), served only through authenticated controller endpoints (e.g. employee documents/profile pictures, policy files). See `middleware/employeeUpload.js`, `middleware/policyUpload.js`.
+
+### Repo clutter
+
+`server/*-backup/` directories (`controller-migration-backup`, `leave-service-refactor-backup`, etc.) are snapshots from refactors, not live code. `backend-structure.txt` / `frontend-structure.txt` and the project-structure section of `README.md` describe the old pre-module layout.
+
+## Frontend architecture
+
+- `src/App.jsx` defines all routes. `ProtectedRoute` gates login, and nested `<ProtectedRoute role="hr|employee|manager" />` gates role-specific pages; `Layout` renders role-specific navigation.
+- `src/api.js` is the Axios instance actually in use: base URL from `VITE_API_URL`, attaches the token from `localStorage`, redirects to `/login` on 401, and exports `errMsg(error)` for displaying server messages.
+- Auth state: `context/AuthProvider.jsx` + `hooks/useAuth.js`.
+- Most pages live in `src/pages/`; the organization feature uses `src/modules/organization/{pages,services}`. Feature components are under `src/components/<feature>/`, data hooks in `src/hooks/`.
+- **Empty placeholder files**: everything in `src/app/` (guards, providers, routes), `src/layouts/`, `src/services/`, and `src/components/ui/` is currently 0 bytes, scaffolding for a planned restructure. Don't import from them assuming they work.
+
+## Deployment
+
+Backend on Render (root `server`, `npm start`, sets `trust proxy`), frontend on Vercel (root `client`; `vercel.json` rewrites all paths to `/` for SPA routing), MongoDB Atlas.

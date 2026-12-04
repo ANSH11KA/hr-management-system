@@ -7,6 +7,8 @@ import {
   FileText,
   ListChecks,
   ChevronDown,
+  UserCheck,
+  Users,
 } from "lucide-react";
 
 import ProgressBar from "./ProgressBar";
@@ -17,6 +19,7 @@ import {
   getEmployeeName,
   getUserName,
   formatDate,
+  formatDateTime,
   isOverdue,
 } from "./taskUtils";
 
@@ -46,6 +49,7 @@ export default function TaskCard({
   onUpdateProgress,
   onDeactivate,
   onOpenBreakdown,
+  onRequestHelp,
 }) {
   const [open, setOpen] = useState(false);
 
@@ -59,7 +63,13 @@ export default function TaskCard({
     (s) => s.blocker?.hasBlocker && s.blocker?.status === "Open"
   ).length;
 
+  // Approved teammates helping on this task (returned by the API).
+  const helperNames = (task.helpers || []).map((h) =>
+    getEmployeeName(h.employee || h)
+  );
+
   const showUpdate = isEmployee && task.status !== "Completed";
+  const showHelp = isEmployee && task.status !== "Completed";
 
   return (
     <div
@@ -69,7 +79,7 @@ export default function TaskCard({
     >
       {/* MAIN ROW (aligned columns on desktop, stacked on mobile) */}
 
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3 py-2.5 lg:grid-cols-[auto_minmax(0,2.4fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_140px_auto]">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3 py-2.5 lg:grid-cols-[auto_minmax(0,2.6fr)_minmax(0,1fr)_minmax(0,0.8fr)_140px_auto]">
         {/* arrow */}
 
         <button
@@ -84,7 +94,7 @@ export default function TaskCard({
           />
         </button>
 
-        {/* title, description, badges */}
+        {/* title, description, badges, assigned-by line */}
 
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -142,7 +152,27 @@ export default function TaskCard({
                 {blockedSteps} blocked
               </span>
             )}
+
+            {helperNames.length > 0 && (
+              <span
+                title={`Helpers: ${helperNames.join(", ")}`}
+                className={`${badge} inline-flex max-w-[220px] items-center gap-1 bg-indigo-100 text-indigo-700`}
+              >
+                <Users size={11} className="shrink-0" />
+                <span className="truncate">Helper: {helperNames.join(", ")}</span>
+              </span>
+            )}
           </div>
+
+          <p
+            title="Who assigned this task, and when"
+            className="mt-1 flex items-center gap-1 text-[11px] text-slate-400"
+          >
+            <UserCheck size={11} className="shrink-0" />
+            <span className="truncate">
+              Assigned by {assignedByName} · {formatDateTime(task.createdAt)}
+            </span>
+          </p>
 
           {task.employeeRemarks && (
             <p
@@ -155,30 +185,22 @@ export default function TaskCard({
           )}
         </div>
 
-        {/* assigned to / by */}
+        {/* assigned to */}
 
         <div className="col-start-2 flex min-w-0 items-center gap-2 lg:col-start-auto">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
             {getInitials(employeeName)}
           </span>
 
-          <div className="min-w-0">
-            <p
-              title="Assigned to"
-              className="truncate text-sm font-semibold text-slate-700"
-            >
-              {employeeName}
-            </p>
-            <p
-              title="Assigned by"
-              className="truncate text-xs text-slate-400"
-            >
-              by {assignedByName}
-            </p>
-          </div>
+          <p
+            title="Assigned to"
+            className="truncate text-sm font-semibold text-slate-700"
+          >
+            {employeeName}
+          </p>
         </div>
 
-        {/* due / created */}
+        {/* due date */}
 
         <div className="col-start-2 flex items-center gap-2 lg:col-start-auto">
           <CalendarDays
@@ -186,19 +208,14 @@ export default function TaskCard({
             className={`shrink-0 ${overdue ? "text-red-500" : "text-amber-500"}`}
           />
 
-          <div className="min-w-0">
-            <p
-              title="Due date"
-              className={`text-sm font-semibold ${
-                overdue ? "text-red-600" : "text-slate-700"
-              }`}
-            >
-              {formatDate(task.dueDate)}
-            </p>
-            <p title="Created on" className="text-xs text-slate-400">
-              Created {formatDate(task.createdAt)}
-            </p>
-          </div>
+          <p
+            title="Due date"
+            className={`text-sm font-semibold ${
+              overdue ? "text-red-600" : "text-slate-700"
+            }`}
+          >
+            {formatDate(task.dueDate)}
+          </p>
         </div>
 
         {/* progress */}
@@ -209,8 +226,8 @@ export default function TaskCard({
 
         {/* actions */}
 
-        {(showUpdate || canDeactivate) && (
-          <div className="col-start-2 flex items-center gap-1.5 lg:col-start-auto">
+        {(showUpdate || showHelp || canDeactivate) && (
+          <div className="col-start-2 flex flex-wrap items-center gap-1.5 lg:col-start-auto">
             {showUpdate && (
               <button
                 onClick={() => onUpdateProgress(task)}
@@ -219,6 +236,17 @@ export default function TaskCard({
               >
                 <TrendingUp size={14} />
                 Update
+              </button>
+            )}
+
+            {showHelp && (
+              <button
+                onClick={() => onRequestHelp(task)}
+                title="Request help from a team member"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+              >
+                <Users size={14} />
+                Help
               </button>
             )}
 

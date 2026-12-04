@@ -122,11 +122,19 @@ cd server
 npm install
 cp .env.example .env      # Windows PowerShell: copy .env.example .env
 # edit .env with your values (see the table below)
-npm run seed              # creates the demo users
+npm run seed              # creates the demo users, then the default roles and permissions
 npm run dev               # http://localhost:5000
 ```
 
 Expected output: `MongoDB connected` and `API running`.
+
+`npm run seed` finishes by running `npm run init:permissions`, which creates the default permissions and the `hr`, `manager` and `employee` roles and links users to them. On a database you do not want to seed (for example an existing or production database), run it on its own once:
+
+```bash
+npm run init:permissions  # safe to repeat; resets the three default roles to their default permissions
+```
+
+Without these roles every user has no permissions: the sidebar is empty and the dashboard returns `403`.
 
 ### 3. Frontend
 
@@ -172,6 +180,7 @@ Real `.env` files are git-ignored. Only `.env.example` files with placeholders a
 | Requests go to port 5173 | `VITE_API_URL` is missing, or Vite was not restarted |
 | CORS error | The frontend origin is not in `CLIENT_URL` (or the allow-list in `app.js`) |
 | `Invalid email or password` on a fresh database | Run `npm run seed` against that database |
+| Empty sidebar after login, or `403` on the dashboard | The default roles are missing. Run `npm run init:permissions` against that database |
 | Atlas TLS or timeout error on Render | Allow `0.0.0.0/0` in Atlas Network Access and make sure the cluster is not paused |
 
 ---
@@ -279,7 +288,7 @@ MongoDB with Mongoose. Relationships use `ObjectId` references.
 
 | Part | Platform | Settings |
 |---|---|---|
-| Database | MongoDB Atlas (M0) | Database user, network access `0.0.0.0/0`, database name `hrms`, seeded with `npm run seed` |
+| Database | MongoDB Atlas (M0) | Database user, network access `0.0.0.0/0`, database name `hrms`, seeded with `npm run seed` (or, without seeding, `npm run init:permissions` once) |
 | Backend | Render Web Service | Root directory `server`, build `npm install`, start `npm start`, Node 22 |
 | Frontend | Vercel | Root directory `client`, Vite preset, `VITE_API_URL` set to the Render API URL |
 

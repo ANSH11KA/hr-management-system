@@ -1,33 +1,104 @@
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, CircleAlert, FileText, CalendarDays } from "lucide-react";
+import { useOutletContext, Link } from "react-router-dom";
+import {
+  RefreshCw,
+  FileText,
+  CalendarDays,
+  Clock,
+  Coffee,
+  Timer,
+  UserPlus,
+  Megaphone,
+  Building2,
+  ArrowLeftRight,
+  ClipboardList,
+  Award,
+  ArrowUpRight,
+  Wallet,
+} from "lucide-react";
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import { StatCard as Stat } from "../components/dashboard/StatCard";
+import { MAX_LUNCH_MINUTES, fmtTime, fmtDuration, liveLunch, liveWorking } from "../components/dashboard/utils";
+import { StatCard } from "../components/dashboard/StatCard";
+import { TrendChart } from "../components/dashboard/TrendChart";
 import { SectionHeader } from "../components/dashboard/SectionHeader";
 import { ListCard } from "../components/dashboard/ListCard";
 import { ErrorState } from "../components/dashboard/ErrorState";
 import { CalendarPanel } from "../components/dashboard/CalendarPanel";
-import { AnnouncementBox } from "../components/dashboard/AnnouncementBox";
 import { PeopleCards } from "../components/dashboard/PeopleCards";
-import { AttendanceCards } from "../components/dashboard/AttendanceCards";
 import { adminStats, managerStats } from "../components/dashboard/statConfig";
 import { leaveRow, reportRow } from "../components/dashboard/ListRows";
 
-// ---------- main ----------
+const istDay = v => new Date(v).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+const quickActions = {
+  hr: [
+    { label: "Add Employee", description: "Create a new employee profile", to: "/employees", icon: UserPlus, permission: "employee.create" },
+    { label: "Create Announcement", description: "Publish a company announcement", to: "/announcements", icon: Megaphone, permission: "announcement.manage" },
+    { label: "Manage Organization", description: "Configure departments and locations", to: "/organization/company", icon: Building2, permission: "organization.company.manage" },
+    { label: "Review Transfers", description: "Manage employee transfers", to: "/organization/transfers", icon: ArrowLeftRight, permission: "organization.transfer.manage" },
+  ],
+  manager: [
+    { label: "Assign Tasks", description: "Create and assign team tasks", to: "/tasks", icon: ClipboardList, permission: "task_assignment.create" },
+    { label: "Review Leaves", description: "Review team leave requests", to: "/leaves", icon: CalendarDays, permission: "leave.review" },
+    { label: "Review Reports", description: "Review daily activity reports", to: "/reports", icon: FileText, permission: "dar.review" },
+    { label: "Team Performance", description: "Review team performance", to: "/manager-performance", icon: Award, permission: "performance.team.read" },
+  ],
+  employee: [
+    { label: "My Attendance", description: "Check your attendance", to: "/attendance", icon: Clock, permission: "attendance.own.read" },
+    { label: "Apply Leave", description: "Submit a leave request", to: "/leaves", icon: CalendarDays, permission: "leave.apply" },
+    { label: "Submit Daily Report", description: "Submit your daily activity report", to: "/reports", icon: FileText, permission: "dar.create" },
+    { label: "View Payroll", description: "View your salary details", to: "/my-payroll", icon: Wallet, permission: "payroll.own.read" },
+  ],
+};
+
+
+// Employee cards are built from today's attendance so they update live.
+const employeeStats = (d, now) => {
+  const a = d.attendance, leave = d.latestLeave;
+  const work = liveWorking(a, now), lunch = liveLunch(a, now);
+  const running = Boolean(a?.lunchOutAt) && !a?.lunchInAt;
+  const status = !a ? "Not marked" : a.status === "Absent" ? "Absent" : a.status === "Half Day" ? "Half day" : a.checkOutAt ? "Completed" : running ? "On lunch" : "Working";
+  return [
+    { label: "Attendance", value: status, icon: Clock, tone: status === "Absent" ? "red" : "green", to: "/attendance", trend: d.trends?.workHours, description: `In ${fmtTime(a?.checkInAt)} · Out ${fmtTime(a?.checkOutAt)}${a?.isLate ? " · Late" : ""}` },
+    { label: "Working hours", value: work != null ? fmtDuration(work) : "-", icon: Timer, tone: "indigo", to: "/attendance", trend: d.trends?.workHours, description: "Time worked today, lunch excluded. Updates every minute." },
+    { label: "Lunch", value: lunch != null ? fmtDuration(lunch) : "Not started", icon: Coffee, tone: lunch > MAX_LUNCH_MINUTES ? "red" : "sky", to: "/attendance", description: `Out ${fmtTime(a?.lunchOutAt)} · In ${fmtTime(a?.lunchInAt)}${lunch > MAX_LUNCH_MINUTES ? " · over 1 hour" : ""}` },
+    { label: "Today's DAR", value: d.submittedDarToday ? "Submitted" : "Pending", icon: FileText, tone: d.submittedDarToday ? "green" : "amber", to: "/reports", trend: d.trends?.dars, description: "Your daily activity report for today." },
+    { label: "Latest leave", value: leave?.status || "None", icon: CalendarDays, tone: "violet", to: "/leaves", description: leave ? `${leave.leaveType || "Leave"} · ${leave.startDate ? String(leave.startDate).slice(0, 10) : ""}${leave.reviewNote ? ` · Note: ${leave.reviewNote}` : ""}` : "You have not applied for leave yet." },
+  ];
+};
+
 export default function Dashboard() {
   const { user } = useAuth();
-  const role = user?.role;
-  const admin = role === "admin", manager = role === "manager";
+  const assignedRoles = [
+  ...new Set([
+    ...(Array.isArray(user?.roles) ? user.roles : []),
+    user?.role,
+  ].filter(Boolean)),
+];
+
+const userPermissions = Array.isArray(user?.permissions)
+  ? user.permissions
+  : [];
+
+const actions = [
+  ...assignedRoles.flatMap((role) => quickActions[role] || []),
+].filter((action, index, all) => {
+  const hasPermission = userPermissions.includes(action.permission);
+  const isDuplicate = all.findIndex((item) => item.to === action.to) !== index;
+
+  return hasPermission && !isDuplicate;
+});
+  const { announcements = [], refreshAnnouncements } = useOutletContext() || {};
+  const admin = user?.role === "hr", manager = user?.role === "manager";
 
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
-  const [announcements, setAnnouncements] = useState([]);
-  const [annLoading, setAnnLoading] = useState(true);
-  const [annError, setAnnError] = useState("");
   const [calOpen, setCalOpen] = useState(false);
+  const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
     let ignore = false;
@@ -40,103 +111,120 @@ export default function Dashboard() {
     return () => { ignore = true; };
   }, [reloadKey]);
 
-  // Announcements now load for every role (endpoint assumed to serve all roles).
+  // Keep employee working hours / lunch timers live.
   useEffect(() => {
-    let ignore = false;
-    (async () => {
-      setAnnLoading(true); setAnnError("");
-      try {
-        const r = await api.get("/announcements/employee");
-        if (!ignore) setAnnouncements(Array.isArray(r.data?.announcements) ? r.data.announcements : []);
-      } catch (e) { if (!ignore) setAnnError(errMsg(e)); }
-      finally { if (!ignore) setAnnLoading(false); }
-    })();
-    return () => { ignore = true; };
-  }, [reloadKey]);
+    if (admin || manager) return;
+    const id = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, [admin, manager]);
 
-  const refresh = () => setReloadKey(k => k + 1);
+  const refresh = () => { setReloadKey(k => k + 1); refreshAnnouncements?.(); };
 
-  const calendarEvents = useMemo(() => [
+  const events = useMemo(() => [
     ...(d?.holidays || []).map(h => ({ type: "holiday", date: h.date, title: h.name || h.title })),
     ...(d?.meetings || []).map(m => ({ type: "meeting", date: m.date, title: m.title, time: m.time })),
-    ...announcements.map(a => ({ type: "announcement", date: a.publishedAt || a.createdAt, title: a.title })),
+    ...announcements.map(a => ({ type: "announcement", date: istDay(a.publishedAt || a.createdAt), title: a.title })),
   ], [d, announcements]);
 
   if (loading && !d) return <div className="h-96 animate-pulse rounded-xl bg-slate-100" />;
   if (error && !d) return <ErrorState message={error} onRetry={refresh} />;
   if (!d) return null;
 
-  const stats = admin ? adminStats : manager ? managerStats : [];
-  const title = admin ? "HR Dashboard" : manager ? "Manager Dashboard" : "My Workspace";
-  const att = d.attendance, latestLeave = d.latestLeave;
+  const t = d.trends || {};
+  const cards = admin || manager
+    ? (admin ? adminStats : managerStats).map(([label, key, icon, tone, to, description]) => ({ label, value: d[key], icon, tone, to, trend: t[key], description }))
+    : employeeStats(d, now);
 
+  const darIn = t.darsToday || t.darsSubmittedToday, darOut = t.darsMissing || t.darsMissingToday;
+  const charts = admin || manager
+    ? [
+        { title: "Attendance · last 7 days", series: [{ name: "Present", color: "#10b981", values: t.presentToday }, { name: "Absent", color: "#f43f5e", values: t.absentToday }, { name: "On leave", color: "#0ea5e9", values: t.onLeaveToday }] },
+        { title: "Daily reports · last 7 days", series: [{ name: "Submitted", color: "#6366f1", values: darIn }, { name: "Missing", color: "#f59e0b", values: darOut }] },
+      ]
+    : [{ title: "Hours worked · last 7 days", series: [{ name: "Hours", color: "#6366f1", values: t.workHours }] }];
+
+  const who = admin || manager;
   return (
-    <div className="space-y-4 pb-8">
+    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+      <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-20 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
+        <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
+      </aside>
 
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+      <div className="min-w-0 flex-1 space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">{admin ? "HR Dashboard" : manager ? "Manager Dashboard" : "My Dashboard"}</h1>
+            <p className="text-xs text-slate-500">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Kolkata" })}</p>
+          </div>
+          <button type="button" onClick={refresh} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
+          </button>
+        </div>
 
+        {error && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">Dashboard refresh failed: {error}</div>}
 
-        {/* LEFT: dashboard content */}
-        <main className="min-w-0 flex-1 space-y-6">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-bold text-slate-900">{title}</h1>
-              <p className="text-xs text-slate-500">
-                {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Kolkata" })}
+        <section>
+          <SectionHeader title="Summary" subtitle="Hover a card for details, click it to open the full page." />
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            {cards.map(c => <StatCard key={c.label} {...c} />)}
+          </div>
+        </section>
+
+{actions.length > 0 && (
+  <section>
+    <SectionHeader
+      title="Quick Actions"
+      subtitle="Shortcuts to the tasks available to your role and permissions."
+    />
+
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {actions.map((action) => {
+        const Icon = action.icon;
+
+        return (
+          <Link
+            key={action.to}
+            to={action.to}
+            className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-indigo-300 hover:bg-indigo-50/40"
+          >
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
+              <Icon size={19} />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-800">
+                {action.label}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {action.description}
               </p>
             </div>
-            <button type="button" onClick={refresh} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
-            </button>
-          </div>
 
-          {error && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">Dashboard refresh failed: {error}</div>}
+            <ArrowUpRight
+              size={16}
+              className="shrink-0 text-slate-400 transition group-hover:text-indigo-600"
+            />
+          </Link>
+        );
+      })}
+    </div>
+  </section>
+)}
 
-          {/* announcements sit above the overview */}
-          <AnnouncementBox items={announcements} loading={annLoading} error={annError} onRetry={refresh} />
+opus feble-coding
+        <section className={`grid gap-4 ${charts.length > 1 ? "xl:grid-cols-2" : ""}`}>
+          {charts.map(c => <TrendChart key={c.title} labels={t.dates || []} {...c} />)}
+        </section>
 
-          <section>
-            <SectionHeader title="Celebrations & recognition" subtitle="Birthdays, anniversaries, new joinees and top performers." />
-            <PeopleCards d={d} />
-          </section>
+        <section>
+          <SectionHeader title="People" subtitle="Birthdays, anniversaries, new joinees and top performers." />
+          <PeopleCards d={d} />
+        </section>
 
-          <section>
-            <SectionHeader title={admin ? "Workforce overview" : manager ? "Team overview" : "My overview"} subtitle="Select a card to open its detailed page. Graphs show the last 7 days." />
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-4">
-              {stats.map(([label, key, icon, tone, to]) => (
-                <Stat key={key} label={label} value={d[key]} icon={icon} tone={tone} to={to} trend={d.trends?.[key]} />
-              ))}
-              {!admin && !manager && (
-                <>
-                  <AttendanceCards att={att} />
-                  <Stat label="Today's DAR" value={d.submittedDarToday ? "Submitted" : "Pending"} icon={FileText} tone={d.submittedDarToday ? "green" : "amber"} to="/reports" trend={d.trends?.dars} />
-                  <Stat label="Latest leave" value={latestLeave?.status || "None"} icon={CalendarDays} tone="indigo" to="/leaves" trend={d.trends?.leaves} />
-                </>
-              )}
-            </div>
-          </section>
-
-          {!admin && !manager && latestLeave?.reviewNote && (
-            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <CircleAlert size={18} className="mt-0.5 text-amber-600" />
-              <div>
-                <p className="text-sm font-semibold text-amber-900">HR review note</p>
-                <p className="mt-1 text-sm text-amber-800">{latestLeave.reviewNote}</p>
-                {latestLeave.reviewedBy?.name && <p className="mt-1 text-xs text-amber-700">Reviewed by {latestLeave.reviewedBy.name}</p>}
-              </div>
-            </div>
-          )}
-
-          <div className="grid gap-4 xl:grid-cols-2">
-            <ListCard title={admin ? "Recent leave requests" : manager ? "Recent team leave requests" : "My recent leave requests"} subtitle="Latest leave applications" empty="No recent leave requests." items={d.recentLeaves || []} link="/leaves" render={leaveRow(admin || manager)} />
-            <ListCard title={admin ? "Recent daily reports" : manager ? "Recent team reports" : "My recent daily reports"} subtitle="Latest report submissions" empty="No recent daily reports." items={d.recentReports || []} link="/reports" render={reportRow(admin || manager)} />
-          </div>
-        </main>
-
-         {/* Right: calendar, grows to one third of the screen */}
-        <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-24 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
-          <CalendarPanel events={calendarEvents} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
-        </aside>
+        <div className="grid gap-4 xl:grid-cols-2">
+          <ListCard title={who ? "Recent leave requests" : "My recent leaves"} empty="No recent leave requests." items={d.recentLeaves || []} link="/leaves" render={leaveRow(who)} />
+          <ListCard title={who ? "Recent daily reports" : "My recent reports"} empty="No recent daily reports." items={d.recentReports || []} link="/reports" render={reportRow(who)} />
+        </div>
       </div>
     </div>
   );
