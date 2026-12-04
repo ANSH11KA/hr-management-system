@@ -28,7 +28,7 @@ import { ErrorState } from "../components/dashboard/ErrorState";
 import { CalendarPanel } from "../components/dashboard/CalendarPanel";
 import { PeopleCards } from "../components/dashboard/PeopleCards";
 import { adminStats, managerStats } from "../components/dashboard/statConfig";
-import { leaveRow, reportRow } from "../components/dashboard/listRows";
+import { leaveRow, reportRow } from "../components/dashboard/ListRows";
 
 const istDay = v => new Date(v).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 

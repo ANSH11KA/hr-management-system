@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { tones } from "./utils";
-import { Sparkline } from "./Sparkline";
+import { Sparkline } from "./SparkLine";
 
 // Small card: label, value, 7-day graph. Hover reveals the explanation and a link to the detail page.
 export function StatCard({ label, value, icon: Icon, tone = "indigo", to, trend, description }) {
