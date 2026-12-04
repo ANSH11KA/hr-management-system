@@ -168,7 +168,9 @@ const emptyForm = {
   probationMonths: "",
   salary: "",
   manager: "",
-
+  functionalManager: "",
+  projectManagers: [],
+  siteManager: "",
   personal: {
     firstName: "",
     middleName: "",
@@ -251,6 +253,7 @@ const FORM_TABS = [
   { id: "personal", label: "Personal", icon: UserRound },
   { id: "address", label: "Address", icon: MapPin },
   { id: "employment", label: "Employment", icon: BriefcaseBusiness },
+  { id: "reporting", label: "Reporting", icon: Users },
   { id: "contact", label: "Contact", icon: Phone },
   { id: "bank", label: "Bank", icon: CreditCard },
   { id: "education", label: "Education", icon: GraduationCap },
@@ -569,17 +572,17 @@ const normalizeEmployee = employee => {
   const education =
     Array.isArray(employee.education) && employee.education.length
       ? employee.education.map(item => ({
-          level: item.level || inferEducationLevel(item.qualification),
-          qualification: item.qualification || "",
-          institution: item.institution || "",
-          boardOrUniversity: item.boardOrUniversity || "",
-          specialization: item.specialization || "",
-          startYear: item.startYear || "",
-          passingYear: item.passingYear || "",
-          status: item.status || "Completed",
-          gradeType: item.gradeType || "Percentage",
-          marks: item.marks || "",
-        }))
+        level: item.level || inferEducationLevel(item.qualification),
+        qualification: item.qualification || "",
+        institution: item.institution || "",
+        boardOrUniversity: item.boardOrUniversity || "",
+        specialization: item.specialization || "",
+        startYear: item.startYear || "",
+        passingYear: item.passingYear || "",
+        status: item.status || "Completed",
+        gradeType: item.gradeType || "Percentage",
+        marks: item.marks || "",
+      }))
       : [{ ...emptyEducation }];
 
   return {
@@ -597,6 +600,21 @@ const normalizeEmployee = employee => {
     employmentType: employee.employmentType || "Full-time",
     workLocation: employee.workLocation || "",
     probationMonths: employee.probationMonths ?? "",
+    functionalManager:
+      employee.functionalManager?._id ||
+      employee.functionalManager ||
+      "",
+
+    projectManagers: Array.isArray(employee.projectManagers)
+      ? employee.projectManagers.map(item =>
+        typeof item === "object" ? item?._id : item
+      ).filter(Boolean)
+      : [],
+
+    siteManager:
+      employee.siteManager?._id ||
+      employee.siteManager ||
+      "",
     salary: employee.salary ?? "",
     manager: employee.manager?._id || employee.manager || "",
 
@@ -659,6 +677,8 @@ const buildFormData = (form, files, editing) => {
     "joiningDate",
     "employmentStatus",
     "manager",
+    "functionalManager",
+    "siteManager",
     "employmentType",
     "workLocation",
     "probationMonths",
@@ -674,10 +694,17 @@ const buildFormData = (form, files, editing) => {
 
     if (value !== "" && value !== null && value !== undefined) {
       formData.append(key, value);
-    } else if (editing && key === "manager") {
+    } else if (
+      editing &&
+      ["manager", "functionalManager", "siteManager"].includes(key)
+    ) {
       formData.append(key, "");
     }
   });
+  formData.append(
+    "projectManagers",
+    JSON.stringify(form.projectManagers || [])
+  );
 
   ["personal", "contact", "bank", "socialMedia", "emergencyContact", "previousEmployment"].forEach(key => {
     formData.append(key, JSON.stringify(form[key]));
@@ -824,7 +851,7 @@ function SelectField({ label, value, onChange, options, required = false }) {
 export default function Employees() {
   const { user } = useAuth();
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin = user?.role === "hr";
   const isManager = user?.role === "manager";
 
   const [data, setData] = useState({ items: [], pages: 1, total: 0 });
@@ -1087,8 +1114,8 @@ export default function Employees() {
 
       setPreviewEmployee(
         response.data.employee ||
-          response.data.data?.employee ||
-          response.data
+        response.data.data?.employee ||
+        response.data
       );
     } catch (err) {
       setError(errMsg(err));
@@ -2131,9 +2158,8 @@ export default function Employees() {
           <button
             type="button"
             onClick={() => setViewMode("table")}
-            className={`rounded-lg p-2 ${
-              viewMode === "table" ? "bg-indigo-600 text-white" : "text-slate-500 hover:bg-slate-100"
-            }`}
+            className={`rounded-lg p-2 ${viewMode === "table" ? "bg-indigo-600 text-white" : "text-slate-500 hover:bg-slate-100"
+              }`}
             aria-label="Table view"
           >
             <List size={18} />
@@ -2142,9 +2168,8 @@ export default function Employees() {
           <button
             type="button"
             onClick={() => setViewMode("grid")}
-            className={`rounded-lg p-2 ${
-              viewMode === "grid" ? "bg-indigo-600 text-white" : "text-slate-500 hover:bg-slate-100"
-            }`}
+            className={`rounded-lg p-2 ${viewMode === "grid" ? "bg-indigo-600 text-white" : "text-slate-500 hover:bg-slate-100"
+              }`}
             aria-label="Grid view"
           >
             <LayoutGrid size={18} />
@@ -2331,13 +2356,12 @@ export default function Employees() {
                         setFormError("");
                       }}
                       disabled={saving}
-                      className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-center transition sm:flex-1 sm:flex-row sm:gap-2 sm:px-2 sm:py-3 ${
-                        active
+                      className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-center transition sm:flex-1 sm:flex-row sm:gap-2 sm:px-2 sm:py-3 ${active
                           ? "border-indigo-200 bg-indigo-100 text-indigo-700 shadow-sm"
                           : completed
                             ? "border-transparent bg-white text-indigo-600 hover:bg-indigo-50"
                             : "border-transparent text-slate-500 hover:bg-white hover:text-indigo-600"
-                      }`}
+                        }`}
                     >
                       <Icon size={17} className="shrink-0" />
                       <span className="truncate text-[10px] font-semibold sm:text-xs">{tab.label}</span>
@@ -2636,6 +2660,103 @@ export default function Employees() {
                     )}
                   </div>
                 )}
+                {/* REPORTING TAB */}
+                {activeTab === "reporting" && (
+                  <div>
+                    <SectionHeading
+                      title="Reporting hierarchy"
+                      description="Assign functional, project and site managers in addition to the primary reporting manager."
+                    />
+
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                      <SelectField
+                        label="Functional manager"
+                        value={form.functionalManager}
+                        onChange={value =>
+                          updateField("functionalManager", value)
+                        }
+                        options={[
+                          { value: "", label: "No functional manager" },
+                          ...managers
+                            .filter(manager => manager._id !== editingId)
+                            .map(manager => ({
+                              value: manager._id,
+                              label: `${manager.user?.name || getEmployeeName(manager)} (${manager.employeeId})`,
+                            })),
+                        ]}
+                      />
+
+                      <SelectField
+                        label="Site manager"
+                        value={form.siteManager}
+                        onChange={value =>
+                          updateField("siteManager", value)
+                        }
+                        options={[
+                          { value: "", label: "No site manager" },
+                          ...managers
+                            .filter(manager => manager._id !== editingId)
+                            .map(manager => ({
+                              value: manager._id,
+                              label: `${manager.user?.name || getEmployeeName(manager)} (${manager.employeeId})`,
+                            })),
+                        ]}
+                      />
+                    </div>
+
+                    <div className="mt-7">
+                      <h3 className="mb-2 text-sm font-semibold text-slate-800">
+                        Project managers
+                      </h3>
+
+                      <p className="mb-4 text-sm text-slate-500">
+                        Select one or more managers responsible for this employee's projects.
+                      </p>
+
+                      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+                        {managers
+                          .filter(manager => manager._id !== editingId)
+                          .map(manager => (
+                            <label
+                              key={manager._id}
+                              className="flex cursor-pointer items-center gap-3 rounded-lg p-2 hover:bg-slate-50"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={form.projectManagers.includes(manager._id)}
+                                onChange={event => {
+                                  const selected = event.target.checked;
+
+                                  updateField(
+                                    "projectManagers",
+                                    selected
+                                      ? [...form.projectManagers, manager._id]
+                                      : form.projectManagers.filter(
+                                        id => id !== manager._id
+                                      )
+                                  );
+                                }}
+                                className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                              />
+
+                              <span className="text-sm text-slate-700">
+                                {manager.user?.name || getEmployeeName(manager)}
+                                <span className="ml-1 text-xs text-slate-400">
+                                  ({manager.employeeId})
+                                </span>
+                              </span>
+                            </label>
+                          ))}
+
+                        {managers.filter(manager => manager._id !== editingId).length === 0 && (
+                          <p className="text-sm text-slate-500">
+                            No other active managers available.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* CONTACT TAB */}
                 {activeTab === "contact" && (
@@ -2821,11 +2942,10 @@ export default function Employees() {
 
                           {confirmAccountNumber && (
                             <p
-                              className={`mt-1 text-xs ${
-                                confirmAccountNumber === form.bank.accountNumber
+                              className={`mt-1 text-xs ${confirmAccountNumber === form.bank.accountNumber
                                   ? "text-green-600"
                                   : "text-red-600"
-                              }`}
+                                }`}
                             >
                               {confirmAccountNumber === form.bank.accountNumber
                                 ? "Account numbers match"
@@ -2865,11 +2985,10 @@ export default function Employees() {
 
                     {/* NOT APPLICABLE */}
                     <label
-                      className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition ${
-                        form.educationNotApplicable
+                      className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition ${form.educationNotApplicable
                           ? "border-indigo-300 bg-indigo-50"
                           : "border-slate-200 bg-white hover:border-indigo-200"
-                      }`}
+                        }`}
                     >
                       <input
                         type="checkbox"
@@ -2936,11 +3055,10 @@ export default function Employees() {
                                   type="button"
                                   title={level.hint}
                                   onClick={() => addEducation(level.value)}
-                                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                                    count
+                                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${count
                                       ? "border-indigo-200 bg-indigo-100 text-indigo-700"
                                       : "border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-indigo-50"
-                                  }`}
+                                    }`}
                                 >
                                   {count ? <CheckCircle2 size={13} /> : <Plus size={13} />}
                                   {level.label}
@@ -3450,9 +3568,8 @@ export default function Employees() {
                           <p className="text-xs font-medium text-slate-400">Profile completeness</p>
                           <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
                             <div
-                              className={`h-full rounded-full ${
-                                percent >= 80 ? "bg-emerald-500" : "bg-amber-500"
-                              }`}
+                              className={`h-full rounded-full ${percent >= 80 ? "bg-emerald-500" : "bg-amber-500"
+                                }`}
                               style={{ width: `${percent}%` }}
                             />
                           </div>
@@ -3584,11 +3701,10 @@ export default function Employees() {
                                       ? `${item.startYear} – ${item.passingYear || "Present"}`
                                       : item.passingYear,
                                     item.marks &&
-                                      `${item.marks}${
-                                        item.gradeType === "Percentage" || !item.gradeType
-                                          ? "%"
-                                          : ` ${item.gradeType}`
-                                      }`,
+                                    `${item.marks}${item.gradeType === "Percentage" || !item.gradeType
+                                      ? "%"
+                                      : ` ${item.gradeType}`
+                                    }`,
                                   ]
                                     .filter(Boolean)
                                     .join(" · ")}

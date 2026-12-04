@@ -484,7 +484,7 @@ export const overrideLeaveDecision = async ({
   userId,
   reviewerRole,
 }) => {
-  if (reviewerRole !== "admin") {
+  if (reviewerRole !== "hr") {
     const error = new Error(
       "Only HR can override leave decisions."
     );
@@ -944,7 +944,7 @@ export const overrideLeaveDecision = async ({
 
       leave.reviewHistory.push({
         reviewer: userId,
-        reviewerRole: "admin",
+        reviewerRole: "hr",
         status,
         note: reason.trim(),
         reviewedAt: leave.reviewedAt,

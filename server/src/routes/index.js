@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import {
@@ -20,6 +19,14 @@ import * as announcement from "../modules/announcements/controllers/announcement
 import * as policy from "../modules/policies/controllers/policy.js";
 import * as performance from "../modules/performance/controllers/performance.js";
 import * as teamHelpRequest from "../modules/tasks/controllers/teamHelpRequest.js";
+import * as organization from "../modules/organization/controllers/organization.js";
+import * as businessUnit from "../modules/organization/controllers/businessUnit.js";
+import * as department from "../modules/organization/controllers/department.js";
+import * as designation from "../modules/organization/controllers/designation.js";
+import * as jobLevel from "../modules/organization/controllers/jobLevel.js";
+import * as location from "../modules/organization/controllers/location.js";
+import * as employeeTransfer from "../modules/organization/controllers/employeeTransfer.js";
+import { requirePermission } from "../middleware/permission.js";
 
 import { policyUpload } from "../middleware/policyUpload.js";
 import { dashboard } from "../modules/dashboard/controllers/dashboard.js";
@@ -31,12 +38,12 @@ const r = Router();
 // ROLE PERMISSIONS
 // =====================================
 
-const admin = authorize("admin");
+const admin = authorize("hr");
+const hrOnly = authorize("hr");
 const employeeOnly = authorize("employee");
 const managerOnly = authorize("manager");
 const managerOrEmployee = authorize("manager", "employee");
-const adminOrManager = authorize("admin", "manager");
-
+const adminOrManager = authorize("hr", "manager");
 // Require employee profile for managers.
 // Admin accounts do not require an employee profile.
 const requireManagerProfile = (req, res, next) => {
@@ -218,10 +225,11 @@ r.patch(
 // =====================================
 
 // Assign task to employee (Admin / Manager)
+// Create or assign task (Admin / Manager / Employee)
 r.post(
   "/task-assignments",
   protect,
-  adminOrManager,
+  authorize("hr", "manager", "employee"),
   requireManagerProfile,
   taskAssignment.createAssignment
 );
@@ -281,7 +289,7 @@ r.patch(
 r.get(
   "/help-requests",
   protect,
-  authorize("admin", "manager", "employee"),
+  authorize("hr", "manager", "employee"),
   requireManagerProfile,
   teamHelpRequest.listHelpRequests
 );
@@ -556,7 +564,7 @@ r.get(
 r.get(
   "/announcements/employee",
   protect,
-  authorize("admin", "manager", "employee"),
+  authorize("hr", "manager", "employee"),
   requireManagerProfile,
   announcement.listPublishedAnnouncements
 );
@@ -619,7 +627,7 @@ r.get(
 r.get(
   "/policies/:id/document",
   protect,
-  authorize("admin", "manager", "employee"),
+  authorize("hr", "manager", "employee"),
   requireManagerProfile,
   policy.getPolicyDocument
 );
@@ -720,14 +728,302 @@ r.get(
   requireEmployeeProfile,
   performance.getMyPerformance
 );
+// =====================================
+// ORGANIZATION — COMPANY MANAGEMENT
+// HR ONLY
+// =====================================
 
+r.post(
+  "/organization/companies",
+  protect,
+  hrOnly,
+  organization.createCompany
+);
+
+r.get(
+  "/organization/companies",
+  protect,
+  hrOnly,
+  organization.listCompanies
+);
+
+r.get(
+  "/organization/companies/:id",
+  protect,
+  hrOnly,
+  organization.getCompany
+);
+
+r.put(
+  "/organization/companies/:id",
+  protect,
+  hrOnly,
+  organization.updateCompany
+);
+
+r.patch(
+  "/organization/companies/:id/status",
+  protect,
+  hrOnly,
+  organization.updateCompanyStatus
+);
+// =====================================
+// ORGANIZATION — BUSINESS UNIT MANAGEMENT
+// HR ONLY
+// =====================================
+
+r.post(
+  "/organization/business-units",
+  protect,
+  hrOnly,
+  businessUnit.createBusinessUnit
+);
+
+r.get(
+  "/organization/business-units",
+  protect,
+  hrOnly,
+  businessUnit.listBusinessUnits
+);
+
+r.get(
+  "/organization/business-units/:id",
+  protect,
+  hrOnly,
+  businessUnit.getBusinessUnit
+);
+
+r.put(
+  "/organization/business-units/:id",
+  protect,
+  hrOnly,
+  businessUnit.updateBusinessUnit
+);
+
+r.patch(
+  "/organization/business-units/:id/status",
+  protect,
+  hrOnly,
+  businessUnit.updateBusinessUnitStatus
+);
+
+// =====================================
+// ORGANIZATION — DEPARTMENT MANAGEMENT
+// HR ONLY
+// =====================================
+
+r.post(
+  "/organization/departments",
+  protect,
+  hrOnly,
+  department.createDepartment
+);
+
+r.get(
+  "/organization/departments",
+  protect,
+  hrOnly,
+  department.listDepartments
+);
+
+r.get(
+  "/organization/departments/:id",
+  protect,
+  hrOnly,
+  department.getDepartment
+);
+
+r.put(
+  "/organization/departments/:id",
+  protect,
+  hrOnly,
+  department.updateDepartment
+);
+
+r.patch(
+  "/organization/departments/:id/status",
+  protect,
+  hrOnly,
+  department.updateDepartmentStatus
+);
+
+// =====================================
+// ORGANIZATION — DESIGNATION MANAGEMENT
+// HR ONLY
+// =====================================
+
+r.post(
+  "/organization/designations",
+  protect,
+  hrOnly,
+  designation.createDesignation
+);
+
+r.get(
+  "/organization/designations",
+  protect,
+  hrOnly,
+  designation.listDesignations
+);
+
+r.get(
+  "/organization/designations/:id",
+  protect,
+  hrOnly,
+  designation.getDesignation
+);
+
+r.put(
+  "/organization/designations/:id",
+  protect,
+  hrOnly,
+  designation.updateDesignation
+);
+
+r.patch(
+  "/organization/designations/:id/status",
+  protect,
+  hrOnly,
+  designation.updateDesignationStatus
+);
+
+// =====================================
+// ORGANIZATION — JOB LEVEL MANAGEMENT
+// HR ONLY
+// =====================================
+
+r.post(
+  "/organization/job-levels",
+  protect,
+  hrOnly,
+  jobLevel.createJobLevel
+);
+
+r.get(
+  "/organization/job-levels",
+  protect,
+  hrOnly,
+  jobLevel.listJobLevels
+);
+
+r.get(
+  "/organization/job-levels/:id",
+  protect,
+  hrOnly,
+  jobLevel.getJobLevel
+);
+
+r.put(
+  "/organization/job-levels/:id",
+  protect,
+  hrOnly,
+  jobLevel.updateJobLevel
+);
+
+r.patch(
+  "/organization/job-levels/:id/status",
+  protect,
+  hrOnly,
+  jobLevel.updateJobLevelStatus
+);
+// =====================================
+// ORGANIZATION — LOCATION MANAGEMENT
+// HR ONLY
+// =====================================
+
+r.post(
+  "/organization/locations",
+  protect,
+  hrOnly,
+  location.createLocation
+);
+
+r.get(
+  "/organization/locations",
+  protect,
+  hrOnly,
+  location.listLocations
+);
+
+r.get(
+  "/organization/locations/:id",
+  protect,
+  hrOnly,
+  location.getLocation
+);
+
+r.put(
+  "/organization/locations/:id",
+  protect,
+  hrOnly,
+  location.updateLocation
+);
+
+r.patch(
+  "/organization/locations/:id/status",
+  protect,
+  hrOnly,
+  location.updateLocationStatus
+);
+// =====================================
+// ORGANIZATION — EMPLOYEE TRANSFERS
+// HR ONLY
+// =====================================
+
+r.post(
+  "/organization/transfers",
+  protect,
+  hrOnly,
+  employeeTransfer.createEmployeeTransfer
+);
+r.get(
+  "/organization/transfers",
+  protect,
+   hrOnly,
+  employeeTransfer.listEmployeeTransfers
+);
+
+r.get(
+  "/organization/transfers/:id",
+  protect,
+    hrOnly,
+  employeeTransfer.getEmployeeTransfer
+);
+
+r.patch(
+  "/organization/transfers/:id/submit",
+  protect,
+    hrOnly,
+  employeeTransfer.submitEmployeeTransfer
+);
+
+r.patch(
+  "/organization/transfers/:id/review",
+  protect,
+    hrOnly,
+  employeeTransfer.reviewEmployeeTransfer
+);
+
+r.patch(
+  "/organization/transfers/:id/cancel",
+  protect,
+  hrOnly,
+  employeeTransfer.cancelEmployeeTransfer
+);
+
+r.patch(
+  "/organization/transfers/:id/apply",
+  protect,
+  hrOnly,
+  employeeTransfer.applyEmployeeTransfer
+);
 // =====================================
 // DASHBOARD
 // =====================================
-
 r.get(
   "/dashboard",
   protect,
+  requirePermission("dashboard.read"),
   requireManagerProfile,
   dashboard
 );

@@ -18,7 +18,7 @@ export const getNotifications = wrap(async (req, res) => {
   const [notifications, unreadCount, totalCount] =
     await Promise.all([
       Notification.find({
-        recipientRole: "admin",
+        recipientRole: "hr",
       })
         .populate({
           path: "employee",
@@ -30,12 +30,12 @@ export const getNotifications = wrap(async (req, res) => {
         .lean(),
 
       Notification.countDocuments({
-        recipientRole: "admin",
+        recipientRole: "hr",
         isRead: false,
       }),
 
       Notification.countDocuments({
-        recipientRole: "admin",
+        recipientRole: "hr",
       }),
     ]);
 
@@ -65,7 +65,7 @@ export const markNotificationRead = wrap(
       await Notification.findOneAndUpdate(
         {
           _id: id,
-          recipientRole: "admin",
+          recipientRole: "hr",
         },
         {
           $set: {

@@ -214,7 +214,7 @@ export const dashboard = wrap(async (req, res) => {
   // ADMIN / HR DASHBOARD
   // ==========================================
 
-  if (req.user.role === "admin") {
+  if (req.user.role === "hr") {
     const activeIds = await Employee.find({
       employmentStatus: {
         $in: ACTIVE,
@@ -288,7 +288,7 @@ export const dashboard = wrap(async (req, res) => {
     );
 
     return res.json({
-      role: "admin",
+      role: "hr",
 
       activeEmployees: active,
 

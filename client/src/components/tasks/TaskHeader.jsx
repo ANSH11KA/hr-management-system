@@ -3,7 +3,8 @@ import { ClipboardList, Plus, RefreshCw } from "lucide-react";
 export default function TaskHeader({
   isAdmin,
   isManager,
-  canAssign,
+  canCreate,
+  createLabel = "Assign Task",
   refreshing,
   onRefresh,
   onAssign,
@@ -25,7 +26,7 @@ export default function TaskHeader({
               ? "Manage and assign tasks across your organization."
               : isManager
               ? "Assign and monitor tasks for your team."
-              : "View your assigned work and update your progress."}
+              : "Create tasks, plan your work and update your progress."}
           </p>
         </div>
       </div>
@@ -41,13 +42,13 @@ export default function TaskHeader({
           <span className="hidden sm:inline">Refresh</span>
         </button>
 
-        {canAssign && (
+        {canCreate && (
           <button
             onClick={onAssign}
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700"
           >
             <Plus size={16} />
-            Assign Task
+            {createLabel}
           </button>
         )}
       </div>

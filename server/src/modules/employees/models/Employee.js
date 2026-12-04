@@ -194,6 +194,72 @@ const employeeSchema = new mongoose.Schema(
     },
 
     workLocation: { type: String, default: "" },
+        // Structured organization information
+    company: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Company",
+      default: null,
+    },
+
+    businessUnitId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "BusinessUnit",
+      default: null,
+    },
+
+    departmentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Department",
+      default: null,
+    },
+
+    subDepartmentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Department",
+      default: null,
+    },
+
+    designationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Designation",
+      default: null,
+    },
+
+    jobLevelId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "JobLevel",
+      default: null,
+    },
+
+    locationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Location",
+      default: null,
+    },
+
+    // Additional reporting relationships
+    // manager remains the primary reporting manager.
+    functionalManager: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Employee",
+      default: null,
+    },
+
+    projectManagers: {
+      type: [
+        {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Employee",
+        },
+      ],
+      default: [],
+    },
+
+    siteManager: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Employee",
+      default: null,
+    },
 
     probationMonths: {
       type: Number,
@@ -296,6 +362,46 @@ const employeeSchema = new mongoose.Schema(
 employeeSchema.index({
   department: 1,
   employmentStatus: 1,
+});
+
+// Structured organization indexes
+employeeSchema.index({
+  company: 1,
+  businessUnitId: 1,
+  employmentStatus: 1,
+});
+
+employeeSchema.index({
+  departmentId: 1,
+  employmentStatus: 1,
+});
+
+employeeSchema.index({
+  subDepartmentId: 1,
+});
+
+employeeSchema.index({
+  designationId: 1,
+});
+
+employeeSchema.index({
+  jobLevelId: 1,
+});
+
+employeeSchema.index({
+  locationId: 1,
+});
+
+employeeSchema.index({
+  functionalManager: 1,
+});
+
+employeeSchema.index({
+  projectManagers: 1,
+});
+
+employeeSchema.index({
+  siteManager: 1,
 });
 
 employeeSchema.index({

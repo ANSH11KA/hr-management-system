@@ -19,5 +19,13 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Private uploads and environment files
 server/private_uploads/
 server/.env
+
+# Temporary refactor backups - keep locally, don't push
+/server/announcement-service-refactor-backup/
+/server/controller-migration-backup/
+/server/leave-service-refactor-backup/
+/server/tasks-service-refactor-backup/

@@ -926,7 +926,7 @@ export const listReports = wrap(async (req, res) => {
         $in: allowedEmployeeIds,
       };
     }
-  } else if (req.user.role === "admin") {
+  } else if (req.user.role === "hr") {
     if (employee) {
       filter.employee =
         new mongoose.Types.ObjectId(employee);
@@ -1160,7 +1160,7 @@ export const reviewTask = wrap(async (req, res) => {
 
 export const reopenTaskReview = wrap(
   async (req, res) => {
-    if (req.user.role !== "admin") {
+    if (req.user.role !== "hr") {
       return res.status(403).json({
         message:
           "Only HR/Admin can reopen a DAR review.",

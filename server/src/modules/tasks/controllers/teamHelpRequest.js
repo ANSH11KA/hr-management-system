@@ -41,7 +41,7 @@ export const listHelpRequests = wrap(async (req, res) => {
     ];
   } else if (req.user.role === "manager") {
     filter.manager = req.user._id;
-  } else if (req.user.role !== "admin") {
+  } else if (req.user.role !== "hr") {
     return res.status(403).json({
       message: "You are not authorized to view help requests",
     });
@@ -390,7 +390,7 @@ export const respondToManagerHelpRequest = wrap(async (req, res) => {
     });
   }
 
-  if (!["admin", "manager"].includes(req.user.role)) {
+  if (!["hr", "manager"].includes(req.user.role)) {
     return res.status(403).json({
       message: "You are not authorized to review help requests",
     });
@@ -623,7 +623,7 @@ export const revokeHelpRequest = wrap(async (req, res) => {
     });
   }
 
-  if (!["admin", "manager"].includes(req.user.role)) {
+  if (!["hr", "manager"].includes(req.user.role)) {
     return res.status(403).json({
       message: "You are not authorized to revoke helper access",
     });

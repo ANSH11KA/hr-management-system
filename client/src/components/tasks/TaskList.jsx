@@ -10,10 +10,12 @@ export default function TaskList({
   isEmployee,
   canAssign,
   canDeactivate,
+  firstTaskLabel = "Assign First Task",
   onAssignFirst,
   onUpdateProgress,
   onDeactivate,
   onOpenBreakdown,
+  onRequestHelp,
 }) {
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -55,7 +57,7 @@ export default function TaskList({
               className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
             >
               <Plus size={16} />
-              Assign First Task
+              {firstTaskLabel}
             </button>
           )}
         </div>
@@ -70,6 +72,7 @@ export default function TaskList({
               onUpdateProgress={onUpdateProgress}
               onDeactivate={onDeactivate}
               onOpenBreakdown={onOpenBreakdown}
+              onRequestHelp={onRequestHelp}
             />
           ))}
         </div>

@@ -57,7 +57,7 @@ export default function Profile() {
             <Item icon={Mail} label="Work email" value={user.email} />
             <Item icon={Phone} label="Phone" value={employee.phone} />
             <Item icon={Hash} label="Employee ID" value={employee.employeeId} />
-            <Item icon={ShieldCheck} label="Role" value={user.role === "admin" ? "HR / Admin" : "Employee"} />
+            <Item icon={ShieldCheck} label="Role" value={user.role === "hr" ? "HR" : user.role === "manager" ? "Manager" : "Employee"} />
             <Item icon={Building2} label="Department" value={employee.department} />
             <Item icon={Briefcase} label="Designation" value={employee.designation} />
             <Item icon={CalendarDays} label="Joining date"

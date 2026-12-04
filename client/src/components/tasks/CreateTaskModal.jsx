@@ -14,6 +14,7 @@ const EMPTY_FORM = {
 const labelClass = "mb-1.5 block text-sm font-semibold text-slate-700";
 
 export default function CreateTaskModal({
+  selfAssign = false,
   employees,
   submitting,
   onClose,
@@ -29,7 +30,8 @@ export default function CreateTaskModal({
     e.preventDefault();
 
     if (!form.title.trim()) return setError("Please enter a task title.");
-    if (!form.assignedTo) return setError("Please select an employee.");
+    if (!selfAssign && !form.assignedTo)
+      return setError("Please select an employee.");
     if (!form.dueDate) return setError("Please select a due date.");
 
     setError("");
@@ -37,7 +39,8 @@ export default function CreateTaskModal({
     const message = await onSubmit({
       title: form.title.trim(),
       description: form.description.trim(),
-      assignedTo: form.assignedTo,
+      // For employees the server assigns the task to the logged-in employee.
+      ...(selfAssign ? {} : { assignedTo: form.assignedTo }),
       dueDate: form.dueDate,
       priority: form.priority,
     });
@@ -54,9 +57,13 @@ export default function CreateTaskModal({
       <div className="my-auto w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 p-5">
           <div>
-            <h2 className="text-lg font-bold text-slate-800">Assign New Task</h2>
+            <h2 className="text-lg font-bold text-slate-800">
+              {selfAssign ? "Create New Task" : "Assign New Task"}
+            </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Create an assignment for an employee.
+              {selfAssign
+                ? "Add a task for yourself, then break it into steps."
+                : "Create an assignment for an employee."}
             </p>
           </div>
 
@@ -101,6 +108,11 @@ export default function CreateTaskModal({
             />
           </div>
 
+          {selfAssign ? (
+            <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-700">
+              This task will be assigned to you.
+            </div>
+          ) : (
           <div>
             <label className={labelClass}>Assign To *</label>
             <select
@@ -125,6 +137,7 @@ export default function CreateTaskModal({
               </p>
             )}
           </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -169,7 +182,7 @@ export default function CreateTaskModal({
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
             >
               {submitting && <Loader2 size={16} className="animate-spin" />}
-              Assign Task
+              {selfAssign ? "Create Task" : "Assign Task"}
             </button>
           </div>
         </form>

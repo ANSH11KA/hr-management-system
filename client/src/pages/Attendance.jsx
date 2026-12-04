@@ -497,7 +497,7 @@ export default function Attendance() {
 
   const role = String(user?.role || "").toLowerCase();
 
-  const admin = role === "admin";
+  const admin = role === "hr";
   const manager = role === "manager";
   const employee = role === "employee";
 

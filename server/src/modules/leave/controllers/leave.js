@@ -278,7 +278,7 @@ export const overrideLeave = wrap(async (req, res) => {
   const { id } = req.params;
   const { status, reason } = req.body;
 
-  if (req.user.role !== "admin") {
+  if (req.user.role !== "hr") {
     return res.status(403).json({
       message: "Only HR can override leave decisions.",
     });

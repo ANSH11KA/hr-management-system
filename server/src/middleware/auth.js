@@ -2,6 +2,8 @@
 import jwt from "jsonwebtoken";
 import User from "../modules/users/models/User.js";
 import Employee from "../modules/employees/models/Employee.js";
+import { getUserPermissionCodes } from "../modules/users/services/permissionService.js";
+
 
 // Authenticate user using JWT
 export const protect = async (req, res, next) => {
@@ -46,7 +48,10 @@ export const protect = async (req, res, next) => {
     }
 
     // Find authenticated user
-    const user = await User.findById(decoded.id);
+  const user = await User.findById(decoded.id).populate({
+  path: "roles",
+  select: "code isActive",
+});
 
     if (!user || user.isActive === false) {
       return res.status(401).json({
@@ -69,7 +74,7 @@ export const protect = async (req, res, next) => {
 };
 
 // Role-based authorization
-export const authorize = (...roles) => {
+export const authorize = (...allowedRoles) => {
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({
@@ -77,7 +82,18 @@ export const authorize = (...roles) => {
       });
     }
 
-    if (!roles.includes(req.user.role)) {
+    const userRoles = new Set([
+      req.user.role,
+      ...(req.user.roles || [])
+        .filter((role) => role && role.isActive !== false)
+        .map((role) => role.code),
+    ]);
+
+    const hasAccess = allowedRoles.some((role) =>
+      userRoles.has(role)
+    );
+
+    if (!hasAccess) {
       return res.status(403).json({
         message: "Forbidden: insufficient permissions.",
       });

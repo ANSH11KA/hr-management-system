@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import User from "../../../modules/users/models/User.js";
 import Employee from "../../../modules/employees/models/Employee.js";
 import { wrap } from "../../../shared/utils/wrap.js";
+import { getUserPermissionCodes } from "../../../modules/users/services/permissionService.js";
 
 const isStr = value => typeof value === "string";
 
@@ -11,12 +12,41 @@ const isStr = value => typeof value === "string";
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 
 // Safe public user response
-const publicUser = user => ({
-  id: user._id,
-  name: user.name,
-  email: user.email,
-  role: user.role,
-});
+// Safe public user response with assigned roles and effective permissions
+const publicUser = async (user) => {
+  const account = await User.findById(user._id)
+    .select("role roles")
+    .populate({
+      path: "roles",
+      match: { isActive: true },
+      select: "name code",
+    });
+
+  const assignedRoles = new Set();
+
+  // Preserve legacy role compatibility.
+  if (user.role) {
+    assignedRoles.add(user.role);
+  }
+
+  // Include all active assigned roles.
+  for (const role of account?.roles || []) {
+    if (role?.code) {
+      assignedRoles.add(role.code);
+    }
+  }
+
+  const permissions = await getUserPermissionCodes(user._id);
+
+  return {
+    id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    roles: [...assignedRoles],
+    permissions,
+  };
+};
 
 // Generate JWT
 const generateToken = user => {
@@ -98,7 +128,7 @@ export const login = wrap(async (req, res) => {
 
   return res.status(200).json({
     token,
-    user: publicUser(user),
+   user: await publicUser(user),
   });
 });
 
@@ -137,7 +167,7 @@ export const managerLogin = wrap(async (req, res) => {
 
   return res.status(200).json({
     token,
-    user: publicUser(user),
+    user: await publicUser(user),
   });
 });
 
@@ -157,7 +187,7 @@ export const me = wrap(async (req, res) => {
   }
 
   return res.status(200).json({
-    user: publicUser(req.user),
+    user: await publicUser(req.user),
     employee: employee || null,
   });
 });

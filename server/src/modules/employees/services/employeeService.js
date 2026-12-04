@@ -126,7 +126,35 @@ export const safeEmployeePopulate = async value => {
     },
     {
       path: "manager",
-      select: "employeeId",
+      select: "employeeId user",
+      populate: {
+        path: "user",
+        select: "name",
+      },
+    },
+    {
+      path: "functionalManager",
+      select: "employeeId user",
+      populate: {
+        path: "user",
+        select: "name",
+      },
+    },
+    {
+      path: "projectManagers",
+      select: "employeeId user",
+      populate: {
+        path: "user",
+        select: "name",
+      },
+    },
+    {
+      path: "siteManager",
+      select: "employeeId user",
+      populate: {
+        path: "user",
+        select: "name",
+      },
     },
   ];
 

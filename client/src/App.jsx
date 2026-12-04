@@ -21,7 +21,13 @@ import Policies from "./pages/Policies";
 import ManagerPerformance from "./pages/ManagerPerformance";
 import EmployeePerformance from "./pages/EmployeePerformance";
 import HRPerformance from "./pages/HRPerformance";
-
+import CompanyProfile from "./modules/organization/pages/CompanyProfile";
+import BusinessUnits from "./modules/organization/pages/BusinessUnits";
+import Departments from "./modules/organization/pages/Departments";
+import JobLevels from "./modules/organization/pages/JobLevels";
+import Designations from "./modules/organization/pages/Designations";
+import Locations from "./modules/organization/pages/Locations";
+import EmployeeTransfers from "./modules/organization/pages/EmployeeTransfers";
 
 export default function App() {
   return (
@@ -43,7 +49,7 @@ export default function App() {
               <Route path="/profile" element={<Profile />} />
 
               {/* HR / Admin Only */}
-              <Route element={<ProtectedRoute role="admin" />}>
+              <Route element={<ProtectedRoute role="hr" />}>
                 <Route path="/employees" element={<Employees />} />
                 <Route path="/payroll" element={<Payroll />} />
                 <Route path="/policies" element={<Policies />} />
@@ -52,6 +58,19 @@ export default function App() {
                   path="/announcements"
                   element={<Announcements />}
                 />
+                <Route
+                  path="/organization/company"
+                  element={<CompanyProfile />}
+                />
+                <Route
+                  path="/organization/business-units"
+                  element={<BusinessUnits />}
+                />
+                <Route path="/organization/departments" element={<Departments />} />
+                <Route path="/organization/job-levels" element={<JobLevels />} />
+                <Route path="/organization/designations" element={<Designations />} />
+                <Route path="/organization/locations" element={<Locations />} />
+                <Route path="/organization/transfers" element={<EmployeeTransfers />} />
               </Route>
 
               {/* Employee Only */}
