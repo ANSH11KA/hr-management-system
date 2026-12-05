@@ -10,7 +10,7 @@ import {
   parseCsv,
   titleCase,
 } from "../src/modules/organization/utils/pincodeData.js";
-import { lookupPin, lookupPinIn, setPincodeDirectory } from "../src/modules/organization/services/pincodeService.js";
+import { loadPincodeDirectory, lookupPin, lookupPinIn, setPincodeDirectory } from "../src/modules/organization/services/pincodeService.js";
 import {
   chooseLocality,
   localityRequired,
@@ -247,6 +247,27 @@ describe("PIN 201102 from data file to filled form", () => {
     const { patch, needsLocality } = planFromResponse({ response, current, fillable: fillEmpty(current) });
     assert.equal(patch.locality, "Loni Dehat");
     assert.equal(needsLocality, false);
+  });
+
+  // The real directory, once built. Skipped (not passed) while it's missing,
+  // so a missing file shows up in the test output instead of hiding.
+  test("the installed directory has 201102 in Ghaziabad, Uttar Pradesh", (t) => {
+    setPincodeDirectory(null);
+    const real = loadPincodeDirectory();
+    if (!real) {
+      t.skip("server/src/data/pincodes.json(.gz) is not installed: run `npm run build:pincodes`");
+      return;
+    }
+    assert.ok(real.source.pins > 15000, `only ${real.source.pins} PINs in the directory`);
+    const found = JSON.parse(JSON.stringify(lookupPin("201102")));
+    assert.equal(found.available, true);
+    assert.equal(found.state, "Uttar Pradesh");
+    assert.ok(found.districts.includes("Ghaziabad"), `districts: ${found.districts.join(", ")}`);
+    assert.ok(found.offices.length > 0);
+    const { patch } = planFromResponse({ response: found, current: { ...empty, country: "" } });
+    assert.equal(patch.country, "India");
+    assert.equal(patch.state, "Uttar Pradesh");
+    assert.ok(patch.district && patch.city);
   });
 
   test("directory not installed: nothing to fill", () => {

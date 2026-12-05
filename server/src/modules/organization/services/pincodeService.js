@@ -15,13 +15,25 @@ const DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const FILES = [path.join(DATA_DIR, "pincodes.json.gz"), path.join(DATA_DIR, "pincodes.json")];
 
 let directory = null;
+let warnedMissing = false;
 
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
 export const loadPincodeDirectory = () => {
   if (directory) return directory;
   const file = FILES.find((candidate) => existsSync(candidate));
-  if (!file) return null;
+  if (!file) {
+    // The lookup still answers { available: false }; say why in the server
+    // log once, since nothing else points at the missing file.
+    if (!warnedMissing) {
+      warnedMissing = true;
+      console.warn(
+        `PIN lookup: no directory at ${FILES.join(" or ")}. Addresses won't be filled from PIN codes. ` +
+          "Build it with `npm run build:pincodes` (see src/scripts/buildPincodeData.js)."
+      );
+    }
+    return null;
+  }
   const raw = readFileSync(file);
   directory = JSON.parse((file.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8"));
   return directory;
