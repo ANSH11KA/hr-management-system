@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
 
+import { EXIT_TYPES, LIFECYCLE_ACTIONS, LIFECYCLE_STAGES } from "../services/lifecycleRules.js";
+
 // Address details. The form is the shared <AddressFields> (client
 // components/form/addressMapping.js maps its fields to these keys).
 const addressSchema = new mongoose.Schema(
@@ -18,6 +20,38 @@ const addressSchema = new mongoose.Schema(
     state: { type: String, trim: true, default: "" },
     country: { type: String, trim: true, default: "India" },
     pincode: { type: String, trim: true, default: "" },
+  },
+  { _id: false }
+);
+
+// Employment lifecycle (services/lifecycleRules.js). Dates are business
+// dates "YYYY-MM-DD" (IST).
+const lifecycleEventSchema = new mongoose.Schema(
+  {
+    action: { type: String, enum: LIFECYCLE_ACTIONS, required: true },
+    fromStage: { type: String, enum: LIFECYCLE_STAGES, required: true },
+    toStage: { type: String, enum: LIFECYCLE_STAGES, required: true },
+    effectiveDate: { type: String, default: null },
+    reason: { type: String, trim: true, maxlength: 1000, default: "" },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    at: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
+const employmentSchema = new mongoose.Schema(
+  {
+    stage: { type: String, enum: [...LIFECYCLE_STAGES, null], default: null },
+    probationEndDate: { type: String, default: null },
+    confirmationDate: { type: String, default: null },
+    stageBeforeNotice: { type: String, enum: ["probation", "confirmed", null], default: null },
+    noticeStartDate: { type: String, default: null },
+    lastWorkingDate: { type: String, default: null },
+    // First day no longer employed (last working day + 1).
+    exitDate: { type: String, default: null },
+    exitType: { type: String, enum: [...EXIT_TYPES, null], default: null },
+    exitReason: { type: String, trim: true, maxlength: 1000, default: "" },
+    history: { type: [lifecycleEventSchema], default: [] },
   },
   { _id: false }
 );
@@ -271,6 +305,13 @@ const employeeSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Shift",
       default: null,
+    },
+
+    // Lifecycle stage, dates and HR actions. employmentStatus above stays
+    // the coarse field other modules read.
+    employment: {
+      type: employmentSchema,
+      default: () => ({}),
     },
 
     probationMonths: {

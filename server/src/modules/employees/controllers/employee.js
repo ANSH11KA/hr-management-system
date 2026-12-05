@@ -17,6 +17,9 @@ import {
   safeEmployeePopulate,
 } from "../services/employeeService.js";
 import { createEmployeeWithAccount } from "../services/onboarding.js";
+import { applyLifecycleAction, getLifecycle } from "../services/lifecycleService.js";
+import { initialEmployment } from "../services/lifecycleRules.js";
+import { todayStr } from "../../../shared/utils/time.js";
 
 import {
   isStr,
@@ -329,6 +332,12 @@ export const createEmployee = wrap(async (req, res) => {
 
         probationMonths:
           Number(probationMonths) || 0,
+
+        // Probation when probationMonths > 0, else confirmed from joining.
+        ...initialEmployment({
+          joiningDate: todayStr(new Date(joiningDate)),
+          probationMonths,
+        }),
 
         salary:
           salary === "" || salary == null
@@ -1059,6 +1068,18 @@ export const deactivateEmployee = wrap(async (req, res) => {
   return res.json({
     message: "Employee deactivated successfully.",
   });
+});
+
+// --------------------------------------------------
+// EMPLOYMENT LIFECYCLE (HR)
+// --------------------------------------------------
+
+export const lifecycle = wrap(async (req, res) => {
+  res.json(await getLifecycle(req.params.id));
+});
+
+export const lifecycleAction = wrap(async (req, res) => {
+  res.json(await applyLifecycleAction(req.params.id, req.body, req.user));
 });
 
 // --------------------------------------------------

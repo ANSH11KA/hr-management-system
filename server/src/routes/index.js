@@ -134,6 +134,10 @@ r.patch(
   emp.deactivateEmployee
 );
 
+// Employment lifecycle: confirm, extend probation, notice, exit (Admin)
+r.get("/employees/:id/lifecycle", protect, admin, emp.lifecycle);
+r.post("/employees/:id/lifecycle", protect, admin, emp.lifecycleAction);
+
 // =====================================
 // ATTENDANCE MANAGEMENT
 // =====================================

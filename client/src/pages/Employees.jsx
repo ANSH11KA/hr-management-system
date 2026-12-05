@@ -42,6 +42,7 @@ import {
 import api, { errMsg } from "../api";
 import StatusBadge from "../components/shared/StatusBadge";
 import AddressFields from "../components/form/AddressFields";
+import EmploymentLifecycle from "../components/employees/EmploymentLifecycle";
 import {
   EMPLOYEE_ADDRESS_KEYS,
   storedKey,
@@ -3578,6 +3579,18 @@ export default function Employees() {
                       ))}
                     </div>
                   </div>
+
+                  {isAdmin && (
+                    <div>
+                      <SectionHeading title="Employment lifecycle" />
+                      <EmploymentLifecycle
+                        key={previewEmployee._id}
+                        employeeId={previewEmployee._id}
+                        canManage
+                        onChanged={() => setReloadKey(key => key + 1)}
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <SectionHeading title="Personal information" />
