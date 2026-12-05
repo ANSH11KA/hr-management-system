@@ -19,6 +19,8 @@ import {
   OPERATIONAL_STATUSES,
   REGISTRATION_STATUSES,
   REGISTRATION_TYPES,
+  entityProof,
+  proofCategoryMatches,
 } from "../utils/companyProfileConstants.js";
 import {
   normaliseId,
@@ -26,7 +28,7 @@ import {
   validateGstin,
   validatePan,
   validatePin,
-  validateRegistrationNumber,
+  validateProofNumber,
   validateTan,
   validateUdyam,
 } from "../utils/companyValidators.js";
@@ -266,6 +268,8 @@ export const loadProfileRelated = async (companies) => {
   ]);
 
   const today = todayStr();
+  // Document id -> category, to check each registration proof's category.
+  const proofCategories = new Map(documents.map((document) => [String(document._id), document.category]));
 
   // 06 Signatories: DSC expiring within 30 days or expired.
   for (const signatory of signatories) {
@@ -394,9 +398,21 @@ export const loadProfileRelated = async (companies) => {
   for (const company of companies) {
     const entry = related.get(String(company._id));
 
-    if (company.registrationNumber && company.entityType) {
-      const result = validateRegistrationNumber(company.registrationNumber, company.entityType);
-      if (!result.ok) entry.attention.basic.push(result.error);
+    const rule = entityProof(company.entityType, company.registrationProofOption);
+    if (rule) {
+      if (rule.options && !rule.option && (company.registrationNumber || company.registrationProofDocument)) {
+        entry.attention.basic.push(
+          `Choose which document proves the registration (${rule.options.map((item) => item.label).join(", ")}).`
+        );
+      } else if (company.registrationNumber) {
+        const result = validateProofNumber(company.registrationNumber, rule.number);
+        if (!result.ok) entry.attention.basic.push(result.error);
+      }
+
+      const proofCategory = proofCategories.get(String(company.registrationProofDocument?._id || company.registrationProofDocument));
+      if (proofCategory && !proofCategoryMatches(proofCategory, rule)) {
+        entry.attention.basic.push(`The registration proof on file isn't a ${rule.proof.title}. Upload the ${rule.proof.title}.`);
+      }
     }
 
     if (company.pan && company.entityType) {
@@ -496,8 +512,28 @@ export const saveBasicSection = async (companyId, body = {}, userId) => {
   const entityType = body.entityType;
   if (!ENTITY_TYPES.includes(entityType)) errors.entityType = "Select the type of entity.";
 
-  const registration = validateRegistrationNumber(body.registrationNumber, entityType);
+  // Proof and number rules follow the entity type (ENTITY_PROOF).
+  const rule = entityProof(entityType, text(body.registrationProofOption));
+  const option = text(body.registrationProofOption);
+  if (rule?.options && option && !rule.option) {
+    errors.registrationProofOption = "Choose which document proves the registration.";
+  }
+
+  // Without a valid entity type the entityType error already blocks the save.
+  const registration = rule ? validateProofNumber(body.registrationNumber, rule.number) : { ok: true, value: "" };
   if (!registration.ok) errors.registrationNumber = registration.error;
+
+  // A proof filed under another category (e.g. a Certificate of
+  // Incorporation after switching to Partnership) doesn't count. "other"
+  // is tolerated: proofs uploaded before the rules existed were filed so.
+  if (rule?.proof && isId(body.registrationProofDocument)) {
+    const proof = await CompanyDocument.findOne({ _id: body.registrationProofDocument, company: company._id })
+      .select("category")
+      .lean();
+    if (proof && !proofCategoryMatches(proof.category, rule)) {
+      errors.registrationProofDocument = `The file on record isn't a ${rule.proof.title}. Upload the ${rule.proof.title}.`;
+    }
+  }
 
   const companyStatus = body.companyStatus || "active";
   if (!COMPANY_STATUSES.includes(companyStatus)) errors.companyStatus = "Select a valid company status.";
@@ -531,6 +567,7 @@ export const saveBasicSection = async (companyId, body = {}, userId) => {
     // Other org modules filter on isActive.
     isActive: OPERATIONAL_STATUSES.includes(companyStatus),
     registrationProofDocument: body.registrationProofDocument || null,
+    registrationProofOption: rule?.option || "",
     logoDocument: body.logoDocument || null,
     updatedBy: userId,
   });
@@ -557,6 +594,7 @@ const BASIC_AUDIT_FIELDS = [
   "registrationNumber",
   "companyStatus",
   "registrationProofDocument",
+  "registrationProofOption",
   "logoDocument",
 ];
 

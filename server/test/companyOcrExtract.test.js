@@ -32,6 +32,7 @@ test("reads the fields of an MCA certificate of incorporation", () => {
     tan: "MUMA12345B",
     legalName: "ACME TECHNOLOGIES PRIVATE LIMITED",
     incorporationDate: "2019-06-25",
+    registeredAddress: "",
   });
 });
 
@@ -68,5 +69,6 @@ test("returns empty strings when nothing is found", () => {
     tan: "",
     legalName: "",
     incorporationDate: "",
+    registeredAddress: "",
   });
 });

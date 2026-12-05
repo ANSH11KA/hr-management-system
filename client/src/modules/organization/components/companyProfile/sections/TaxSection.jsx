@@ -764,7 +764,7 @@ export default function TaxSection({ company, setDirty, registerActions }) {
           <FormField
             field={{
               name: "cin",
-              label: registrationLabel(company.entityType),
+              label: registrationLabel(company.entityType, company.registrationProofOption),
               readOnly: true,
               mono: true,
               hint: "Edit it in Basic info.",

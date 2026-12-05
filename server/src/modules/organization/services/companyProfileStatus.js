@@ -1,4 +1,4 @@
-import { OPERATIONAL_STATUSES } from "../utils/companyProfileConstants.js";
+import { OPERATIONAL_STATUSES, entityProof } from "../utils/companyProfileConstants.js";
 
 // Profile completeness and per-section status (spec §1).
 //
@@ -25,15 +25,25 @@ const filled = (value) => {
   return true;
 };
 
+// 01 Basic info: which proof and number are required depends on the entity
+// type (ENTITY_PROOF). Supporting documents never count. Without an entity
+// type yet, number and proof both count as required.
+const basicRequired = (company) => {
+  const rule = entityProof(company.entityType, company.registrationProofOption);
+  const required = { name: (c) => c.name, entityType: (c) => c.entityType };
+
+  if (!rule || rule.number?.required) required.registrationNumber = (c) => c.registrationNumber;
+  // Entity types with options need an option picked before the proof counts.
+  if (!rule || rule.options || rule.proof?.required) {
+    required.registrationProof = (c) => (rule?.options && !rule.option ? null : c.registrationProofDocument);
+  }
+  return required;
+};
+
 const SECTION_RULES = {
   basic: {
-    required: {
-      name: (c) => c.name,
-      entityType: (c) => c.entityType,
-      registrationNumber: (c) => c.registrationNumber,
-      registrationProof: (c) => c.registrationProofDocument,
-    },
-    optional: [(c) => c.logo, (c) => c.logoDocument],
+    required: basicRequired,
+    optional: [(c) => c.logo, (c) => c.logoDocument, (c) => c.registrationNumber],
   },
   legal: {
     required: {
@@ -102,7 +112,8 @@ export const computeProfileStatus = (company, related = {}) => {
   let requiredTotal = 0;
 
   for (const [key, rule] of Object.entries(SECTION_RULES)) {
-    const requiredEntries = Object.entries(rule.required);
+    const required = typeof rule.required === "function" ? rule.required(company) : rule.required;
+    const requiredEntries = Object.entries(required);
     const missing = requiredEntries
       .filter(([, get]) => !nonZero(get(company, related)))
       .map(([field]) => field);

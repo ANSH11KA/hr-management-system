@@ -20,7 +20,7 @@ const formatDate = (value) =>
 
 export default function ProfileHeader({ company, companies = [], onSwitch, onBackClick, onAuditClick }) {
   const logoUrl = useCompanyDocumentUrl(company._id, company.logoDocument?._id);
-  const regLabel = registrationLabel(company.entityType);
+  const regLabel = registrationLabel(company.entityType, company.registrationProofOption);
   const updatedOn = formatDate(company.updatedAt);
   const updatedBy = company.updatedBy?.name;
   const switcherOptions = companies.some((item) => item._id === company._id)

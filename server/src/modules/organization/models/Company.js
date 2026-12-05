@@ -129,6 +129,11 @@ const companySchema = new mongoose.Schema(
       default: null,
     },
 
+    // Which proof was given, for entity types that accept one of several
+    // (ENTITY_PROOF[entityType].options, e.g. proprietorship: "udyam").
+    // "" for the others.
+    registrationProofOption: { type: String, trim: true, default: "" },
+
     logoDocument: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "CompanyDocument",

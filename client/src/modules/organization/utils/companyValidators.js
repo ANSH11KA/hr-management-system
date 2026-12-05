@@ -225,6 +225,58 @@ export const validateRegistrationNumber = (input, entityType) => {
 };
 
 // --------------------------------------------------
+// Registration proof by entity type (01 Basic info)
+// --------------------------------------------------
+// The rules are data: ENTITY_PROOF in server companyProfileConstants.js and
+// client companyOptions.js. These helpers take that config as an argument
+// so this file stays import-free.
+
+const validateFreeNumber = (input) => {
+  const value = String(input ?? "").trim().toUpperCase();
+  if (!value) return ok("");
+  if (value.length > 60) return fail("Must not exceed 60 characters.");
+  return ok(value);
+};
+
+// number.format in ENTITY_PROOF -> validator.
+export const PROOF_NUMBER_FORMATS = Object.freeze({
+  cin: validateCin,
+  llpin: validateLlpin,
+  udyam: validateUdyam,
+  gstin: (input) => validateGstin(input),
+  text: validateFreeNumber,
+});
+
+// The rule for one entity type, with the picked option applied:
+//   { proof, number, supporting, options, option }
+// proof / number are null while an entity type with options (proprietorship)
+// has none picked. Returns null for an unknown or empty entity type.
+export const resolveEntityProof = (config, entityType, option) => {
+  const rule = config[entityType];
+  if (!rule) return null;
+  if (!rule.options) return { ...rule, options: null, option: "" };
+  const picked = rule.options.find((item) => item.value === option);
+  return {
+    ...rule,
+    proof: picked ? picked.proof : null,
+    number: picked ? picked.number : null,
+    option: picked ? picked.value : "",
+  };
+};
+
+// Format check of the registration number against a resolved rule's number.
+// Empty is fine here (callers check `required`).
+export const validateProofNumber = (input, numberRule) => {
+  if (!numberRule) {
+    return String(input ?? "").trim() ? fail("Choose the registration proof first.") : ok("");
+  }
+  const check = PROOF_NUMBER_FORMATS[numberRule.format] || validateFreeNumber;
+  const result = check(input);
+  if (result.ok || numberRule.format !== "text") return result;
+  return fail(`${numberRule.label} must not exceed 60 characters.`);
+};
+
+// --------------------------------------------------
 // Contact details (07 Contact info, 06 Signatories, 05 Portals)
 // --------------------------------------------------
 

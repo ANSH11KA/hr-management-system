@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { FileText, ScanText, Search, Trash2, X } from "lucide-react";
 
 import { useAuth } from "../../../../../hooks/useAuth";
@@ -52,7 +53,7 @@ const formatDateTime = (value) =>
 
 const newKey = () => crypto.randomUUID();
 
-const toQueued = (file) => ({ key: newKey(), file, category: "other", number: "", issuedOn: "", expiresOn: "" });
+const toQueued = (file, category = "other") => ({ key: newKey(), file, category, number: "", issuedOn: "", expiresOn: "" });
 
 // Values read from a queued file, as OcrReviewTable rows. Only fields that
 // were found are listed; numbers with a known format are validated.
@@ -106,6 +107,12 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
   const [ocrTarget, setOcrTarget] = useState(null);
   const [ocrRows, setOcrRows] = useState(null);
   const { user } = useAuth();
+  // ?category=moa (from Basic info's supporting documents): new uploads
+  // start in that category.
+  const [searchParams] = useSearchParams();
+  const presetCategory = DOCUMENT_CATEGORIES.some((item) => item.value === searchParams.get("category"))
+    ? searchParams.get("category")
+    : "other";
   const me = String(user?.id || user?._id || "");
   // The uploader cannot verify or reject their own document.
   const uploadedByMe = (document) => Boolean(me) && String(document.uploadedBy?._id || document.uploadedBy || "") === me;
@@ -362,7 +369,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
   };
 
   const addFiles = (files) => {
-    const items = files.map(toQueued);
+    const items = files.map((file) => toQueued(file, presetCategory));
     setQueue((current) => [...current, ...items]);
     // One file at a time is read straight away; with several, pick one.
     if (items.length === 1 && ocr.status !== "reading") readQueued(items[0]);
@@ -383,6 +390,12 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
         <h3 id="documents-upload" className="text-base font-semibold text-slate-900">
           Upload documents
         </h3>
+        {presetCategory !== "other" && (
+          <p className="text-sm text-slate-600">
+            Files you add now are filed as <strong>{labelOf(DOCUMENT_CATEGORIES, presetCategory)}</strong>. You can change
+            the category of each file before uploading.
+          </p>
+        )}
         <FileDrop
           id="documents-drop"
           large

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { CheckCircle2, Circle } from "lucide-react";
 
 import FormField, { FieldGrid } from "../../../../../components/form/FormField";
 import InfoBanner from "../../../../../components/form/InfoBanner";
@@ -11,17 +13,21 @@ import useSectionBridge from "../../../hooks/useSectionBridge";
 import useCompanyDocumentUrl from "../../../hooks/useCompanyDocumentUrl";
 import {
   COMPANY_STATUSES,
+  ENTITY_PROOF,
   ENTITY_TYPES,
+  entityProof,
   labelOf,
   proofCategoryFor,
+  proofCategoryMatches,
   registrationExample,
   registrationLabel,
 } from "../../../config/companyOptions";
-import { findSection } from "../../../config/companySections";
-import { validatePan, validateRegistrationNumber, validateTan } from "../../../utils/companyValidators.js";
+import { companySectionPath, findSection } from "../../../config/companySections";
+import { validatePan, validateProofNumber, validateTan } from "../../../utils/companyValidators.js";
 import { cinYear, entityTypeFromCin, extractCompanyFields } from "../../../utils/companyOcrExtract.js";
 import { FILLED_RING, setPendingProofValues } from "../../../utils/pendingProofValues.js";
 import {
+  listCompanyDocuments,
   saveBasicSection,
   serverFieldErrors,
   uploadCompanyDocument,
@@ -44,6 +50,7 @@ const fromCompany = (company) => ({
     name: company.name || "",
     entityType: company.entityType || "",
     registrationNumber: company.registrationNumber || "",
+    registrationProofOption: company.registrationProofOption || "",
     companyStatus: company.companyStatus || "active",
   },
   proof: company.registrationProofDocument || null,
@@ -62,12 +69,23 @@ const storedFile = (document) =>
       .join(" · "),
   };
 
-const validate = (values) => {
+// rule: entityProof(entityType, option). Like the server, a missing
+// required proof or number doesn't block the save (the section then shows
+// "needs attention"); invalid values and a proof of the wrong kind do.
+const validate = (values, rule, { proofDoc, proofFile }) => {
   const errors = {};
   if (!values.name.trim()) errors.name = "Enter the display name.";
   if (!values.entityType) errors.entityType = "Select the type of entity.";
-  const registration = validateRegistrationNumber(values.registrationNumber, values.entityType);
-  if (!registration.ok) errors.registrationNumber = registration.error;
+  if (!rule) return errors;
+
+  if (rule.options && !rule.option && (proofFile || values.registrationNumber.trim())) {
+    errors.registrationProofOption = "Choose which document you're uploading.";
+  }
+  const registration = validateProofNumber(values.registrationNumber, rule.number);
+  if (!registration.ok && rule.number) errors.registrationNumber = registration.error;
+  if (!proofFile && proofDoc && !proofCategoryMatches(proofDoc.category, rule)) {
+    errors.registrationProofDocument = `The file on record isn't a ${rule.proof.title}. Upload the ${rule.proof.title}.`;
+  }
   return errors;
 };
 
@@ -130,6 +148,21 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
     setErrors((current) => ({ ...current, [name]: undefined }));
   };
 
+  // Proof and number rules for the current entity type (ENTITY_PROOF).
+  const rule = entityProof(values.entityType, values.registrationProofOption);
+
+  // Supporting documents already in 08 Documents, by category.
+  const [onFile, setOnFile] = useState(null);
+  useEffect(() => {
+    let ignore = false;
+    listCompanyDocuments(company._id)
+      .then((items) => !ignore && setOnFile(new Set(items.map((item) => item.category))))
+      .catch(() => !ignore && setOnFile(new Set()));
+    return () => {
+      ignore = true;
+    };
+  }, [company._id]);
+
   // -- Registration proof + OCR ---------------------------------------
   const buildOcrRows = (text, current) => {
     const found = extractCompanyFields(text);
@@ -153,11 +186,14 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
       });
     }
 
-    if (number) {
-      const check = validateRegistrationNumber(number, entityType);
+    // Only CIN / LLPIN are read from the text; offer one only where the
+    // entity type takes that kind of number (or the type isn't set yet).
+    const docRule = entityProof(entityType, current.registrationProofOption);
+    if (number && (!docRule || ["cin", "llpin"].includes(docRule.number?.format))) {
+      const check = docRule ? validateProofNumber(number, docRule.number) : { ok: true };
       rows.push({
         field: "registrationNumber",
-        label: registrationLabel(entityType),
+        label: registrationLabel(entityType, current.registrationProofOption),
         extracted: number,
         current: current.registrationNumber,
         error: check.ok ? null : check.error,
@@ -310,7 +346,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
 
   // -- Save / cancel -------------------------------------------------------
   const save = async () => {
-    const found = validate(values);
+    const found = validate(values, rule, { proofDoc, proofFile });
     if (Object.keys(found).length) {
       setErrors(found);
       throw new Error("Please fix the highlighted fields.");
@@ -321,7 +357,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
       let proof = proofDoc;
       if (proofFile) {
         proof = await uploadCompanyDocument(company._id, proofFile, {
-          category: proofCategoryFor(values.entityType),
+          category: proofCategoryFor(values.entityType, values.registrationProofOption),
           number: values.registrationNumber,
         });
         setProofDoc(proof);
@@ -372,12 +408,31 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
   useSectionBridge({ dirty, save, cancel, setDirty, registerActions });
 
   // -- Render --------------------------------------------------------------
-  const regLabel = registrationLabel(values.entityType);
-  const regCheck = validateRegistrationNumber(values.registrationNumber, values.entityType);
-  const regHint =
-    values.registrationNumber && regCheck.ok && registrationExample(values.entityType)
+  const option = values.registrationProofOption;
+  const regLabel = registrationLabel(values.entityType, option);
+  const regExample = registrationExample(values.entityType, option);
+  const regCheck = rule ? validateProofNumber(values.registrationNumber, rule.number) : { ok: true };
+  const needsOption = Boolean(rule?.options && !rule.option);
+  const regHint = needsOption
+    ? { hint: "Choose the registration proof in Step 1 first." }
+    : values.registrationNumber && regCheck.ok && regExample
       ? { hint: "Format looks right", hintTone: "ok" }
-      : { hint: registrationExample(values.entityType) };
+      : { hint: regExample };
+
+  // Step 1 upload: title, hint and required flag from ENTITY_PROOF.
+  const proofField = rule?.proof
+    ? { label: rule.proof.title, hint: rule.proof.hint, required: rule.proof.required }
+    : needsOption
+      ? { label: "Registration proof", hint: "Choose the document first.", required: true }
+      : {
+          label: "Registration proof",
+          hint: "Certificate of Incorporation, LLP or other registration certificate. Details are read from it and offered below. Choose the type of entity in Step 2 to see exactly which document is needed.",
+          required: true,
+        };
+
+  const leaveIfSaved = (event) => {
+    if (dirty && !window.confirm("You have unsaved changes in this section. Leave without saving?")) event.preventDefault();
+  };
 
   const operational = ["active", "under_closure"].includes(values.companyStatus);
   const logoSrc = logoPreview || storedLogoUrl || company.logo || "";
@@ -427,18 +482,38 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
           )}
         </div>
 
+        {rule?.options && (
+          <div className="max-w-md">
+            <FormField
+              field={{
+                name: "registrationProofOption",
+                label: "Which document proves the registration?",
+                kind: "select",
+                required: true,
+                options: rule.options.map((item) => ({ value: item.value, label: item.label })),
+                hint: "A proprietorship has no incorporation certificate. Upload one of these.",
+              }}
+              value={option}
+              error={errors.registrationProofOption}
+              onChange={(name, value) => {
+                setField(name, value);
+                setErrors((current) => ({ ...current, registrationNumber: undefined, registrationProofDocument: undefined }));
+              }}
+            />
+          </div>
+        )}
+
         <FormField
           field={{
             name: "registrationProofDocument",
-            label: "Registration proof",
             kind: "file",
-            required: true,
             ocr: true,
             fullWidth: true,
-            hint: "Certificate of Incorporation, LLP or other registration certificate. Details are read from it and offered below.",
+            ...proofField,
           }}
           value={proofFile || storedFile(proofDoc)}
           error={errors.registrationProofDocument}
+          disabled={needsOption}
           onChange={(name, file) => chooseProof(file)}
         />
 
@@ -463,7 +538,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
           </InfoBanner>
         )}
 
-        {proofDoc && !proofFile && (
+        {proofDoc && !proofFile && proofDoc.category === "certificate_of_incorporation" && (
           <InfoBanner>
             Legal name, date of incorporation and PAN can be read from this file in the{" "}
             <strong>Legal &amp; addresses</strong> and <strong>Tax &amp; registrations</strong> sections.
@@ -492,7 +567,14 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
               error={errors.entityType}
               onChange={(name, value) => {
                 setField(name, value);
-                setErrors((current) => ({ ...current, registrationNumber: undefined }));
+                // The proof option only exists for some types (proprietorship).
+                if (!ENTITY_PROOF[value]?.options) setValues((current) => ({ ...current, registrationProofOption: "" }));
+                setErrors((current) => ({
+                  ...current,
+                  registrationNumber: undefined,
+                  registrationProofDocument: undefined,
+                  registrationProofOption: undefined,
+                }));
               }}
             />
           </div>
@@ -501,7 +583,8 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
               field={{
                 name: "registrationNumber",
                 label: regLabel,
-                required: true,
+                required: rule ? Boolean(rule.number?.required) || needsOption : true,
+                readOnly: needsOption,
                 ocr: true,
                 mono: true,
                 maxLength: 60,
@@ -531,6 +614,45 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
           </div>
         </FieldGrid>
       </section>
+
+      {rule?.supporting?.length > 0 && (
+        <section aria-labelledby="basic-supporting" className="card space-y-3 p-6">
+          <div>
+            <h3 id="basic-supporting" className="text-base font-semibold text-slate-900">
+              Supporting documents <span className="text-sm font-normal text-slate-500">(optional)</span>
+            </h3>
+            <p className="mt-0.5 text-sm text-slate-500">
+              Not needed to complete this section. Keep them in Documents so they're to hand.
+            </p>
+          </div>
+          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+            {rule.supporting.map((item) => {
+              const present = onFile?.has(item.category);
+              return (
+                <li key={item.category} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                  <span className="flex items-center gap-2 text-slate-700">
+                    {present ? (
+                      <CheckCircle2 size={16} aria-hidden="true" className="text-emerald-600" />
+                    ) : (
+                      <Circle size={16} aria-hidden="true" className="text-slate-300" />
+                    )}
+                    {item.title}
+                    <span className="sr-only">{present ? "(on file)" : "(not on file)"}</span>
+                  </span>
+                  <Link
+                    to={`${companySectionPath(company._id, "documents")}?category=${item.category}`}
+                    onClick={leaveIfSaved}
+                    className="font-medium text-indigo-700 hover:underline"
+                  >
+                    {present ? "View or add in Documents" : "Add in Documents"}
+                    <span className="sr-only">: {item.title}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
