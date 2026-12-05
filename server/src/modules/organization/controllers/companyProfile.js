@@ -22,6 +22,7 @@ import * as bankService from "../services/companyBankService.js";
 import { getPortalSection, savePortalSection } from "../services/companyPortalService.js";
 import { listAudit, writeAudit } from "../services/companyAuditService.js";
 import { lookupIfsc } from "../services/ifscLookup.js";
+import { lookupPin } from "../services/pincodeService.js";
 import * as documentService from "../services/companyDocumentService.js";
 import { COMPANY_DOCUMENT_DIR } from "../services/companyDocumentService.js";
 import * as sectionsService from "../services/companySectionsService.js";
@@ -108,6 +109,12 @@ export const getAuditLog = wrap(async (req, res) => {
 
 export const ifscLookup = wrap(async (req, res) => {
   res.json(await lookupIfsc(req.params.ifsc));
+});
+
+// GET /organization/pincode/:pin: state, districts and post offices from
+// the bundled PIN directory.
+export const pincodeLookup = wrap(async (req, res) => {
+  res.json(lookupPin(req.params.pin));
 });
 
 // Company Profile section endpoints (sections 01-03) and the company

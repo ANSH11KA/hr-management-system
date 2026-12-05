@@ -26,6 +26,8 @@ const companyAddressSchema = new mongoose.Schema(
     country: { type: String, trim: true, default: "India" },
     state: { type: String, trim: true, default: "" },
     district: { type: String, trim: true, default: "" },
+    // Post office / locality, usually picked from the PIN directory.
+    locality: { type: String, trim: true, default: "" },
     city: { type: String, trim: true, default: "" },
     pin: { type: String, trim: true, default: "" },
 

@@ -613,8 +613,8 @@ const BASIC_AUDIT_FIELDS = [
 // 02 Legal & addresses
 // --------------------------------------------------
 
-const ADDRESS_LIMITS = { line1: 200, line2: 200, country: 100, state: 100, district: 100, city: 100 };
-const ADDRESS_COPY_FIELDS = ["line1", "line2", "country", "state", "district", "city", "pin"];
+const ADDRESS_LIMITS = { line1: 200, line2: 200, country: 100, state: 100, district: 100, locality: 100, city: 100 };
+const ADDRESS_COPY_FIELDS = ["line1", "line2", "country", "state", "district", "locality", "city", "pin"];
 const LEGAL_AUDIT_FIELDS = ["legalName", "tradeName", "incorporationDate"];
 const TAX_AUDIT_FIELDS = ["pan", "lin", "udyam"];
 const TAN_AUDIT_FIELDS = ["tan", "deductionPoint", "location", "status", "document"];

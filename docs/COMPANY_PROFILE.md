@@ -8,6 +8,7 @@ Company Profile (Organization Setup → Company Profile, `/organization/company`
 | --- | --- | --- |
 | `COMPANY_DATA_KEY` | No | Base64 32-byte key that encrypts bank account numbers and signatory PANs at rest. If it is not set, `EMPLOYEE_DATA_KEY` is used. |
 | `IFSC_LOOKUP_URL` | No | Base URL for the IFSC → bank/branch lookup (`GET <url>/<IFSC>`). Default `https://ifsc.razorpay.com`. Set it to `off` to turn the lookup off; users then type the bank and branch themselves. Only the IFSC code is sent. |
+| `DATA_GOV_IN_API_KEY` | No | Only for `npm run build:pincodes`, to refresh the PIN directory (see below). The server doesn't read it. |
 
 Generate a key:
 
@@ -44,6 +45,33 @@ Setup:
 - The person who uploaded a document can't verify or reject it.
 - A bank account with a request waiting for approval (new account, edit or close) is locked: further edits and close requests are refused with "A change is already waiting for approval." Only the person who submitted the request can withdraw it. Withdrawing a change to an approved account leaves the live details as they were; a withdrawn new account stays as "Withdrawn" and can be edited and resubmitted.
 - Closing a bank account is a request like any change and needs the same approval. Closed accounts are kept, never deleted, and listed under "Closed accounts". The primary account can't be closed; make another account primary first.
+
+## PIN code directory (address lookup)
+
+Address forms fill Country, State, District, Locality and City from the PIN. The data is a file in the repository, `server/src/data/pincodes.json` (or `pincodes.json.gz` when it is over 5 MB). The server loads it into memory on the first lookup (`GET /api/organization/pincode/:pin`, any signed-in user) and calls no outside service. Without the file, lookups answer "The PIN directory isn't installed" and users type the address themselves.
+
+| | |
+| --- | --- |
+| Dataset | [All India Pincode Directory till last month](https://www.data.gov.in/resource/all-india-pincode-directory-till-last-month) (resource `5c2f62fe-5afa-4119-a499-fec9d604d5bd`) |
+| Publisher | Department of Posts, Ministry of Communications, Government of India, on data.gov.in |
+| Licence | [Government Open Data License - India (GODL)](https://www.data.gov.in/Godl): free to use with attribution |
+| What is kept | Per PIN: state, district(s) and post office names (suffixes like "B.O"/"S.O" removed). Coordinates and office types are dropped. |
+
+The source URL, licence, dataset date and build date are stored in the file's `source` field.
+
+**Refreshing the data** (from `server/`; then commit the new file):
+
+```bash
+DATA_GOV_IN_API_KEY=<your key> npm run build:pincodes   # download through the data.gov.in API
+npm run build:pincodes -- --csv path/to/download.csv     # or from a CSV downloaded from the dataset page
+```
+
+Get an API key by signing in at data.gov.in (My Account → API Key). The public sample key shown in data.gov.in's documentation returns only 10 records per request, so it can't build the file. The key is only needed for this script; the server doesn't use it.
+
+**How the form fills an address** (`client/src/components/form/addressLookup.js`):
+- Only empty fields, or fields filled by an earlier lookup, are filled. A field the user typed in is never replaced. An address that opens with a PIN isn't refilled just by opening it.
+- Locality: the PIN's only post office; with several, the one named in address line 1 or 2 or in the address read from the registration proof (whole words, any case); otherwise the user picks it from "Select locality" (required), or chooses "Other" and types it.
+- District: the PIN's district; a PIN that spans several districts shows a District choice. City defaults to the district.
 
 ## Expiry reminders (Render Cron Job)
 

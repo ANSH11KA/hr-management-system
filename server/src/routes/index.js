@@ -861,6 +861,8 @@ r.get(
 // rejecting and verifying need organization.company.approve, and the
 // service refuses a reviewer who submitted the change.
 r.get("/organization/ifsc/:ifsc", protect, hrOnly, manageCompany, companyProfile.ifscLookup);
+// Any signed-in user: the address form also serves employee and location addresses.
+r.get("/organization/pincode/:pin", protect, companyProfile.pincodeLookup);
 
 r.get("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.getBankAccounts);
 r.post("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.createBankAccount);

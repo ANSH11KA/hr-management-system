@@ -11,6 +11,7 @@
     "init:permissions": "node src/scripts/initializePermissions.js",
     "reminders:expiry": "node src/scripts/runExpiryReminders.js",
     "migrate:holidays": "node src/scripts/migrateHolidays.js",
+    "build:pincodes": "node src/scripts/buildPincodeData.js",
     "test": "node --test test/*.test.js"
   },
   "engines": {
