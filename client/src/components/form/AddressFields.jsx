@@ -170,9 +170,9 @@ export default function AddressFields({ value, onChange, error = () => undefined
     detail: item.source === "saved" && item.count > 1 ? `${item.count}×` : undefined,
   }));
 
-  const pinHint = lookup
-    ? `${lookup.state}${districts.length === 1 ? ` · ${districts[0]}` : ""} · ${lookup.offices.length} post office${lookup.offices.length === 1 ? "" : "s"}`
-    : lookupError || (isIndia(value.country) ? "State, district and locality are filled from the PIN." : undefined);
+  // Only a failed lookup needs words under the PIN: a successful one shows
+  // in the filled State / District / Locality fields themselves.
+  const pinHint = lookup ? undefined : lookupError || undefined;
 
   return (
     <FieldGrid>
@@ -187,7 +187,7 @@ export default function AddressFields({ value, onChange, error = () => undefined
           maxLength: 12,
           readOnly,
           hint: pinHint,
-          hintTone: lookup ? "ok" : lookupError ? "warn" : undefined,
+          hintTone: lookupError ? "warn" : undefined,
         }}
         value={value.pin}
         error={error("pin")}
@@ -244,7 +244,6 @@ export default function AddressFields({ value, onChange, error = () => undefined
           options: localityOptions,
           filter: filterLocalities,
           placeholder: wantsLookup ? "Type or pick a locality" : undefined,
-          hint: wantsLookup && !readOnly && localityOptions.length ? "Pick a suggestion, or type any locality." : undefined,
           emptyText: "No match. What you type will be used.",
           noOptionsText: "No suggestions for this PIN yet. Type the locality.",
         }}

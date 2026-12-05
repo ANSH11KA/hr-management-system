@@ -44,7 +44,7 @@ export default function OcrReviewTable({
 
   if (rows.length === 0) {
     return (
-      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+      <div className="cp-block text-sm text-slate-600">
         No supported values were found in this document. Enter them by hand.
         {onDiscard && (
           <button type="button" className="ml-3 font-medium text-indigo-700 hover:underline" onClick={onDiscard}>
@@ -56,8 +56,8 @@ export default function OcrReviewTable({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-200">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+    <div className="cp-block overflow-hidden p-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2">
         <p className="text-sm font-medium text-slate-800">
           Values found in the document
           {sourceLabel && <span className="ml-2 text-xs font-normal text-slate-500">{sourceLabel}</span>}
@@ -70,11 +70,11 @@ export default function OcrReviewTable({
           <caption className="sr-only">Values found in the document</caption>
           <thead>
             <tr>
-              <th scope="col" className="px-4 py-2.5 font-medium">Apply</th>
-              <th scope="col" className="px-4 py-2.5 font-medium">Field</th>
-              <th scope="col" className="px-4 py-2.5 font-medium">Extracted value</th>
-              <th scope="col" className="px-4 py-2.5 font-medium">Current value</th>
-              <th scope="col" className="px-4 py-2.5 font-medium">Result</th>
+              <th scope="col" className="px-4 py-2 font-medium">Apply</th>
+              <th scope="col" className="px-4 py-2 font-medium">Field</th>
+              <th scope="col" className="px-4 py-2 font-medium">Extracted value</th>
+              <th scope="col" className="px-4 py-2 font-medium">Current value</th>
+              <th scope="col" className="px-4 py-2 font-medium">Result</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -83,7 +83,7 @@ export default function OcrReviewTable({
               const id = `ocr-apply-${row.field}`;
               return (
                 <tr key={row.field}>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2">
                     <input
                       id={id}
                       type="checkbox"
@@ -93,21 +93,21 @@ export default function OcrReviewTable({
                       onChange={(event) => setTicked((current) => ({ ...current, [row.field]: event.target.checked }))}
                     />
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2">
                     <label htmlFor={id} className="font-medium text-slate-700">
                       {row.label}
                     </label>
-                    {row.destination && <p className="mt-0.5 text-xs text-slate-500">Goes to: {row.destination}</p>}
+                    {row.destination && <p className="text-xs text-slate-500">Goes to: {row.destination}</p>}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2">
                     <span className="inline-block max-w-sm whitespace-normal break-words font-mono text-[13px] text-slate-900">
                       {row.extractedLabel ?? row.extracted}
                     </span>
-                    {row.error && <p className="mt-0.5 max-w-xs text-xs text-red-700">{row.error}</p>}
-                    {row.warning && <p className="mt-0.5 max-w-xs text-xs font-medium text-tone-warn-fg">{row.warning}</p>}
+                    {row.error && <p className="max-w-xs text-xs text-red-700">{row.error}</p>}
+                    {row.warning && <p className="max-w-xs text-xs font-medium text-tone-warn-fg">{row.warning}</p>}
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-[13px] text-slate-600">{row.currentLabel || row.current || "—"}</td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2 font-mono text-[13px] text-slate-600">{row.currentLabel || row.current || "—"}</td>
+                  <td className="px-4 py-2">
                     <StatusBadge value={result.value} label={result.label} tone={result.tone} />
                   </td>
                 </tr>

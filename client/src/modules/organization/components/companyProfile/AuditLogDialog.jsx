@@ -130,12 +130,12 @@ export default function AuditLogDialog({ companyId, onClose }) {
         <h2 id="audit-log-title" className="text-lg font-semibold text-slate-900">
           Audit log
         </h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1.5 text-slate-500 hover:bg-slate-100">
+        <button type="button" onClick={onClose} aria-label="Close" className="rounded p-2 text-slate-500 hover:bg-slate-100">
           <X size={18} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="space-y-4 px-6 py-5">
+      <div className="space-y-4 px-6 py-4">
         <ChipFilter label="Show" options={FILTERS} value={filter} onChange={setFilter} />
 
         {error && (

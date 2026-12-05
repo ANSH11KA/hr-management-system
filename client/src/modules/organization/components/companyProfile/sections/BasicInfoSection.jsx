@@ -441,7 +441,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
     <div className="space-y-6">
       <section aria-labelledby="basic-proof" className="card space-y-4 p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 id="basic-proof" className="text-base font-semibold text-slate-900">
+          <h3 id="basic-proof" className="cp-heading">
             <span className="text-indigo-700">Step 1</span> · Logo and registration proof
           </h3>
           {proofDoc && !proofFile && (
@@ -550,7 +550,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
       </section>
 
       <section ref={detailsRef} aria-labelledby="basic-details" className="card scroll-mt-6 space-y-6 p-6">
-        <h3 id="basic-details" className="text-base font-semibold text-slate-900">
+        <h3 id="basic-details" className="cp-heading">
           <span className="text-indigo-700">Step 2</span> · Check and complete
         </h3>
 
@@ -621,10 +621,10 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
       {rule?.supporting?.length > 0 && (
         <section aria-labelledby="basic-supporting" className="card space-y-3 p-6">
           <div>
-            <h3 id="basic-supporting" className="text-base font-semibold text-slate-900">
+            <h3 id="basic-supporting" className="cp-heading">
               Supporting documents <span className="text-sm font-normal text-slate-500">(optional)</span>
             </h3>
-            <p className="mt-0.5 text-sm text-slate-500">
+            <p className="text-sm text-slate-500">
               Not needed to complete this section. Keep them in Documents so they're to hand.
             </p>
           </div>
@@ -632,7 +632,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
             {rule.supporting.map((item) => {
               const present = onFile?.has(item.category);
               return (
-                <li key={item.category} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <li key={item.category} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
                   <span className="flex items-center gap-2 text-slate-700">
                     {present ? (
                       <CheckCircle2 size={16} aria-hidden="true" className="text-emerald-600" />

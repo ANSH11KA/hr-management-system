@@ -312,9 +312,9 @@ export default function LegalSection({ company, setDirty, registerActions }) {
 
       {/* Legal identity and Addresses side by side on wide screens. */}
       <div className="grid items-start gap-[14px] xl:grid-cols-[minmax(320px,2fr)_3fr]">
-      <section aria-labelledby="legal-identity" className="card space-y-5 p-6">
+      <section aria-labelledby="legal-identity" className="card space-y-3 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="legal-identity" className="text-base font-semibold text-slate-900">
+          <h3 id="legal-identity" className="cp-heading">
             Legal identity
           </h3>
           {proofOcr.available && (
@@ -334,34 +334,33 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} />
 
         <FieldGrid>
-          <div className={`col-span-full rounded-lg ${ring("legalName")}`}>
-            <FormField
-              field={{ name: "legalName", label: "Legal name", required: true, ocr: true, fullWidth: true, maxLength: 200 }}
-              value={values.legalName}
-              error={errors.legalName}
-              onChange={setField}
-            />
-          </div>
+          <FormField
+            className={`rounded-lg ${ring("legalName")}`}
+            field={{ name: "legalName", label: "Legal name", required: true, ocr: true, maxLength: 200 }}
+            value={values.legalName}
+            error={errors.legalName}
+            onChange={setField}
+          />
           <FormField
             field={{ name: "tradeName", label: "Trade / brand name", maxLength: 200 }}
             value={values.tradeName}
             error={errors.tradeName}
             onChange={setField}
           />
-          <div className={`rounded-lg ${ring("incorporationDate")}`}>
-            <FormField
-              field={{ name: "incorporationDate", label: "Date of incorporation", kind: "date", required: true, ocr: true }}
-              value={values.incorporationDate}
-              error={errors.incorporationDate}
-              onChange={setField}
-            />
-          </div>
+          <FormField
+            className={`rounded-lg ${ring("incorporationDate")}`}
+            // m, not the date default s: the label and its OCR tag need the room.
+            field={{ name: "incorporationDate", label: "Date of incorporation", kind: "date", size: "m", required: true, ocr: true }}
+            value={values.incorporationDate}
+            error={errors.incorporationDate}
+            onChange={setField}
+          />
         </FieldGrid>
       </section>
 
-      <section aria-labelledby="legal-addresses" className="space-y-4">
+      <section aria-labelledby="legal-addresses" className="card space-y-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="legal-addresses" className="text-base font-semibold text-slate-900">
+          <h3 id="legal-addresses" className="cp-heading">
             Addresses
           </h3>
           <button type="button" className="btn-secondary h-10" onClick={addAddress} disabled={addresses.length >= 30}>
@@ -386,10 +385,10 @@ export default function LegalSection({ company, setDirty, registerActions }) {
             <article
               key={row.key}
               aria-label={`Address ${index + 1}`}
-              className={`card space-y-5 p-6 ${ring(`address:${row.key}`)}`}
+              className={`cp-block space-y-3 ${ring(`address:${row.key}`)}`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="w-full max-w-[280px]">
+                <div className="w-[240px] max-w-full">
                   <FormField
                     id={`${prefix}-type`}
                     field={{ name: "type", label: "Address type", kind: "select", required: true, options: ADDRESS_TYPES }}
@@ -401,7 +400,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
                 <button
                   type="button"
                   onClick={() => removeAddress(index)}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-slate-500 hover:bg-red-50 hover:text-red-700"
+                  className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-slate-500 hover:bg-red-50 hover:text-red-700"
                   aria-label={`Remove address ${index + 1} (${labelOf(ADDRESS_TYPES, row.type) || "new"})`}
                 >
                   <Trash2 size={16} aria-hidden="true" />

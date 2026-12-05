@@ -141,7 +141,7 @@ export default function PortalSection({ company, setDirty, registerActions }) {
         const index = rows.indexOf(row);
         const info = PORTALS.find((item) => item.value === row.portal);
         return (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <select
               aria-label="Portal"
               className={cellInput}
@@ -321,7 +321,7 @@ export default function PortalSection({ company, setDirty, registerActions }) {
 
       <section aria-labelledby="portal-table" className="card space-y-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="portal-table" className="flex items-center gap-2 text-base font-semibold text-slate-900">
+          <h3 id="portal-table" className="flex items-center gap-2 cp-heading">
             <ShieldCheck size={18} className="text-indigo-600" aria-hidden="true" />
             Portal logins
           </h3>

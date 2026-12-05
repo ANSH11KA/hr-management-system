@@ -72,7 +72,7 @@ export default function SectionTabs({
                   title={section.title}
                   aria-current={active ? "page" : undefined}
                   onClick={(event) => onNavigate(event, to)}
-                  className={`flex h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm transition focus:outline-none focus-visible:bg-indigo-50 ${
+                  className={`flex h-11 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm transition focus:outline-none focus-visible:bg-indigo-50 ${
                     active
                       ? "border-indigo-600 font-semibold text-indigo-700"
                       : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"

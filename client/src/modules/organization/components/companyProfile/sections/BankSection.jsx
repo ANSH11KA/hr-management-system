@@ -109,7 +109,7 @@ function PendingChange({ account }) {
 
   if (change.action === "close") {
     return (
-      <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs">
+      <div className="rounded-lg bg-amber-50 p-3 text-xs">
         <p className="font-semibold text-amber-900">Requested: close this account</p>
         {change.closeReason && <p className="mt-1 text-slate-700">Reason: {change.closeReason}</p>}
       </div>
@@ -127,8 +127,8 @@ function PendingChange({ account }) {
   if (!rows.length) return null;
 
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs">
-      <p className="mb-1.5 font-semibold text-amber-900">{account.isNew ? "Requested account" : "Requested change"}</p>
+    <div className="rounded-lg bg-amber-50 p-3 text-xs">
+      <p className="mb-2 font-semibold text-amber-900">{account.isNew ? "Requested account" : "Requested change"}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {rows.map((row) => (
           <div key={row.key} className="contents">
@@ -155,7 +155,7 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
   const canVerify = canApprove && !ownRequest && !account.isNew && account.verificationStatus !== "verified" && !pending;
 
   return (
-    <article className="card flex flex-col gap-4 p-5" aria-label={`${account.bankName || account.ifsc} ${account.accountNumberMasked}`}>
+    <article className="card flex flex-col gap-4 p-4" aria-label={`${account.bankName || account.ifsc} ${account.accountNumberMasked}`}>
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
@@ -172,31 +172,31 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
 
       <div>
         <p className="font-mono text-base tracking-wider text-slate-900">•••• •••• {account.accountNumberLast4}</p>
-        <p className="mt-0.5 font-mono text-xs text-slate-500">
+        <p className="font-mono text-xs text-slate-500">
           {account.ifsc}
           {account.branch && <span className="font-sans"> · {account.branch}</span>}
         </p>
-        <p className="mt-0.5 text-xs text-slate-500">{account.holderName}</p>
+        <p className="text-xs text-slate-500">{account.holderName}</p>
       </div>
 
       {account.purposes?.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Purpose">
+        <ul className="flex flex-wrap gap-2" aria-label="Purpose">
           {account.purposes.map((purpose) => (
-            <li key={purpose} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-700">
+            <li key={purpose} className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700">
               {labelOf(ACCOUNT_PURPOSES, purpose)}
             </li>
           ))}
         </ul>
       )}
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         <StatusBadge value={account.approvalStatus} label={approval.label} tone={approval.tone} />
         {!account.isNew && <StatusBadge value={account.verificationStatus} label={verification.label} tone={verification.tone} />}
       </div>
 
       <PendingChange account={account} />
 
-      <div className="space-y-0.5 text-xs text-slate-500">
+      <div className="text-xs text-slate-500">
         {account.requestedBy && pending && (
           <p>
             Submitted by {ownRequest ? "you" : account.requestedBy.name} · {formatDateTime(account.requestedAt)}
@@ -584,7 +584,7 @@ Reason:`,
         <form onSubmit={submitFromForm} noValidate className="card space-y-6 p-6" aria-labelledby="bank-form-title">
           <div className="flex items-center gap-2">
             <Landmark size={18} className="text-indigo-600" aria-hidden="true" />
-            <h3 id="bank-form-title" className="text-base font-semibold text-slate-900">
+            <h3 id="bank-form-title" className="cp-heading">
               {editingAccount ? `Edit account ${editingAccount.accountNumberMasked}` : "Add bank account"}
             </h3>
           </div>
@@ -616,7 +616,7 @@ Reason:`,
               }}
             />
             <FormField
-              field={{ name: "bankName", label: "Bank name", maxLength: 120, hint: "Filled from the IFSC when the lookup works." }}
+              field={{ name: "bankName", label: "Bank name", maxLength: 120 }}
               value={form.bankName}
               onChange={setField}
             />

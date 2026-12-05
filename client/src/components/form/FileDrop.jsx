@@ -82,9 +82,9 @@ export default function FileDrop({
         onDrop={onDrop}
         className={`flex items-center rounded-xl border-2 border-dashed transition ${
           large
-            ? "flex-col flex-wrap justify-center gap-4 px-6 py-10 text-center"
+            ? "flex-col flex-wrap justify-center gap-4 px-6 py-6 text-center"
             : compact
-              ? "gap-2.5 p-2"
+              ? "gap-3 p-2"
               : "flex-wrap gap-4 px-4 py-3"
         } ${
           dragging
@@ -107,7 +107,7 @@ export default function FileDrop({
 
         <div className={`min-w-0 ${large ? "" : "flex-1"}`}>
           {hasFile ? (
-            <ul className="space-y-0.5">
+            <ul>
               {files.map((file, index) => (
                 <li key={`${file.name}-${index}`} className="min-w-0">
                   <p className="truncate text-sm font-medium text-slate-800" title={compact ? file.name : undefined}>
@@ -156,7 +156,7 @@ export default function FileDrop({
       </div>
 
       {error && (
-        <p id={errorId} role="alert" className="mt-1.5 text-xs text-red-700">
+        <p id={errorId} role="alert" className="mt-2 text-xs text-red-700">
           {error}
         </p>
       )}

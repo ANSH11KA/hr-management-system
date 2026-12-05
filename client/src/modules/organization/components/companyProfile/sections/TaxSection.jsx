@@ -748,9 +748,9 @@ export default function TaxSection({ company, setDirty, registerActions }) {
         </InfoBanner>
       )}
 
-      <section aria-labelledby="tax-company" className="card space-y-5 p-6">
+      <section aria-labelledby="tax-company" className="card space-y-3 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="tax-company" className="text-base font-semibold text-slate-900">
+          <h3 id="tax-company" className="cp-heading">
             Company-level identifiers
           </h3>
           {proofOcr.available && (
@@ -770,14 +770,13 @@ export default function TaxSection({ company, setDirty, registerActions }) {
         <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} />
 
         <FieldGrid>
-          <div className={`rounded-lg ${ring("pan")}`}>
-            <FormField
-              field={{ name: "pan", label: "PAN", required: true, ocr: true, mono: true, maxLength: 10, autoComplete: "off" }}
-              value={values.pan}
-              error={errors.pan}
-              onChange={(name, value) => setField(name, value.toUpperCase())}
-            />
-          </div>
+          <FormField
+            className={`rounded-lg ${ring("pan")}`}
+            field={{ name: "pan", label: "PAN", required: true, ocr: true, mono: true, maxLength: 10, autoComplete: "off" }}
+            value={values.pan}
+            error={errors.pan}
+            onChange={(name, value) => setField(name, value.toUpperCase())}
+          />
           <FormField
             field={{
               name: "cin",
@@ -813,12 +812,12 @@ export default function TaxSection({ company, setDirty, registerActions }) {
       </section>
 
       <section aria-labelledby="tax-tan" className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-6 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-[18px] pt-4 pb-3">
           <div>
-            <h3 id="tax-tan" className="text-base font-semibold text-slate-900">
+            <h3 id="tax-tan" className="cp-heading">
               TAN
             </h3>
-            <p className="mt-0.5 text-sm text-slate-500">One TAN per tax deduction point.</p>
+            <p className="text-sm text-slate-500">One TAN per tax deduction point.</p>
           </div>
           <button
             type="button"
@@ -839,13 +838,13 @@ export default function TaxSection({ company, setDirty, registerActions }) {
       </section>
 
       <section aria-labelledby="tax-registrations" className="card overflow-hidden">
-        <div className="space-y-4 p-6 pb-4">
+        <div className="space-y-3 px-[18px] pt-4 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 id="tax-registrations" className="text-base font-semibold text-slate-900">
+              <h3 id="tax-registrations" className="cp-heading">
                 Statutory registrations
               </h3>
-              <p className="mt-0.5 text-sm text-slate-500">GST, PF, ESIC, PT, Shops &amp; Establishment, LWF and licences.</p>
+              <p className="text-sm text-slate-500">GST, PF, ESIC, PT, Shops &amp; Establishment, LWF and licences.</p>
             </div>
             <button type="button" className="btn-secondary h-10" onClick={addRegistration} disabled={registrations.length >= 200}>
               <Plus size={16} aria-hidden="true" />

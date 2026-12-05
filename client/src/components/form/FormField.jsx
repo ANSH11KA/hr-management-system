@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { CheckCircle2, Eye, EyeOff, TriangleAlert } from "lucide-react";
 
 import ChipFilter from "./ChipFilter";
@@ -10,7 +10,7 @@ import FileDrop from "./FileDrop";
 // field: {
 //   name, label, kind, required, ocr, readOnly, options, hint, hintTone,
 //   fullWidth, placeholder, mono, multiple (file), rows (textarea),
-//   autoComplete, inputMode, maxLength
+//   autoComplete, inputMode, maxLength, size (xs | s | m | l | xl | full)
 // }
 // kind: text | email | tel | url | date | secret | select | textarea |
 //       file | chips | checkbox | combobox
@@ -21,6 +21,69 @@ import FileDrop from "./FileDrop";
 // onChange(name, value). `error` overrides the hint and is shown in red.
 
 const INPUT_TYPES = { text: "text", email: "email", tel: "tel", url: "url", date: "date" };
+
+// Field widths (the one size map every form follows). Inside a FieldGrid
+// (a left-aligned flex-wrap row) each field gets a fixed width from its
+// content; max-width 100% lets it shrink on small screens.
+// Order: field.size, then the field's name, then fullWidth, then its kind.
+const FIELD_SIZES ={ xs: 120, s: 180, m: 240, l: 360, xl: 480, full: "100%" };
+
+const SIZE_BY_KIND = {
+  text: "m",
+  email: "l",
+  url: "l",
+  tel: "s",
+  date: "s",
+  select: "m",
+  combobox: "m",
+  secret: "m",
+  file: "l",
+  checkbox: "l",
+  chips: "full",
+  textarea: "xl",
+};
+
+const SIZE_BY_NAME = {
+  pin: "s",
+  pan: "s",
+  tan: "s",
+  ifsc: "s",
+  lin: "s",
+  companyStatus: "s",
+  dateFormat: "s",
+  language: "s",
+  financialYearEnd: "s",
+  cin: "m",
+  registrationNumber: "m", // CIN / LLPIN / registration no. in Basic info
+  udyam: "m",
+  accountNumber: "m",
+  confirmAccountNumber: "m",
+  locality: "m",
+  designation: "m",
+  primaryDesignation: "m",
+  name: "l", // display name, signatory name, document name
+  entityType: "l",
+  holderName: "l",
+  timezone: "l",
+  legalName: "xl",
+  line1: "xl",
+  line2: "xl",
+  description: "xl",
+};
+
+const fieldSize = (field) =>
+  field.size || SIZE_BY_NAME[field.name] || (field.fullWidth ? "full" : SIZE_BY_KIND[field.kind || "text"] || "m");
+
+// FieldGrid tells its fields which layout they are in: "row" (sized,
+// flex-wrap) or "grid" (legacy stretching columns, for pages outside
+// Company Profile that still use it).
+const FieldLayoutContext = createContext("grid");
+
+const sizeStyle = (layout, field) => {
+  if (layout !== "row") return undefined;
+  const width = FIELD_SIZES[fieldSize(field)] ?? FIELD_SIZES.m;
+  return { width: typeof width === "number" ? `${width}px` : width, maxWidth: "100%" };
+};
 
 const HINT_TONES = {
   ok: { className: "text-tone-ok-fg", Icon: CheckCircle2 },
@@ -87,7 +150,10 @@ function SecretInput({ id, value, onChange, readOnly, disabled, describedBy, inv
 }
 
 // fileProps: extra FileDrop props for kind "file" (accept, mimeTypes, limitsText).
-export default function FormField({ field, value, onChange, error, disabled = false, id: idProp, fileProps }) {
+// className: extra classes on the field's outer box (e.g. a highlight ring).
+export default function FormField({ field, value, onChange, error, disabled = false, id: idProp, fileProps, className = "" }) {
+  const layout = useContext(FieldLayoutContext);
+  const style = sizeStyle(layout, field);
   const {
     name,
     label,
@@ -235,8 +301,8 @@ export default function FormField({ field, value, onChange, error, disabled = fa
 
     case "checkbox":
       return (
-        <div className={fullWidth ? "col-span-full" : ""}>
-          <label htmlFor={id} className="flex min-h-[42px] cursor-pointer items-center gap-2.5 text-sm text-slate-700">
+        <div style={style} className={`${fullWidth ? "col-span-full" : ""} ${className}`}>
+          <label htmlFor={id} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-700">
             <input
               {...common}
               type="checkbox"
@@ -281,11 +347,11 @@ export default function FormField({ field, value, onChange, error, disabled = fa
   const ToneIcon = toneStyle?.Icon;
 
   return (
-    <div className={`min-w-0 ${fullWidth ? "col-span-full" : ""}`}>
+    <div style={style} className={`min-w-0 ${fullWidth ? "col-span-full" : ""} ${className}`}>
       <LabelTag
         id={labelId}
         htmlFor={kind === "chips" ? undefined : id}
-        className="mb-1.5 flex items-center gap-1 text-sm font-medium text-slate-700"
+        className="mb-1 flex items-center gap-1 text-sm font-medium text-slate-700"
       >
         <span>
           {label}
@@ -300,7 +366,7 @@ export default function FormField({ field, value, onChange, error, disabled = fa
         <p
           id={messageId}
           role={error ? "alert" : undefined}
-          className={`mt-1.5 flex items-start gap-1 text-xs ${toneStyle?.className || "text-slate-500"}`}
+          className={`mt-1 flex items-start gap-1 text-xs ${toneStyle?.className || "text-slate-500"}`}
         >
           {ToneIcon && <ToneIcon size={13} aria-hidden="true" className="mt-px shrink-0" />}
           <span>{message}</span>
@@ -310,19 +376,41 @@ export default function FormField({ field, value, onChange, error, disabled = fa
   );
 }
 
-// Field grid (spec §2): auto-fill columns of at least 240px, 20px/24px gaps.
-export function FieldGrid({ children, className = "" }) {
+// Field row: left-aligned flex-wrap, gaps 14px (rows) / 20px (columns);
+// each FormField takes its width from the size map above.
+// layout="grid": the older stretching columns (240px min), for pages
+// outside Company Profile that haven't moved to sizes.
+export function FieldGrid({ children, className = "", layout = "row" }) {
   return (
-    <div data-field-grid className={`grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-6 gap-y-5 ${className}`}>
+    <FieldLayoutContext.Provider value={layout}>
+      {layout === "row" ? (
+        <div data-field-row className={`flex flex-wrap items-start gap-x-5 gap-y-[14px] ${className}`}>
+          {children}
+        </div>
+      ) : (
+        <div data-field-grid className={`grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-6 gap-y-5 ${className}`}>
+          {children}
+        </div>
+      )}
+    </FieldLayoutContext.Provider>
+  );
+}
+
+// A non-FormField item in a field row (custom control, note) with a size
+// from the same map.
+export function FieldSlot({ size = "m", className = "", children }) {
+  const width = FIELD_SIZES[size] ?? FIELD_SIZES.m;
+  return (
+    <div style={{ width: typeof width === "number" ? `${width}px` : width, maxWidth: "100%" }} className={`min-w-0 ${className}`}>
       {children}
     </div>
   );
 }
 
 // Renders a list of field configs against a values/errors object.
-export function FormFields({ fields, values = {}, errors = {}, onChange, disabled = false, idPrefix = "" }) {
+export function FormFields({ fields, values = {}, errors = {}, onChange, disabled = false, idPrefix = "", layout }) {
   return (
-    <FieldGrid>
+    <FieldGrid layout={layout}>
       {fields.map((field) => (
         <FormField
           key={field.name}

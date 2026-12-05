@@ -298,7 +298,7 @@ export default function Holidays() {
           <h2 id="holiday-editor-title" className="text-base font-semibold text-slate-900">
             {editor.id ? "Edit holiday" : "Add holiday"}
           </h2>
-          <FieldGrid>
+          <FieldGrid layout="grid">
             <FormField
               field={{ name: "name", label: "Name", required: true, maxLength: 150 }}
               value={editor.values.name}

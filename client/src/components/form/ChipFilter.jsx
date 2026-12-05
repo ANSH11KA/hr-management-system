@@ -51,7 +51,7 @@ export default function ChipFilter({
             aria-pressed={pressed}
             disabled={disabled}
             onClick={() => toggle(option.value)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`inline-flex h-8 items-center gap-2 rounded-full border px-3 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-60 ${
               pressed
                 ? "border-indigo-300 bg-indigo-50 text-indigo-700"
                 : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"

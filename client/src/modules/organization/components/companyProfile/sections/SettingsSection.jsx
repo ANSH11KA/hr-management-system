@@ -87,8 +87,8 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
 
   return (
     <div className="space-y-6">
-      <section aria-labelledby="settings-regional" className="card space-y-5 p-6">
-        <h3 id="settings-regional" className="text-base font-semibold text-slate-900">
+      <section aria-labelledby="settings-regional" className="card space-y-3 p-6">
+        <h3 id="settings-regional" className="cp-heading">
           Regional, working week and description
         </h3>
         <FieldGrid>
@@ -125,7 +125,7 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             onChange={(name, value) => setField(name, Number(value))}
           />
           <FormField
-            field={{ name: "financialYearEnd", label: "Financial year end", readOnly: true, hint: "Calculated from the start month." }}
+            field={{ name: "financialYearEnd", label: "Financial year end", readOnly: true }}
             value={labelOf(MONTHS, endMonth(fyStart))}
             onChange={() => {}}
           />
@@ -141,30 +141,26 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             error={errors.language}
             onChange={setField}
           />
-          {/* Two columns wide where the grid has room, full width otherwise. */}
-          <div className="col-span-full lg:col-span-2">
-            <FormField
-              field={{
-                name: "workingDays",
-                label: "Working days",
-                kind: "chips",
-                required: true,
-                options: WEEKDAYS,
-                hint: `${offDays.length ? `Weekly off: ${offDays.join(", ")}.` : "No weekly off."} Alternate-Saturday rules belong to Attendance › Shift policy.`,
-              }}
-              value={values.workingDays}
-              error={errors.workingDays}
-              onChange={setField}
-            />
-          </div>
-          <div className="col-span-full lg:col-span-2">
-            <FormField
-              field={{ name: "description", label: "Company description", kind: "textarea", maxLength: 2000, rows: 3 }}
-              value={values.description}
-              error={errors.description}
-              onChange={setField}
-            />
-          </div>
+          <FormField
+            field={{
+              name: "workingDays",
+              label: "Working days",
+              kind: "chips",
+              required: true,
+              size: "xl",
+              options: WEEKDAYS,
+              hint: `${offDays.length ? `Weekly off: ${offDays.join(", ")}.` : "No weekly off."} Alternate-Saturday rules belong to Attendance › Shift policy.`,
+            }}
+            value={values.workingDays}
+            error={errors.workingDays}
+            onChange={setField}
+          />
+          <FormField
+            field={{ name: "description", label: "Company description", kind: "textarea", maxLength: 2000, rows: 3 }}
+            value={values.description}
+            error={errors.description}
+            onChange={setField}
+          />
         </FieldGrid>
       </section>
     </div>

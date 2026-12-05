@@ -17,9 +17,9 @@ export default function InfoBanner({ variant = "info", title, children, classNam
   const { Icon, className: tone, iconClass } = VARIANTS[variant] || VARIANTS.info;
 
   return (
-    <div role="note" className={`flex gap-3 rounded-lg border px-4 py-3 text-sm ${tone} ${className}`}>
-      <Icon size={18} aria-hidden="true" className={`mt-0.5 shrink-0 ${iconClass}`} />
-      <div className="min-w-0 space-y-0.5">
+    <div role="note" data-info-banner className={`flex gap-3 rounded-lg border px-4 py-3 text-sm ${tone} ${className}`}>
+      <Icon size={18} aria-hidden="true" className={`shrink-0 ${iconClass}`} />
+      <div className="min-w-0">
         {title && <p className="font-semibold">{title}</p>}
         {children && <div className="leading-relaxed">{children}</div>}
       </div>

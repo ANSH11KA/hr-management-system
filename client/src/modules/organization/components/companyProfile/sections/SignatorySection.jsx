@@ -128,7 +128,7 @@ function SignatoryCard({ row, companyId, onEdit, onError }) {
   const renew = days !== null && days <= EXPIRY_WARNING_DAYS;
 
   return (
-    <article className="card flex flex-col gap-4 p-5" aria-label={row.name}>
+    <article className="card flex flex-col gap-4 p-4" aria-label={row.name}>
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
@@ -143,7 +143,7 @@ function SignatoryCard({ row, companyId, onEdit, onError }) {
         <ExpiryBadge date={row.dscValidTill} />
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
         <Fact label="PAN" mono>
           {row.panMasked}
         </Fact>
@@ -163,11 +163,11 @@ function SignatoryCard({ row, companyId, onEdit, onError }) {
       </dl>
 
       <div>
-        <p className="mb-1.5 text-xs text-slate-500">DSC registered on</p>
+        <p className="mb-2 text-xs text-slate-500">DSC registered on</p>
         {row.dscPortals.length ? (
-          <ul className="flex flex-wrap gap-1.5">
+          <ul className="flex flex-wrap gap-2">
             {row.dscPortals.map((portal) => (
-              <li key={portal} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-700">
+              <li key={portal} className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700">
                 {labelOf(DSC_PORTALS, portal)}
               </li>
             ))}
@@ -194,9 +194,9 @@ function SignatoryForm({ row, index, errors, onChange, onRemove, onDone }) {
   const set = (name, value) => onChange(index, { [name]: value });
 
   return (
-    <article className="card col-span-full space-y-5 p-6" aria-label={row.name ? `Edit ${row.name}` : "New signatory"}>
+    <article className="card col-span-full space-y-3 p-6" aria-label={row.name ? `Edit ${row.name}` : "New signatory"}>
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-slate-900">{row.name || "New signatory"}</h3>
+        <h3 className="cp-heading">{row.name || "New signatory"}</h3>
         <button
           type="button"
           className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-red-700"
@@ -248,7 +248,7 @@ function SignatoryForm({ row, index, errors, onChange, onRemove, onDone }) {
         />
       </FieldGrid>
 
-      <h4 className="flex items-center gap-2 border-t border-slate-100 pt-4 text-sm font-semibold text-slate-900">
+      <h4 className="flex items-center gap-2 border-t border-slate-100 pt-4 cp-heading">
         <KeyRound size={16} className="text-indigo-600" aria-hidden="true" />
         Digital signature certificate
       </h4>

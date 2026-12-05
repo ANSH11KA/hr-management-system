@@ -245,7 +245,7 @@ export default function CompanyProfile() {
                 id="company-section-title"
                 ref={headingRef}
                 tabIndex={-1}
-                className="flex flex-wrap items-baseline gap-x-2.5 text-lg font-semibold text-slate-900 focus:outline-none"
+                className="flex flex-wrap items-baseline gap-x-3 text-lg font-semibold text-slate-900 focus:outline-none"
               >
                 {section.title}
                 <span className="font-mono text-xs font-medium text-indigo-600">
@@ -291,7 +291,7 @@ export default function CompanyProfile() {
 
           {SectionBody && sectionIssues.length > 0 && (
             <InfoBanner variant="warning" title="Needs attention">
-              <ul className="list-disc space-y-0.5 pl-4">
+              <ul className="list-disc pl-4">
                 {sectionIssues.map((issue) => (
                   <li key={issue}>{issue}</li>
                 ))}

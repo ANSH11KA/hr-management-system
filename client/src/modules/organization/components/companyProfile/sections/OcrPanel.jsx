@@ -38,7 +38,7 @@ function ExtractedText({ ocr }) {
         {open ? "Hide extracted text" : "Show extracted text"}
       </button>
       {open && (
-        <div className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div className="cp-block mt-2 space-y-2 p-3">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs text-slate-600">
             <dt className="font-medium">Source</dt>
             <dd>{SOURCE_DETAIL[ocr.source] || ocr.source || "—"}</dd>
@@ -52,7 +52,7 @@ function ExtractedText({ ocr }) {
             <dt className="font-medium">Characters</dt>
             <dd>{ocr.text.length.toLocaleString("en-IN")}</dd>
           </dl>
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded border border-slate-200 bg-white p-2 font-mono text-xs text-slate-800">
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-white p-2 font-mono text-xs text-slate-800">
             {ocr.text || "(no text)"}
           </pre>
         </div>
@@ -69,7 +69,7 @@ export default function OcrPanel({ ocr, rows, onApply, onDiscard, note }) {
 
   if (ocr.status === "reading") {
     return (
-      <div role="status" className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+      <div role="status" className="cp-block space-y-2 text-sm text-slate-700">
         <p className="flex items-center gap-2 font-medium">
           <ScanText size={16} aria-hidden="true" className="text-indigo-600" />
           Reading the document… {ocr.progress > 0 && <span className="font-mono">{ocr.progress}%</span>}
@@ -83,7 +83,7 @@ export default function OcrPanel({ ocr, rows, onApply, onDiscard, note }) {
 
   if (ocr.status === "error") {
     return (
-      <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+      <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
         {ocr.error}
       </p>
     );

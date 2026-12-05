@@ -11,7 +11,7 @@ export default function SectionPlaceholder({ section, summary }) {
   const status = summary?.status || "not_started";
 
   return (
-    <div className="card space-y-5 p-6">
+    <div className="card space-y-3 p-6">
       <InfoBanner title={`The ${section.title} form is built in step ${step}.`}>
         This page shell, the section navigation and the save controls are ready. The fields
         for this section come next.
