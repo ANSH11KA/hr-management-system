@@ -48,7 +48,7 @@ Setup:
 
 ## PIN code directory (address lookup)
 
-Address forms fill Country, State, District, Locality and City from the PIN. The data is a file in the repository, `server/src/data/pincodes.json` (or `pincodes.json.gz` when it is over 5 MB). The server loads it into memory on the first lookup (`GET /api/organization/pincode/:pin`, any signed-in user) and calls no outside service. Without the file, lookups answer "The PIN directory isn't installed" and users type the address themselves.
+Address forms fill Country, State, District, Locality and City from the PIN. The data is a file in the repository, `server/src/data/pincodes.json` (or `pincodes.json.gz` when it is over 5 MB). The server loads it into memory on the first lookup (`GET /api/organization/pincode/:pin`, any signed-in user) and calls no outside service. Without the file, lookups answer `200 { "available": false, "pin": "…" }` (not an error, so the browser console stays clean) and the form shows "PIN lookup isn't available on this server. Type the address by hand." An invalid PIN is a 400 and an unknown PIN a 404. The file is read when the server starts its first lookup, so restart the server after adding or replacing it.
 
 | | |
 | --- | --- |

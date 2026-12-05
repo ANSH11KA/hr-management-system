@@ -32,15 +32,25 @@ export const setPincodeDirectory = (value) => {
   directory = value;
 };
 
-export const lookupPin = (input) => {
+// Lookup in a given directory (null: not installed). Pure.
+//   installed, found  -> { available: true, pin, country, state, districts, offices, source }
+//   not installed     -> { available: false, pin } (200, not an error: the
+//                        form just asks for the address by hand)
+//   invalid PIN       -> 400; unknown PIN -> 404
+export const lookupPinIn = (data, input) => {
   const check = validatePin(input);
   if (!check.ok || !check.value) throw httpError(400, check.error || "Enter a 6-digit PIN code.");
 
-  const data = loadPincodeDirectory();
-  if (!data) throw httpError(503, "The PIN directory isn't installed on the server. Enter the address by hand.");
+  if (!data) return { available: false, pin: check.value };
 
   const entry = data.pins?.[check.value];
   if (!entry) throw httpError(404, `No post offices found for PIN ${check.value}. Check it, or enter the address by hand.`);
 
-  return { ...expandPinEntry(check.value, entry), source: { name: data.source?.name, datasetUpdated: data.source?.datasetUpdated } };
+  return {
+    available: true,
+    ...expandPinEntry(check.value, entry),
+    source: { name: data.source?.name, datasetUpdated: data.source?.datasetUpdated },
+  };
 };
+
+export const lookupPin = (input) => lookupPinIn(loadPincodeDirectory(), input);

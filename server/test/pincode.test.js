@@ -10,7 +10,7 @@ import {
   parseCsv,
   titleCase,
 } from "../src/modules/organization/utils/pincodeData.js";
-import { lookupPin, setPincodeDirectory } from "../src/modules/organization/services/pincodeService.js";
+import { lookupPin, lookupPinIn, setPincodeDirectory } from "../src/modules/organization/services/pincodeService.js";
 import {
   chooseLocality,
   localityRequired,
@@ -85,13 +85,23 @@ describe("GET /organization/pincode/:pin", () => {
     assert.throws(() => lookupPin("999999"), (error) => error.statusCode === 404);
   });
 
-  test("reads the bundled file, or answers 503 when it isn't installed", () => {
+  test("not installed: a normal answer, { available: false }, not an error", () => {
+    assert.deepEqual(lookupPinIn(null, "400093"), { available: false, pin: "400093" });
+    // The PIN is still validated first.
+    assert.throws(() => lookupPinIn(null, "4000"), (error) => error.statusCode === 400);
+  });
+
+  test("installed: available is true", () => {
+    const found = lookupPinIn(DIRECTORY, "504273");
+    assert.equal(found.available, true);
+    assert.deepEqual(found.offices, [{ name: "Kothimir", district: "Kumuram Bheem Asifabad" }]);
+  });
+
+  test("the bundled file, when present, or { available: false }", () => {
     setPincodeDirectory(null);
-    let result = null;
-    try {
-      result = lookupPin("400093");
-    } catch (error) {
-      assert.equal(error.statusCode, 503, error.message);
+    const result = lookupPin("400093");
+    if (!result.available) {
+      assert.deepEqual(result, { available: false, pin: "400093" });
       return;
     }
     assert.equal(result.state, "Maharashtra");

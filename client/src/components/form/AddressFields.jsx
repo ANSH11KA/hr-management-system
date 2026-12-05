@@ -28,7 +28,12 @@ const cache = new Map(); // pin -> Promise<lookup>
 
 const fetchPin = (pin) => {
   if (!cache.has(pin)) {
-    const request = api.get(`/organization/pincode/${pin}`).then((response) => response.data);
+    const request = api.get(`/organization/pincode/${pin}`).then((response) => {
+      // Not installed yet: don't remember that, so the lookup works as soon
+      // as the server has the directory.
+      if (response.data?.available === false) cache.delete(pin);
+      return response.data;
+    });
     request.catch(() => cache.delete(pin)); // let a failed lookup be retried
     cache.set(pin, request);
   }
@@ -68,6 +73,13 @@ export default function AddressFields({ value, onChange, error = () => undefined
     fetchPin(pin)
       .then((data) => {
         if (ignore) return;
+        // Directory not installed on the server: not an error, the user
+        // types the address.
+        if (data?.available === false) {
+          setResult({ pin, unavailable: true });
+          latest.current.onLookup?.(null);
+          return;
+        }
         setResult({ pin, data });
         latest.current.onLookup?.(data);
         if (appliedPin.current === pin) return;
@@ -91,7 +103,10 @@ export default function AddressFields({ value, onChange, error = () => undefined
   }, [pin, wantsLookup]);
 
   const lookup = wantsLookup && result?.pin === pin ? result.data || null : null;
-  const lookupError = wantsLookup && result?.pin === pin ? result.error || "" : "";
+  const pinResult = wantsLookup && result?.pin === pin ? result : null;
+  const lookupError = pinResult?.unavailable
+    ? "PIN lookup isn't available on this server. Type the address by hand."
+    : pinResult?.error || "";
 
   // A hand edit: the field is the user's from now on.
   const edit = (field, fieldValue) => {
