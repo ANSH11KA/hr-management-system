@@ -1,50 +1,60 @@
 // The nine Company Profile sections (spec §4). `key` is the URL segment
 // (/organization/company/:companyId/:section) and matches the section keys
-// returned by the server in company.profile.sections.
+// returned by the server in company.profile.sections. `tab` is the short
+// label in the tab bar; `title` stays the section heading.
 
 export const COMPANY_SECTIONS = [
   {
     key: "basic",
+    tab: "Basic",
     title: "Basic info",
     description: "Display name, type of entity, registration number and proof.",
   },
   {
     key: "legal",
+    tab: "Legal",
     title: "Legal & addresses",
     description: "Legal name, date of incorporation and company addresses.",
   },
   {
     key: "tax",
+    tab: "Tax",
     title: "Tax & registrations",
     description: "PAN, TAN and statutory registrations such as GST, PF, ESIC and PT.",
   },
   {
     key: "bank",
+    tab: "Bank",
     title: "Bank accounts",
     description: "Company bank accounts. Changes need a second person's approval.",
   },
   {
     key: "portals",
+    tab: "Portals",
     title: "Portal credentials",
     description: "Government portal logins. Passwords are never stored here.",
   },
   {
     key: "signatories",
+    tab: "Signatories",
     title: "Signatories & DSC",
     description: "Authorised signatories and their digital signature certificates.",
   },
   {
     key: "contact",
+    tab: "Contact",
     title: "Contact info",
     description: "Official mailboxes, phone numbers and the primary contact.",
   },
   {
     key: "documents",
+    tab: "Documents",
     title: "Documents",
     description: "Every company document in one place. Other sections link here.",
   },
   {
     key: "settings",
+    tab: "Settings",
     title: "Settings",
     description: "Locale, currency, financial year and working days.",
   },

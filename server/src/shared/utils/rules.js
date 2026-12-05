@@ -72,9 +72,17 @@ export const expandLeaveDates = (leaves, month) => {
 
 // Working days in the month so far with no attendance record: Leave if an approved leave
 // covers the day, otherwise Absent. Today is never counted (the day is not over), and
-// weekly offs and days before the joining date are skipped.
-// TODO: once the Holiday model exists, skip holidays here too.
-export const computeMissedDays = ({ month, today, joiningDate, recordedDates, leaveDates }) => {
+// non-working days (weekly offs and holidays) and days before the joining date are skipped.
+// isWorkingDay: from the employee's work calendar (attendance/services/workCalendar.js);
+// defaults to the RULES weekly offs only.
+export const computeMissedDays = ({
+  month,
+  today,
+  joiningDate,
+  recordedDates,
+  leaveDates,
+  isWorkingDay = (d) => !isWeeklyOff(d),
+}) => {
   const { start, end } = monthBounds(month);
   const yesterday = addDays(today, -1);
   const last = yesterday < end ? yesterday : end;
@@ -83,7 +91,7 @@ export const computeMissedDays = ({ month, today, joiningDate, recordedDates, le
   let weeklyOffDays = 0;
   for (let d = start; d <= last; d = addDays(d, 1)) {
     if (d < joiningDate) continue;
-    if (isWeeklyOff(d)) { weeklyOffDays++; continue; }
+    if (!isWorkingDay(d)) { weeklyOffDays++; continue; }
     workingDaysElapsed++;
     if (recordedDates.has(d)) continue;
     missed.push({ date: d, status: leaveDates.has(d) ? "Leave" : "Absent" });

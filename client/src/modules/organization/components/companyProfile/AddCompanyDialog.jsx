@@ -71,13 +71,13 @@ export default function AddCompanyDialog({ onClose, onCreated }) {
             onClick={onClose}
             disabled={saving}
             aria-label="Close"
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="space-y-4 px-6 py-5">
+        <div className="space-y-4 px-6 py-4">
           <p className="text-sm text-slate-600">
             Start with the basics. You'll fill in the rest of the profile section by section.
           </p>

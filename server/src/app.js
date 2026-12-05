@@ -9,6 +9,7 @@ import rateLimit from "express-rate-limit";
 import { connectDB } from "./config/db.js";
 import routes from "./routes/index.js";
 import { notFound, errorHandler } from "./middleware/error.js";
+import { dbProfileMiddleware } from "./shared/utils/dbProfiler.js";
 
 const app = express();
 
@@ -64,7 +65,7 @@ app.use(
   })
 );
 
-app.use("/api", routes);
+app.use("/api", dbProfileMiddleware, routes);
 
 app.use(notFound);
 app.use(errorHandler);

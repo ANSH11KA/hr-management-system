@@ -37,8 +37,8 @@ const validate = (values) => {
 };
 
 const Card = ({ id, title, children }) => (
-  <section aria-labelledby={id} className="card space-y-5 p-6">
-    <h3 id={id} className="text-base font-semibold text-slate-900">
+  <section aria-labelledby={id} className="card space-y-3 p-6">
+    <h3 id={id} className="cp-heading">
       {title}
     </h3>
     <FieldGrid>{children}</FieldGrid>
@@ -111,7 +111,7 @@ export default function ContactSection({ company, setDirty, registerActions }) {
         {field({ name: "phone", label: "Official phone", kind: "tel", required: true })}
         {field({ name: "alternatePhone", label: "Alternate phone", kind: "tel" })}
         {field({ name: "website", label: "Website", kind: "url", placeholder: "https://example.com" })}
-        {field({ name: "fax", label: "Fax", kind: "tel", hint: "Optional." })}
+        {field({ name: "fax", label: "Fax", kind: "tel" })}
       </Card>
 
       <Card id="contact-primary" title="Primary contact">

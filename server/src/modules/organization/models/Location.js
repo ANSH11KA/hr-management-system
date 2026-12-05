@@ -50,6 +50,8 @@ const locationSchema = new mongoose.Schema(
       addressLine2: { type: String, trim: true, default: "" },
       city: { type: String, trim: true, default: "" },
       district: { type: String, trim: true, default: "" },
+      // Post office / locality; suggested from the PIN like company addresses.
+      locality: { type: String, trim: true, default: "" },
       state: { type: String, trim: true, default: "" },
       postalCode: { type: String, trim: true, default: "" },
       country: { type: String, trim: true, default: "India" },
@@ -117,6 +119,12 @@ locationSchema.index(
       code: { $type: "string" },
     },
   }
+);
+
+// Locality suggestions for a PIN (GET /organization/pincode/:pin/localities).
+locationSchema.index(
+  { "address.postalCode": 1, "address.locality": 1 },
+  { name: "postal_code_locality" }
 );
 
 const Location =

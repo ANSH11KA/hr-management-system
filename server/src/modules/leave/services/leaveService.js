@@ -5,8 +5,8 @@ import LeaveRequest from "../models/LeaveRequest.js";
 import LeaveBalance from "../models/LeaveBalance.js";
 import LeaveTransaction from "../models/LeaveTransaction.js";
 
-import Holiday from "../../attendance/models/Holiday.js";
 import Employee from "../../employees/models/Employee.js";
+import { countWorkingDays, loadEmployeeCalendar } from "../../attendance/services/workCalendar.js";
 
 // Business timezone: Asia/Kolkata.
 const TIME_ZONE = "Asia/Kolkata";
@@ -27,91 +27,45 @@ const getLocalDateKey = (date) => {
   return `${values.year}-${values.month}-${values.day}`;
 };
 
-// Add one calendar day to a YYYY-MM-DD string.
-const addCalendarDay = (dateString) => {
-  const [year, month, day] = dateString.split("-").map(Number);
 
-  const date = new Date(
-    Date.UTC(year, month - 1, day + 1)
-  );
-
-  return [
-    date.getUTCFullYear(),
-    String(date.getUTCMonth() + 1).padStart(2, "0"),
-    String(date.getUTCDate()).padStart(2, "0"),
-  ].join("-");
-};
-
-// Calculate working leave days.
-// Sunday and configured holidays are excluded.
-// Saturday remains a working day.
-export const calculateWorkingLeaveDays = async (
-  startDate,
-  endDate,
-  dayType,
-  session
-) => {
-  const startKey = getLocalDateKey(startDate);
-  const endKey = getLocalDateKey(endDate);
-
-  const holidays = await Holiday.find({
-    isActive: true,
-    date: {
-      $gte: startKey,
-      $lte: endKey,
-    },
-  })
-    .select("date")
-    .session(session || null)
-    .lean();
-
-  const holidayDates = new Set(
-    holidays.map((holiday) => holiday.date)
-  );
-
+// Leave days in a request, from its calendar. Pure.
+// Weekly offs and holidays don't count; a half day counts 0.5 (0 on a
+// non-working day).
+export const countLeaveDays = (calendar, startKey, endKey, dayType = "FullDay") => {
   if (dayType === "HalfDay") {
     if (startKey !== endKey) {
       throw new Error(
         "Half-day leave must have the same start and end date."
       );
     }
-
-    const [year, month, day] = startKey.split("-").map(Number);
-
-    const weekday = new Date(
-      Date.UTC(year, month - 1, day)
-    ).getUTCDay();
-
-    if (weekday === 0 || holidayDates.has(startKey)) {
-      return 0;
-    }
-
-    return 0.5;
+    return calendar.isWorkingDay(startKey) ? 0.5 : 0;
   }
 
-  let totalDays = 0;
-  let currentDate = startKey;
+  return countWorkingDays(calendar, startKey, endKey);
+};
 
-  while (currentDate <= endKey) {
-    const [year, month, day] = currentDate
-      .split("-")
-      .map(Number);
+// Calculate working leave days for an employee's request, using their
+// company's working days and holidays (attendance/services/workCalendar.js).
+export const calculateWorkingLeaveDays = async (
+  startDate,
+  endDate,
+  dayType,
+  session,
+  employeeId
+) => {
+  const startKey = getLocalDateKey(startDate);
+  const endKey = getLocalDateKey(endDate);
 
-    const weekday = new Date(
-      Date.UTC(year, month - 1, day)
-    ).getUTCDay();
+  const employee = employeeId
+    ? await Employee.findById(employeeId).select("company locationId").session(session || null).lean()
+    : null;
+  const calendar = await loadEmployeeCalendar(employee, {
+    from: startKey,
+    to: endKey,
+    session: session || null,
+  });
 
-    const isSunday = weekday === 0;
-    const isHoliday = holidayDates.has(currentDate);
-
-    if (!isSunday && !isHoliday) {
-      totalDays += 1;
-    }
-
-    currentDate = addCalendarDay(currentDate);
-  }
-
-  return totalDays;
+  return countLeaveDays(calendar, startKey, endKey, dayType);
 };
 
 // Get all active/probation employees reporting to a manager,
@@ -148,6 +102,42 @@ export const getSubordinateIds = async (managerId) => {
   return subordinateIds;
 };
 
+// Who may approve or reject a leave request. Pure.
+//   - nobody reviews their own leave (HR included);
+//   - HR reviews anyone's;
+//   - a manager reviews leave of their direct and indirect reports, so a
+//     manager's own leave goes to their manager (or HR if they have none).
+export const assertCanReviewLeave = ({
+  leaveEmployeeId,
+  reviewerRole,
+  reviewerEmployeeId = null,
+  subordinateIds = [],
+}) => {
+  const forbid = (message) => {
+    const error = new Error(message);
+    error.statusCode = 403;
+    throw error;
+  };
+
+  if (
+    reviewerEmployeeId &&
+    String(reviewerEmployeeId) === String(leaveEmployeeId)
+  ) {
+    forbid("You can't approve or reject your own leave.");
+  }
+
+  if (reviewerRole === "hr") return;
+
+  if (
+    reviewerRole === "manager" &&
+    subordinateIds.some((id) => String(id) === String(leaveEmployeeId))
+  ) {
+    return;
+  }
+
+  forbid("You can only review leave requests from your reporting employees.");
+};
+
 // Create an employee leave request.
 export const createLeaveRequest = async ({
   employeeId,
@@ -161,7 +151,9 @@ export const createLeaveRequest = async ({
   const requestedDays = await calculateWorkingLeaveDays(
     startDate,
     endDate,
-    dayType
+    dayType,
+    null,
+    employeeId
   );
 
   if (requestedDays <= 0) {
@@ -239,6 +231,9 @@ export const decideLeave = async ({
   userId,
   reviewerRole,
   managerEmployeeId = null,
+  // The reviewer's own Employee id (HR may have one too): blocks
+  // approving one's own leave.
+  reviewerEmployeeId = null,
 }) => {
   const session = await mongoose.startSession();
 
@@ -256,32 +251,23 @@ export const decideLeave = async ({
         throw error;
       }
 
-            if (reviewerRole === "manager") {
-        if (!managerEmployeeId) {
-          const error = new Error(
-            "Manager employee profile is required."
-          );
-          error.statusCode = 403;
-          throw error;
-        }
-
-        const subordinateIds = await getSubordinateIds(
-          managerEmployeeId
+      if (reviewerRole === "manager" && !managerEmployeeId) {
+        const error = new Error(
+          "Manager employee profile is required."
         );
-
-        const canReview = subordinateIds.some(
-          (employeeId) =>
-            String(employeeId) === String(leave.employee)
-        );
-
-        if (!canReview) {
-          const error = new Error(
-            "You can only review leave requests from your reporting employees."
-          );
-          error.statusCode = 403;
-          throw error;
-        }
+        error.statusCode = 403;
+        throw error;
       }
+
+      assertCanReviewLeave({
+        leaveEmployeeId: leave.employee,
+        reviewerRole,
+        reviewerEmployeeId: reviewerEmployeeId ?? managerEmployeeId,
+        subordinateIds:
+          reviewerRole === "manager"
+            ? await getSubordinateIds(managerEmployeeId)
+            : [],
+      });
 
       if (leave.status !== "Pending") {
         const error = new Error(
@@ -297,7 +283,8 @@ export const decideLeave = async ({
             leave.startDate,
             leave.endDate,
             leave.dayType || "FullDay",
-            session
+            session,
+            leave.employee
           );
 
         if (requestedDays <= 0) {
@@ -483,6 +470,7 @@ export const overrideLeaveDecision = async ({
   reason,
   userId,
   reviewerRole,
+  reviewerEmployeeId = null,
 }) => {
   if (reviewerRole !== "hr") {
     const error = new Error(
@@ -530,6 +518,12 @@ export const overrideLeaveDecision = async ({
         error.statusCode = 404;
         throw error;
       }
+
+      assertCanReviewLeave({
+        leaveEmployeeId: leave.employee,
+        reviewerRole,
+        reviewerEmployeeId,
+      });
 
       if (!["Approved", "Rejected"].includes(leave.status)) {
         const error = new Error(
@@ -786,7 +780,8 @@ export const overrideLeaveDecision = async ({
             leave.startDate,
             leave.endDate,
             leave.dayType || "FullDay",
-            session
+            session,
+            leave.employee
           );
 
         if (requestedDays <= 0) {

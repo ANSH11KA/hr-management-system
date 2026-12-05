@@ -2,11 +2,13 @@ import { useCallback, useRef, useState } from "react";
 
 import { extractText } from "../utils/ocr";
 
-const IDLE = { status: "idle", progress: 0, error: "", source: "", text: "" };
+const IDLE = { status: "idle", progress: 0, error: "", source: "", text: "", meta: null };
 
 // const ocr = useOcr();
 // const text = await ocr.run(file);   // null if it failed or was superseded
 // ocr.status: "idle" | "reading" | "done" | "error"
+// ocr.meta:   { pages, totalPages, ocrPages, durationMs, fileName } once done
+//             (shown in the "Show extracted text" debug view)
 export default function useOcr() {
   const [state, setState] = useState(IDLE);
   const runId = useRef(0);
@@ -16,14 +18,21 @@ export default function useOcr() {
     setState({ ...IDLE, status: "reading" });
 
     try {
-      const { text, source } = await extractText(file, {
+      const { text, source, pages, totalPages, ocrPages, durationMs } = await extractText(file, {
         onProgress: (progress) => {
           if (runId.current === id) setState((current) => ({ ...current, progress }));
         },
       });
 
       if (runId.current !== id) return null;
-      setState({ status: "done", progress: 100, error: "", source, text });
+      setState({
+        status: "done",
+        progress: 100,
+        error: "",
+        source,
+        text,
+        meta: { pages, totalPages, ocrPages, durationMs, fileName: file?.name || "" },
+      });
       return text;
     } catch (error) {
       console.error("OCR error:", error);

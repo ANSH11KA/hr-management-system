@@ -12,6 +12,7 @@ import Employees from "./pages/Employees";
 import Attendance from "./pages/Attendance";
 import Reports from "./pages/Reports";
 import Leaves from "./pages/Leaves";
+import Holidays from "./pages/Holidays";
 import Profile from "./pages/Profile";
 import Tasks from "./pages/Tasks";
 import EmployeePolicies from "./pages/EmployeePolicies";
@@ -52,6 +53,7 @@ export default function App() {
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/leaves" element={<Leaves />} />
+              <Route path="/holidays" element={<Holidays />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/profile" element={<Profile />} />
 

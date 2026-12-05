@@ -154,6 +154,95 @@ export const validateUdyam = simple(
 
 export const validateEsic = simple(PATTERNS.ESIC, "ESIC code must be exactly 17 digits.");
 
+// --------------------------------------------------
+// Statutory registration numbers (03 Tax & registrations)
+// --------------------------------------------------
+// Each format: { pattern, hint, placeholder }. hint/placeholder are shown
+// in the UI for the selected type.
+
+export const REGISTRATION_FORMATS = Object.freeze({
+  pf: {
+    pattern: /^[A-Z]{2}[A-Z]{3}\d{7}\d{3}$/,
+    hint: "Region (2 letters), office (3 letters), establishment (7 digits), extension (3 digits). Slashes and spaces are removed.",
+    placeholder: "MHBAN0012345000",
+  },
+  esic: { pattern: /^\d{17}$/, hint: "17 digits.", placeholder: "31000123450001001" },
+  lin: { pattern: /^\d{10}$/, hint: "10 digits.", placeholder: "1234567890" },
+  fcrn: { pattern: /^F\d{5}$/, hint: "F followed by 5 digits.", placeholder: "F01234" },
+  pt_maharashtra: { pattern: /^27\d{9}P$/, hint: "27, then 9 digits, then P (Maharashtra).", placeholder: "27123456789P" },
+  general: {
+    pattern: /^[A-Z0-9/.-]{3,30}$/,
+    hint: "3 to 30 characters: letters, digits, / . and -.",
+    placeholder: "",
+  },
+});
+
+const formatFail = (format, label) => fail(`${label} must match: ${format.hint}`);
+
+// Uppercase, spaces removed; for PF also slashes and hyphens
+// (MH/BAN/0012345/000 -> MHBAN0012345000).
+const compactPf = (input) => String(input ?? "").toUpperCase().replace(/[\s/-]+/g, "");
+
+export const validatePfNumber = (input, { subcode = false } = {}) => {
+  const value = compactPf(input);
+  if (!value) return ok("");
+  const label = subcode ? "PF sub-code" : "PF establishment code";
+  if (!REGISTRATION_FORMATS.pf.pattern.test(value)) return formatFail(REGISTRATION_FORMATS.pf, label);
+  if (subcode && value.endsWith("000")) return fail("A PF sub-code's extension (last 3 digits) can't be 000.");
+  return ok(value);
+};
+
+const byFormat = (key, label) => (input) => {
+  const value = normaliseId(input);
+  if (!value) return ok("");
+  return REGISTRATION_FORMATS[key].pattern.test(value) ? ok(value) : formatFail(REGISTRATION_FORMATS[key], label);
+};
+
+export const validateLin = byFormat("lin", "LIN");
+export const validateFcrn = byFormat("fcrn", "FCRN");
+export const validatePtMaharashtra = byFormat("pt_maharashtra", "Maharashtra PT number");
+// Any other registration or licence number.
+export const validateGeneralRegistration = byFormat("general", "Registration number");
+
+export const isMaharashtra = (state) => /^(maharashtra|mh)$/i.test(String(state ?? "").trim());
+
+// Format key for a registration type (and state, for PT).
+export const registrationFormatKey = (type, { state } = {}) => {
+  if (type === "pf_establishment" || type === "pf_subcode") return "pf";
+  if (type === "esic_employer" || type === "esic_subcode") return "esic";
+  if ((type === "pt_ptrc" || type === "pt_ptec") && isMaharashtra(state)) return "pt_maharashtra";
+  if (type === "gstin") return "gstin";
+  return "general";
+};
+
+// { hint, placeholder } for the UI.
+export const registrationFormatOf = (type, { state } = {}) => {
+  const key = registrationFormatKey(type, { state });
+  if (key === "gstin") return { key, hint: "15 characters, e.g. 27AAPCA1234F1ZV.", placeholder: "27AAPCA1234F1ZV" };
+  const { hint, placeholder } = REGISTRATION_FORMATS[key];
+  if (type === "pf_subcode") {
+    return { key, hint: `${hint} The extension can't be 000.`, placeholder: "MHBAN0012345001" };
+  }
+  return { key, hint, placeholder };
+};
+
+// Validate a statutory registration number for its type.
+// options.state: the row's state (PT format); options.pan: company PAN (GSTIN).
+export const validateStatutoryRegistration = (type, input, { state, pan } = {}) => {
+  switch (registrationFormatKey(type, { state })) {
+    case "gstin":
+      return validateGstin(input, { pan });
+    case "pf":
+      return validatePfNumber(input, { subcode: type === "pf_subcode" });
+    case "esic":
+      return validateEsic(input);
+    case "pt_maharashtra":
+      return validatePtMaharashtra(input);
+    default:
+      return validateGeneralRegistration(input);
+  }
+};
+
 export const validatePin = (input) => {
   const value = String(input ?? "").replace(/\s+/g, "");
   if (!value) return ok("");
@@ -183,7 +272,7 @@ export const validateGstin = (input, { pan } = {}) => {
   if (!value) return ok("");
 
   if (!PATTERNS.GSTIN.test(value)) {
-    return fail("GSTIN must be 15 characters, e.g. 27AAPCA1234F1Z5.");
+    return fail("GSTIN must be 15 characters, e.g. 27AAPCA1234F1ZV.");
   }
 
   const stateCode = value.slice(0, 2);
@@ -231,20 +320,16 @@ export const validateRegistrationNumber = (input, entityType) => {
 // client companyOptions.js. These helpers take that config as an argument
 // so this file stays import-free.
 
-const validateFreeNumber = (input) => {
-  const value = String(input ?? "").trim().toUpperCase();
-  if (!value) return ok("");
-  if (value.length > 60) return fail("Must not exceed 60 characters.");
-  return ok(value);
-};
-
 // number.format in ENTITY_PROOF -> validator.
+//   registration: any other registration / licence number (firm, trust,
+//   society, Shops & Establishment, other); see REGISTRATION_FORMATS.general.
 export const PROOF_NUMBER_FORMATS = Object.freeze({
   cin: validateCin,
   llpin: validateLlpin,
   udyam: validateUdyam,
   gstin: (input) => validateGstin(input),
-  text: validateFreeNumber,
+  fcrn: (input) => validateFcrn(input),
+  registration: (input) => validateGeneralRegistration(input),
 });
 
 // The rule for one entity type, with the picked option applied:
@@ -270,10 +355,11 @@ export const validateProofNumber = (input, numberRule) => {
   if (!numberRule) {
     return String(input ?? "").trim() ? fail("Choose the registration proof first.") : ok("");
   }
-  const check = PROOF_NUMBER_FORMATS[numberRule.format] || validateFreeNumber;
+  const check = PROOF_NUMBER_FORMATS[numberRule.format] || PROOF_NUMBER_FORMATS.registration;
   const result = check(input);
-  if (result.ok || numberRule.format !== "text") return result;
-  return fail(`${numberRule.label} must not exceed 60 characters.`);
+  if (result.ok || !["registration", "fcrn"].includes(numberRule.format)) return result;
+  // Name the field ("Trust registration no. must match: ...").
+  return fail(result.error.replace(/^(Registration number|FCRN)/, numberRule.label));
 };
 
 // --------------------------------------------------

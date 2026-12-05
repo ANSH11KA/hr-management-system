@@ -257,8 +257,8 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
       key: "document",
       header: "Document",
       render: (document) => (
-        <div className="flex max-w-[280px] items-start gap-2.5">
-          <FileText size={18} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
+        <div className="flex max-w-[280px] items-start gap-3">
+          <FileText size={18} className="shrink-0 text-slate-400" aria-hidden="true" />
           <div className="min-w-0">
             <DocumentButton
               companyId={company._id}
@@ -306,10 +306,10 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
         const busy = busyId === document._id;
         const ownUpload = uploadedByMe(document);
         return (
-          <div className="flex justify-end gap-1.5">
+          <div className="flex justify-end gap-2">
             <button
               type="button"
-              className="btn-secondary h-8 px-2.5 text-xs"
+              className="btn-secondary h-8 px-3 text-xs"
               disabled={busy}
               onClick={() => {
                 setEditErrors({});
@@ -324,12 +324,12 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
               </span>
             )}
             {!ownUpload && document.status !== "verified" && (
-              <button type="button" className="btn-secondary h-8 px-2.5 text-xs" disabled={busy} onClick={() => act(document, "verified")}>
+              <button type="button" className="btn-secondary h-8 px-3 text-xs" disabled={busy} onClick={() => act(document, "verified")}>
                 Verify
               </button>
             )}
             {!ownUpload && document.status !== "rejected" && (
-              <button type="button" className="btn-secondary h-8 px-2.5 text-xs" disabled={busy} onClick={() => act(document, "rejected")}>
+              <button type="button" className="btn-secondary h-8 px-3 text-xs" disabled={busy} onClick={() => act(document, "rejected")}>
                 Reject
               </button>
             )}
@@ -338,7 +338,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
                 type="button"
                 aria-label={`Delete ${document.file?.originalName}`}
                 title="Delete"
-                className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                className="rounded p-2 text-slate-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
                 disabled={busy}
                 onClick={() => act(document, "delete")}
               >
@@ -387,7 +387,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
       <Alert msg={notice} />
 
       <section aria-labelledby="documents-upload" className="card space-y-4 p-6">
-        <h3 id="documents-upload" className="text-base font-semibold text-slate-900">
+        <h3 id="documents-upload" className="cp-heading">
           Upload documents
         </h3>
         {presetCategory !== "other" && (
@@ -398,7 +398,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
         )}
         <FileDrop
           id="documents-drop"
-          large
+          compact
           multiple
           value={[]}
           prompt="Drop documents here"
@@ -440,7 +440,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
                 ) : (
                   <button
                     type="button"
-                    className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-indigo-700 hover:underline disabled:opacity-50"
+                    className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-indigo-700 hover:underline disabled:opacity-50"
                     disabled={ocr.status === "reading" || uploading}
                     onClick={() => readQueued(item)}
                   >
@@ -498,7 +498,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
       {editing && (
         <section aria-labelledby="document-edit" className="card space-y-4 p-6">
           <div className="flex items-center justify-between gap-3">
-            <h3 id="document-edit" className="min-w-0 truncate text-base font-semibold text-slate-900">
+            <h3 id="document-edit" className="min-w-0 truncate cp-heading">
               Edit {editing.file?.originalName}
             </h3>
           </div>
@@ -552,7 +552,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
 
       <section aria-labelledby="documents-table" className="card space-y-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="documents-table" className="text-base font-semibold text-slate-900">
+          <h3 id="documents-table" className="cp-heading">
             All documents
           </h3>
           <label className="relative w-full max-w-xs">

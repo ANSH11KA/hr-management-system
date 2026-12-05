@@ -3,7 +3,7 @@ export default function CompletenessBar({ value = 0, label = "Profile completene
   const fill = pct === 100 ? "bg-emerald-500" : "bg-indigo-600";
 
   return (
-    <div className={compact ? "flex items-center gap-2" : "space-y-1.5"}>
+    <div className={compact ? "flex items-center gap-2" : "space-y-2"}>
       {!compact && (
         <div className="flex items-baseline justify-between gap-3 text-xs">
           <span className="font-medium text-slate-600">{label}</span>

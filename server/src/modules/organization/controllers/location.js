@@ -14,6 +14,7 @@ const ADDRESS_FIELDS = [
   "addressLine2",
   "city",
   "district",
+  "locality",
   "state",
   "postalCode",
   "country",

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Plus, ScanText, Trash2 } from "lucide-react";
 
 import FormField, { FieldGrid } from "../../../../../components/form/FormField";
+import AddressFields from "../../../../../components/form/AddressFields";
+import { localityRequired } from "../../../../../components/form/addressLookup";
 import InfoBanner from "../../../../../components/form/InfoBanner";
 import Alert from "../../../../../components/shared/Alert";
 import OcrPanel from "./OcrPanel";
@@ -22,7 +24,7 @@ import {
 } from "../../../services/companyProfileService";
 import { errMsg } from "../../../../../api";
 
-const COPY_FIELDS = ["line1", "line2", "country", "state", "district", "city", "pin"];
+const COPY_FIELDS = ["line1", "line2", "country", "state", "district", "locality", "city", "pin"];
 
 const todayIst = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(
@@ -40,6 +42,7 @@ const toRow = (address) => ({
   country: address.country || "India",
   state: address.state || "",
   district: address.district || "",
+  locality: address.locality || "",
   city: address.city || "",
   pin: address.pin || "",
   sameAsRegistered: Boolean(address.sameAsRegistered),
@@ -64,18 +67,22 @@ const payloadRow = (row) => ({
   country: row.country,
   state: row.state,
   district: row.district,
+  locality: row.locality,
   city: row.city,
   pin: row.pin,
   sameAsRegistered: row.sameAsRegistered,
 });
 
 // Pre-fill from values applied in Basic info's registration-proof review.
-// Returns the form state plus the keys to highlight.
+// Returns the form state, the keys to highlight, and the OCR address per
+// address row (the address form looks up its PIN and uses the text to
+// pick the locality).
 const withProofValues = (baseline, pending) => {
   const values = { ...baseline.values };
   let addresses = baseline.addresses;
   const filled = [];
-  if (!pending) return { values, addresses, filled };
+  const ocrAddresses = {};
+  if (!pending) return { values, addresses, filled, ocrAddresses };
 
   for (const name of ["legalName", "incorporationDate"]) {
     if (pending[name] && pending[name] !== values[name]) {
@@ -91,24 +98,29 @@ const withProofValues = (baseline, pending) => {
       const row = toRow({ type: "registered", ...parts });
       addresses = [...addresses, row];
       filled.push(`address:${row.key}`);
+      ocrAddresses[row.key] = pending.registeredAddress;
     } else {
       const current = addresses[index];
       const changed = ["line1", "line2", "pin"].some((field) => current[field] !== parts[field]);
       if (changed) {
-        // A different PIN means city/district/state may be wrong too.
-        const place = current.pin === parts.pin ? {} : { city: "", district: "", state: "" };
+        // A different PIN means the place fields may be wrong too: clear
+        // them so the PIN lookup can fill them.
+        const place =
+          current.pin === parts.pin ? {} : { country: "India", city: "", district: "", locality: "", state: "" };
         addresses = addresses.map((row, i) => (i === index ? { ...row, ...parts, ...place } : row));
         filled.push(`address:${current.key}`);
+        ocrAddresses[current.key] = pending.registeredAddress;
       }
     }
   }
 
-  return { values, addresses, filled };
+  return { values, addresses, filled, ocrAddresses };
 };
 
 const isIndia = (country) => !country || /^india$/i.test(country.trim());
 
-const validate = (values, addresses) => {
+// lookups: PIN lookup per address row key (from AddressFields).
+const validate = (values, addresses, lookups = {}) => {
   const errors = {};
   if (values.legalName.length > 200) errors.legalName = "Legal name must not exceed 200 characters.";
   if (values.tradeName.length > 200) errors.tradeName = "Trade name must not exceed 200 characters.";
@@ -126,6 +138,10 @@ const validate = (values, addresses) => {
       const pin = validatePin(row.pin);
       if (!pin.ok) errors[path("pin")] = pin.error;
     }
+    // Several post offices for the PIN: the locality must be chosen.
+    if (isIndia(row.country) && localityRequired(lookups[row.key], row) && !row.locality.trim()) {
+      errors[path("locality")] = "Select the locality.";
+    }
   });
 
   const registered = addresses.filter((row) => row.type === "registered").length;
@@ -136,16 +152,6 @@ const validate = (values, addresses) => {
   return errors;
 };
 
-const ADDRESS_FIELDS = [
-  { name: "line1", label: "Address line 1", required: true, fullWidth: true, maxLength: 200 },
-  { name: "line2", label: "Address line 2", fullWidth: true, maxLength: 200 },
-  { name: "city", label: "City", maxLength: 100 },
-  { name: "district", label: "District", maxLength: 100 },
-  { name: "state", label: "State", maxLength: 100 },
-  { name: "pin", label: "PIN code", required: true, mono: true, inputMode: "numeric", maxLength: 12 },
-  { name: "country", label: "Country", maxLength: 100 },
-];
-
 export default function LegalSection({ company, setDirty, registerActions }) {
   const [loaded, setLoaded] = useState(null); // { baseline } once fetched
   const [loadError, setLoadError] = useState("");
@@ -154,6 +160,9 @@ export default function LegalSection({ company, setDirty, registerActions }) {
   const [errors, setErrors] = useState({});
   // Keys pre-filled from Basic info's proof review (`legalName`, `address:<key>`).
   const [filled, setFilled] = useState([]);
+  // Per address row key: the OCR address it was filled from, and its PIN lookup.
+  const [ocrAddresses, setOcrAddresses] = useState({});
+  const [lookups, setLookups] = useState({});
   const proofOcr = useProofOcr(company);
   const ring = (key) => (filled.includes(key) ? FILLED_RING : "");
 
@@ -168,6 +177,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         setValues(prefill.values);
         setAddresses(prefill.addresses);
         setFilled(prefill.filled);
+        setOcrAddresses(prefill.ocrAddresses);
       })
       .catch((error) => {
         if (!ignore) setLoadError(errMsg(error));
@@ -240,7 +250,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
 
   // -- Save / cancel -------------------------------------------------------
   const save = async () => {
-    const found = validate(values, addresses);
+    const found = validate(values, addresses, lookups);
     if (Object.keys(found).length) {
       setErrors(found);
       throw new Error("Please fix the highlighted fields.");
@@ -257,6 +267,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
       setAddresses(next.addresses);
       setErrors({});
       setFilled([]);
+      setOcrAddresses({});
       clearPendingProofValues(company._id, "legal");
       return result.company;
     } catch (error) {
@@ -272,6 +283,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
     setAddresses(baseline.addresses);
     setErrors({});
     setFilled([]);
+    setOcrAddresses({});
     clearPendingProofValues(company._id, "legal");
     proofOcr.discard();
   };
@@ -298,9 +310,11 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         </InfoBanner>
       )}
 
-      <section aria-labelledby="legal-identity" className="card space-y-5 p-6">
+      {/* Legal identity and Addresses side by side on wide screens. */}
+      <div className="grid items-start gap-[14px] xl:grid-cols-[minmax(320px,2fr)_3fr]">
+      <section aria-labelledby="legal-identity" className="card space-y-3 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="legal-identity" className="text-base font-semibold text-slate-900">
+          <h3 id="legal-identity" className="cp-heading">
             Legal identity
           </h3>
           {proofOcr.available && (
@@ -320,34 +334,33 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} />
 
         <FieldGrid>
-          <div className={`col-span-full rounded-lg ${ring("legalName")}`}>
-            <FormField
-              field={{ name: "legalName", label: "Legal name", required: true, ocr: true, fullWidth: true, maxLength: 200 }}
-              value={values.legalName}
-              error={errors.legalName}
-              onChange={setField}
-            />
-          </div>
+          <FormField
+            className={`rounded-lg ${ring("legalName")}`}
+            field={{ name: "legalName", label: "Legal name", required: true, ocr: true, maxLength: 200 }}
+            value={values.legalName}
+            error={errors.legalName}
+            onChange={setField}
+          />
           <FormField
             field={{ name: "tradeName", label: "Trade / brand name", maxLength: 200 }}
             value={values.tradeName}
             error={errors.tradeName}
             onChange={setField}
           />
-          <div className={`rounded-lg ${ring("incorporationDate")}`}>
-            <FormField
-              field={{ name: "incorporationDate", label: "Date of incorporation", kind: "date", required: true, ocr: true }}
-              value={values.incorporationDate}
-              error={errors.incorporationDate}
-              onChange={setField}
-            />
-          </div>
+          <FormField
+            className={`rounded-lg ${ring("incorporationDate")}`}
+            // m, not the date default s: the label and its OCR tag need the room.
+            field={{ name: "incorporationDate", label: "Date of incorporation", kind: "date", size: "m", required: true, ocr: true }}
+            value={values.incorporationDate}
+            error={errors.incorporationDate}
+            onChange={setField}
+          />
         </FieldGrid>
       </section>
 
-      <section aria-labelledby="legal-addresses" className="space-y-4">
+      <section aria-labelledby="legal-addresses" className="card space-y-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="legal-addresses" className="text-base font-semibold text-slate-900">
+          <h3 id="legal-addresses" className="cp-heading">
             Addresses
           </h3>
           <button type="button" className="btn-secondary h-10" onClick={addAddress} disabled={addresses.length >= 30}>
@@ -372,10 +385,10 @@ export default function LegalSection({ company, setDirty, registerActions }) {
             <article
               key={row.key}
               aria-label={`Address ${index + 1}`}
-              className={`card space-y-5 p-6 ${ring(`address:${row.key}`)}`}
+              className={`cp-block space-y-3 ${ring(`address:${row.key}`)}`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="w-full max-w-[280px]">
+                <div className="w-[240px] max-w-full">
                   <FormField
                     id={`${prefix}-type`}
                     field={{ name: "type", label: "Address type", kind: "select", required: true, options: ADDRESS_TYPES }}
@@ -387,7 +400,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
                 <button
                   type="button"
                   onClick={() => removeAddress(index)}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-slate-500 hover:bg-red-50 hover:text-red-700"
+                  className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-slate-500 hover:bg-red-50 hover:text-red-700"
                   aria-label={`Remove address ${index + 1} (${labelOf(ADDRESS_TYPES, row.type) || "new"})`}
                 >
                   <Trash2 size={16} aria-hidden="true" />
@@ -409,22 +422,22 @@ export default function LegalSection({ company, setDirty, registerActions }) {
                 />
               )}
 
-              <FieldGrid>
-                {ADDRESS_FIELDS.map((field) => (
-                  <FormField
-                    key={field.name}
-                    id={`${prefix}-${field.name}`}
-                    field={{ ...field, readOnly: copying }}
-                    value={shown[field.name]}
-                    error={error(field.name)}
-                    onChange={(name, value) => setAddressField(index, name, value)}
-                  />
-                ))}
-              </FieldGrid>
+              <AddressFields
+                idPrefix={prefix}
+                value={shown}
+                readOnly={copying}
+                error={error}
+                ocrAddress={ocrAddresses[row.key] || ""}
+                onChange={(name, value) => setAddressField(index, name, value)}
+                onLookup={(lookup) =>
+                  setLookups((current) => (current[row.key] === lookup ? current : { ...current, [row.key]: lookup }))
+                }
+              />
             </article>
           );
         })}
       </section>
+      </div>
     </div>
   );
 }

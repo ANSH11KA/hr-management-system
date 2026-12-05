@@ -10,20 +10,21 @@ import {
   todayStr,
   minutesOfDay,
   isValidDateStr,
-  dayOfWeek,
 } from "../../../shared/utils/time.js";
+import { RULES } from "../../../shared/utils/rules.js";
+import { loadEmployeeCalendars } from "./workCalendar.js";
 
 // =====================================
-// ATTENDANCE POLICY
+// ATTENDANCE POLICY (shared/utils/rules.js is the single source)
 // =====================================
 
-const LATE_AFTER = 9 * 60 + 45; // 09:45 AM IST
-const MAX_LUNCH_MINUTES = 60;
+const LATE_AFTER = RULES.LATE_AFTER_MINUTES;
+const MAX_LUNCH_MINUTES = RULES.MAX_LUNCH_MINUTES;
 
-const HALF_DAY_MINUTES = 240;
-const FULL_DAY_MINUTES = 480;
+const HALF_DAY_MINUTES = RULES.HALF_DAY_MINUTES;
+const FULL_DAY_MINUTES = RULES.FULL_DAY_MINUTES;
 
-const MONTHLY_LATE_ALLOWANCE = 2;
+const MONTHLY_LATE_ALLOWANCE = RULES.LATE_ALLOWANCE_PER_MONTH;
 const INDIA_OFFSET_MINUTES = 330;
 
 const ATTENDANCE_STATUSES = [
@@ -786,11 +787,12 @@ export const listAllService = async (
 
   // Calculate synthetic Absent / Leave records
   // for past or current working days.
+  // Weekly offs and holidays are checked per employee below (each
+  // company has its own working days).
   const wantsSynthetic =
     Boolean(date) &&
     !employee &&
     date <= todayStr() &&
-    dayOfWeek(date) !== 0 &&
     (!status || ["Absent", "Leave"].includes(status));
 
   let extra = [];
@@ -824,7 +826,7 @@ export const listAllService = async (
     ] = await Promise.all([
       Employee.find(empFilter)
         .select(
-          "employeeId department designation personal.firstName personal.middleName personal.lastName user"
+          "employeeId department designation personal.firstName personal.middleName personal.lastName user company locationId"
         )
         .populate("user", "name email"),
 
@@ -847,10 +849,16 @@ export const listAllService = async (
       onLeave.map(String)
     );
 
+    const calendars = await loadEmployeeCalendars(employees, {
+      from: date,
+      to: date,
+    });
+
     extra = employees
       .filter(
         (employeeRecord) =>
-          !markedSet.has(String(employeeRecord._id))
+          !markedSet.has(String(employeeRecord._id)) &&
+          calendars.get(String(employeeRecord._id)).isWorkingDay(date)
       )
       .map((employeeRecord) => {
         const isOnLeave = leaveSet.has(

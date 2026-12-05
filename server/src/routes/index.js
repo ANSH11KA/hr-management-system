@@ -9,6 +9,7 @@ import {
 import * as auth from "../modules/auth/controllers/auth.js";
 import * as emp from "../modules/employees/controllers/employee.js";
 import * as att from "../modules/attendance/controllers/attendance.js";
+import * as holiday from "../modules/attendance/controllers/holiday.js";
 import * as rep from "../modules/reports/controllers/report.js";
 import * as lv from "../modules/leave/controllers/leave.js";
 import * as task from "../modules/tasks/controllers/task.js";
@@ -188,6 +189,19 @@ r.post(
   requireEmployeeProfile,
   att.lunchIn
 );
+
+// =====================================
+// HOLIDAYS
+// =====================================
+
+// Everyone: managers of holidays see all; others see those that apply to them.
+r.get("/holidays", protect, holiday.list);
+
+// HR (holiday.manage)
+const manageHolidays = requirePermission("holiday.manage");
+r.post("/holidays", protect, manageHolidays, holiday.create);
+r.put("/holidays/:id", protect, manageHolidays, holiday.update);
+r.delete("/holidays/:id", protect, manageHolidays, holiday.remove);
 
 // =====================================
 // TASK TEMPLATES
@@ -413,11 +427,12 @@ r.patch(
 // LEAVE MANAGEMENT
 // =====================================
 
-// Apply for leave (Employee)
+// Apply for leave (Employee / Manager). A manager's leave is reviewed by
+// their own manager, or HR if they have none (leaveService.assertCanReviewLeave).
 r.post(
   "/leaves",
   protect,
-  employeeOnly,
+  managerOrEmployee,
   requireEmployeeProfile,
   lv.applyLeave
 );
@@ -431,11 +446,11 @@ r.get(
   lv.myLeaves
 );
 
-// Cancel own pending leave (Employee)
+// Cancel own pending leave (Employee / Manager)
 r.patch(
   "/leaves/:id/cancel",
   protect,
-  employeeOnly,
+  managerOrEmployee,
   requireEmployeeProfile,
   lv.cancelLeave
 );
@@ -846,6 +861,9 @@ r.get(
 // rejecting and verifying need organization.company.approve, and the
 // service refuses a reviewer who submitted the change.
 r.get("/organization/ifsc/:ifsc", protect, hrOnly, manageCompany, companyProfile.ifscLookup);
+// Any signed-in user: the address form also serves employee and location addresses.
+r.get("/organization/pincode/:pin", protect, companyProfile.pincodeLookup);
+r.get("/organization/pincode/:pin/localities", protect, companyProfile.pincodeLocalities);
 
 r.get("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.getBankAccounts);
 r.post("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.createBankAccount);

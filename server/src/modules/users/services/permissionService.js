@@ -3,85 +3,78 @@ import User from "../models/User.js";
 import Role from "../models/Role.js";
 import Permission from "../models/Permission.js";
 
-export const getUserPermissionCodes = async (userId) => {
-  const user = await User.findById(userId)
-    .select("role roles directPermissions deniedPermissions")
-    .populate({
-      path: "roles",
-      match: { isActive: true },
-      populate: {
-        path: "permissions",
-        match: { isActive: true },
-        select: "code",
-      },
-    })
-    .populate({
-      path: "directPermissions",
-      match: { isActive: true },
-      select: "code",
-    })
-    .populate({
-      path: "deniedPermissions",
-      match: { isActive: true },
-      select: "code",
-    });
+const idOf = (value) => (value?._id ?? value);
+
+// Permission codes of a user:
+//   active roles in user.roles, plus the active role whose code is the
+//   legacy user.role string, give their active permissions;
+//   active directPermissions are added;
+//   active deniedPermissions are removed (denials win over every grant).
+//
+// Two round trips at most: the user (skipped when the caller already has
+// it, e.g. req.user from protect, which is reloaded on every request), then
+// roles with their permissions and the direct/denied permissions together.
+export const getUserPermissionCodes = async (userId, { user: loaded } = {}) => {
+  const user =
+    loaded ??
+    (await User.findById(userId).select("role roles directPermissions deniedPermissions").lean());
 
   if (!user) {
     return [];
   }
 
+  const roleIds = (user.roles || []).map(idOf).filter(Boolean);
+  const directIds = (user.directPermissions || []).map(idOf).filter(Boolean);
+  const deniedIds = (user.deniedPermissions || []).map(idOf).filter(Boolean);
+  const roleMatch = [{ _id: { $in: roleIds } }];
+  if (user.role) roleMatch.push({ code: user.role });
+
+  const [roles, own] = await Promise.all([
+    Role.aggregate([
+      { $match: { isActive: true, $or: roleMatch } },
+      { $project: { permissions: 1 } },
+      {
+        $lookup: {
+          from: Permission.collection.name,
+          localField: "permissions",
+          foreignField: "_id",
+          pipeline: [{ $match: { isActive: true } }, { $project: { code: 1 } }],
+          as: "permissions",
+        },
+      },
+    ]),
+    directIds.length || deniedIds.length
+      ? Permission.find({ _id: { $in: [...directIds, ...deniedIds] }, isActive: true }).select("code").lean()
+      : [],
+  ]);
+
   const granted = new Set();
-
-  // Permissions assigned through multiple roles.
-  for (const role of user.roles || []) {
+  for (const role of roles) {
     for (const permission of role.permissions || []) {
-      if (permission?.code) {
-        granted.add(permission.code);
-      }
+      if (permission?.code) granted.add(permission.code);
     }
   }
 
-  // Legacy role compatibility.
-  if (user.role) {
-    const legacyRole = await Role.findOne({
-      code: user.role,
-      isActive: true,
-    }).populate({
-      path: "permissions",
-      match: { isActive: true },
-      select: "code",
-    });
-
-    for (const permission of legacyRole?.permissions || []) {
-      if (permission?.code) {
-        granted.add(permission.code);
-      }
-    }
+  const codeById = new Map(own.map((permission) => [String(permission._id), permission.code]));
+  for (const id of directIds) {
+    const code = codeById.get(String(id));
+    if (code) granted.add(code);
   }
-
-  // Direct permissions granted to the user.
-  for (const permission of user.directPermissions || []) {
-    if (permission?.code) {
-      granted.add(permission.code);
-    }
-  }
-
-  // Explicit denials take precedence over every grant.
-  for (const permission of user.deniedPermissions || []) {
-    if (permission?.code) {
-      granted.delete(permission.code);
-    }
+  for (const id of deniedIds) {
+    const code = codeById.get(String(id));
+    if (code) granted.delete(code);
   }
 
   return [...granted];
 };
 
-export const hasPermission = async (userId, permissionCode) => {
+// options.user: the user document when the caller already has it.
+export const hasPermission = async (userId, permissionCode, options = {}) => {
   if (!userId || !permissionCode) {
     return false;
   }
 
-  const permissions = await getUserPermissionCodes(userId);
+  const permissions = await getUserPermissionCodes(userId, options);
 
   return permissions.includes(permissionCode);
 };

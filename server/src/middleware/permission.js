@@ -1,4 +1,5 @@
 import { hasPermission } from "../modules/users/services/permissionService.js";
+import { profileStep } from "../shared/utils/dbProfiler.js";
 
 // Check whether the authenticated user has a specific permission.
 export const requirePermission = (permissionCode) => {
@@ -16,9 +17,9 @@ export const requirePermission = (permissionCode) => {
         });
       }
 
-      const allowed = await hasPermission(
-        req.user._id,
-        permissionCode
+      const allowed = await profileStep("permission", () =>
+        // req.user was reloaded by protect for this request.
+        hasPermission(req.user._id, permissionCode, { user: req.user })
       );
 
       if (!allowed) {

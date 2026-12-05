@@ -151,7 +151,7 @@ export const ENTITY_PROOF = {
       hint: "The signed partnership deed. Details are read from it and offered below.",
       required: true,
     },
-    number: { label: "Firm registration no.", format: "text", required: false },
+    number: { label: "Firm registration no.", format: "registration", required: false },
     supporting: [
       { category: "firm_registration_certificate", title: "Certificate of Registration (Registrar of Firms)" },
     ],
@@ -190,7 +190,7 @@ export const ENTITY_PROOF = {
           hint: "The registration certificate or licence under the state Shops & Establishments Act.",
           required: true,
         },
-        number: { label: "Licence no.", format: "text", required: true },
+        number: { label: "Licence no.", format: "registration", required: true },
       },
     ],
   },
@@ -201,7 +201,7 @@ export const ENTITY_PROOF = {
       hint: "The trust deed as registered with the Sub-Registrar.",
       required: true,
     },
-    number: { label: "Trust registration no.", format: "text", required: true },
+    number: { label: "Trust registration no.", format: "registration", required: true },
     supporting: [
       { category: "registration_12a", title: "12A registration" },
       { category: "registration_80g", title: "80G registration" },
@@ -214,7 +214,7 @@ export const ENTITY_PROOF = {
       hint: "Issued by the Registrar of Societies.",
       required: true,
     },
-    number: { label: "Registration no.", format: "text", required: true },
+    number: { label: "Registration no.", format: "registration", required: true },
     supporting: [{ category: "bye_laws", title: "Bye-laws / rules" }],
   },
   cooperative: {
@@ -224,7 +224,7 @@ export const ENTITY_PROOF = {
       hint: "Issued by the Registrar of Co-operative Societies.",
       required: true,
     },
-    number: { label: "Registration no.", format: "text", required: true },
+    number: { label: "Registration no.", format: "registration", required: true },
     supporting: [{ category: "bye_laws", title: "Bye-laws / rules" }],
   },
   foreign: {
@@ -234,7 +234,7 @@ export const ENTITY_PROOF = {
       hint: "The certificate the Registrar of Companies issues on the Form FC-1 filing.",
       required: true,
     },
-    number: { label: "FCRN", format: "text", required: true },
+    number: { label: "FCRN", format: "fcrn", required: true },
     supporting: [],
   },
   other: {
@@ -244,7 +244,7 @@ export const ENTITY_PROOF = {
       hint: "The document that registers this entity.",
       required: true,
     },
-    number: { label: "Registration no.", format: "text", required: false },
+    number: { label: "Registration no.", format: "registration", required: false },
     supporting: [],
   },
 };

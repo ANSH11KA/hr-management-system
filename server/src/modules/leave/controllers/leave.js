@@ -262,6 +262,7 @@ const updatedLeave = await decideLeave({
   userId: req.user._id,
   reviewerRole: req.user.role,
   managerEmployeeId: req.employee?._id || null,
+  reviewerEmployeeId: req.employee?._id || null,
 });
 
     return res.json({
@@ -318,6 +319,7 @@ export const overrideLeave = wrap(async (req, res) => {
       reason: reason.trim(),
       userId: req.user._id,
       reviewerRole: req.user.role,
+      reviewerEmployeeId: req.employee?._id || null,
     });
 
     return res.json({

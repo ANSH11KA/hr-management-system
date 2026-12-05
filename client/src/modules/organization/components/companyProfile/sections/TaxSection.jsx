@@ -18,9 +18,12 @@ import {
   registrationLabel,
 } from "../../../config/companyOptions";
 import {
-  validateEsic,
+  REGISTRATION_FORMATS,
+  registrationFormatOf,
   validateGstin,
+  validateLin,
   validatePan,
+  validateStatutoryRegistration,
   validateTan,
   validateUdyam,
 } from "../../../utils/companyValidators.js";
@@ -116,7 +119,8 @@ const validate = (entityType, values, tans, registrations) => {
 
   const pan = validatePan(values.pan, entityType);
   if (!pan.ok) errors.pan = pan.error;
-  if (values.lin && !/^[A-Z0-9/-]{1,30}$/.test(values.lin)) errors.lin = "LIN can contain letters, digits, / and - (up to 30).";
+  const lin = validateLin(values.lin);
+  if (!lin.ok) errors.lin = lin.error;
   const udyam = validateUdyam(values.udyam);
   if (!udyam.ok) errors.udyam = udyam.error;
 
@@ -136,13 +140,10 @@ const validate = (entityType, values, tans, registrations) => {
     const number = row.number.trim();
 
     if (!number) errors[path("number")] = "Enter the number.";
-    else if (row.type === "gstin") {
-      const result = validateGstin(number, { pan: pan.ok ? pan.value : "" });
+    else {
+      const result = validateStatutoryRegistration(row.type, number, { state: row.state, pan: pan.ok ? pan.value : "" });
       if (!result.ok) errors[path("number")] = result.error;
-    } else if (row.type === "esic_employer" || row.type === "esic_subcode") {
-      const result = validateEsic(number);
-      if (!result.ok) errors[path("number")] = result.error;
-    } else if (number.length > 60) errors[path("number")] = "Must not exceed 60 characters.";
+    }
 
     const key = `${row.type}:${number.toUpperCase()}`;
     if (number && seenRegistrations.has(key)) errors[path("number")] = "This registration is already listed.";
@@ -539,16 +540,31 @@ export default function TaxSection({ company, setDirty, registerActions }) {
     {
       key: "number",
       header: "Number",
-      render: ({ row, index }) => (
+      render: ({ row, index }) => {
+        // Expected format for the type (and state, for PT); checked as you type.
+        const format = registrationFormatOf(row.type, { state: row.state });
+        const live = row.number.trim()
+          ? validateStatutoryRegistration(row.type, row.number, { state: row.state })
+          : { ok: true };
+        const saved = errors[`registrations.${index}.number`];
+        const hintId = `registration-${row.key}-format`;
+        return (
         <div className="flex min-w-[200px] flex-col gap-2">
           <input
             className={`${cellInput} font-mono uppercase`}
             aria-label={`Registration number, row ${index + 1}`}
-            aria-invalid={Boolean(errors[`registrations.${index}.number`]) || undefined}
+            aria-invalid={Boolean(saved || !live.ok) || undefined}
+            aria-describedby={hintId}
+            placeholder={format.placeholder || undefined}
             value={row.number}
             maxLength={60}
             onChange={(event) => updateRegistration(index, { number: event.target.value.toUpperCase() })}
           />
+          {!saved && (
+            <p id={hintId} className={`max-w-[260px] text-xs ${live.ok ? "text-slate-500" : "text-red-700"}`}>
+              {live.ok ? format.hint : live.error}
+            </p>
+          )}
           {row.type === "gstin" && (
             <select
               className={cellInput}
@@ -563,9 +579,10 @@ export default function TaxSection({ company, setDirty, registerActions }) {
               ))}
             </select>
           )}
-          <ErrorText>{errors[`registrations.${index}.number`] || errors[`registrations.${index}.gstType`]}</ErrorText>
+          <ErrorText>{saved || errors[`registrations.${index}.gstType`]}</ErrorText>
         </div>
-      ),
+        );
+      },
     },
     {
       key: "state",
@@ -731,9 +748,9 @@ export default function TaxSection({ company, setDirty, registerActions }) {
         </InfoBanner>
       )}
 
-      <section aria-labelledby="tax-company" className="card space-y-5 p-6">
+      <section aria-labelledby="tax-company" className="card space-y-3 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="tax-company" className="text-base font-semibold text-slate-900">
+          <h3 id="tax-company" className="cp-heading">
             Company-level identifiers
           </h3>
           {proofOcr.available && (
@@ -753,14 +770,13 @@ export default function TaxSection({ company, setDirty, registerActions }) {
         <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} />
 
         <FieldGrid>
-          <div className={`rounded-lg ${ring("pan")}`}>
-            <FormField
-              field={{ name: "pan", label: "PAN", required: true, ocr: true, mono: true, maxLength: 10, autoComplete: "off" }}
-              value={values.pan}
-              error={errors.pan}
-              onChange={(name, value) => setField(name, value.toUpperCase())}
-            />
-          </div>
+          <FormField
+            className={`rounded-lg ${ring("pan")}`}
+            field={{ name: "pan", label: "PAN", required: true, ocr: true, mono: true, maxLength: 10, autoComplete: "off" }}
+            value={values.pan}
+            error={errors.pan}
+            onChange={(name, value) => setField(name, value.toUpperCase())}
+          />
           <FormField
             field={{
               name: "cin",
@@ -773,9 +789,17 @@ export default function TaxSection({ company, setDirty, registerActions }) {
             onChange={() => {}}
           />
           <FormField
-            field={{ name: "lin", label: "LIN (Shram Suvidha)", mono: true, maxLength: 30 }}
+            field={{
+              name: "lin",
+              label: "LIN (Shram Suvidha)",
+              mono: true,
+              maxLength: 10,
+              inputMode: "numeric",
+              placeholder: REGISTRATION_FORMATS.lin.placeholder,
+              hint: REGISTRATION_FORMATS.lin.hint,
+            }}
             value={values.lin}
-            error={errors.lin}
+            error={errors.lin || (values.lin && !validateLin(values.lin).ok ? validateLin(values.lin).error : undefined)}
             onChange={(name, value) => setField(name, value.toUpperCase())}
           />
           <FormField
@@ -788,12 +812,12 @@ export default function TaxSection({ company, setDirty, registerActions }) {
       </section>
 
       <section aria-labelledby="tax-tan" className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-6 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-[18px] pt-4 pb-3">
           <div>
-            <h3 id="tax-tan" className="text-base font-semibold text-slate-900">
+            <h3 id="tax-tan" className="cp-heading">
               TAN
             </h3>
-            <p className="mt-0.5 text-sm text-slate-500">One TAN per tax deduction point.</p>
+            <p className="text-sm text-slate-500">One TAN per tax deduction point.</p>
           </div>
           <button
             type="button"
@@ -814,13 +838,13 @@ export default function TaxSection({ company, setDirty, registerActions }) {
       </section>
 
       <section aria-labelledby="tax-registrations" className="card overflow-hidden">
-        <div className="space-y-4 p-6 pb-4">
+        <div className="space-y-3 px-[18px] pt-4 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 id="tax-registrations" className="text-base font-semibold text-slate-900">
+              <h3 id="tax-registrations" className="cp-heading">
                 Statutory registrations
               </h3>
-              <p className="mt-0.5 text-sm text-slate-500">GST, PF, ESIC, PT, Shops &amp; Establishment, LWF and licences.</p>
+              <p className="text-sm text-slate-500">GST, PF, ESIC, PT, Shops &amp; Establishment, LWF and licences.</p>
             </div>
             <button type="button" className="btn-secondary h-10" onClick={addRegistration} disabled={registrations.length >= 200}>
               <Plus size={16} aria-hidden="true" />

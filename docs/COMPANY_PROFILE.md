@@ -8,6 +8,7 @@ Company Profile (Organization Setup → Company Profile, `/organization/company`
 | --- | --- | --- |
 | `COMPANY_DATA_KEY` | No | Base64 32-byte key that encrypts bank account numbers and signatory PANs at rest. If it is not set, `EMPLOYEE_DATA_KEY` is used. |
 | `IFSC_LOOKUP_URL` | No | Base URL for the IFSC → bank/branch lookup (`GET <url>/<IFSC>`). Default `https://ifsc.razorpay.com`. Set it to `off` to turn the lookup off; users then type the bank and branch themselves. Only the IFSC code is sent. |
+| `DATA_GOV_IN_API_KEY` | No | Only for `npm run build:pincodes`, to refresh the PIN directory (see below). The server doesn't read it. |
 
 Generate a key:
 
@@ -44,6 +45,48 @@ Setup:
 - The person who uploaded a document can't verify or reject it.
 - A bank account with a request waiting for approval (new account, edit or close) is locked: further edits and close requests are refused with "A change is already waiting for approval." Only the person who submitted the request can withdraw it. Withdrawing a change to an approved account leaves the live details as they were; a withdrawn new account stays as "Withdrawn" and can be edited and resubmitted.
 - Closing a bank account is a request like any change and needs the same approval. Closed accounts are kept, never deleted, and listed under "Closed accounts". The primary account can't be closed; make another account primary first.
+
+## PIN code directory (address lookup)
+
+Address forms fill Country, State, District, Locality and City from the PIN. The data is a file in the repository, `server/src/data/pincodes.json` (or `pincodes.json.gz` when it is over 5 MB). The server loads it into memory on the first lookup (`GET /api/organization/pincode/:pin`, any signed-in user) and calls no outside service. Without the file, lookups answer `200 { "available": false, "pin": "…" }` (not an error, so the browser console stays clean) and the form shows "PIN lookup isn't available on this server. Type the address by hand." An invalid PIN is a 400 and an unknown PIN a 404. The file is read when the server starts its first lookup, so restart the server after adding or replacing it.
+
+| | |
+| --- | --- |
+| Dataset | [All India Pincode Directory till last month](https://www.data.gov.in/resource/all-india-pincode-directory-till-last-month) (resource `5c2f62fe-5afa-4119-a499-fec9d604d5bd`) |
+| Publisher | Department of Posts, Ministry of Communications, Government of India, on data.gov.in |
+| Licence | [Government Open Data License - India (GODL)](https://www.data.gov.in/Godl): free to use with attribution |
+| Downloaded from | <https://raw.githubusercontent.com/dropdevrahul/pincodes-india/main/pincode.csv>, a GitHub republication of the data.gov.in CSV of this dataset (same columns, same GODL data), used because the data.gov.in download wasn't working. It is not published by the Department of Posts itself. |
+| Current file | Built 2026-12-05: 157,126 post offices, 19,300 PINs. The republication carries no dataset date, so `datasetUpdated` is empty. |
+| What is kept | Per PIN: state, district(s) and post office names (suffixes like "B.O"/"S.O" removed). Coordinates and office types are dropped. |
+
+The source URL, licence, dataset date and build date are stored in the file's `source` field; a CSV taken from a republication also records its URL and a note in `source.downloadedFrom`.
+
+**Refreshing the data** (from `server/`; then commit the new file):
+
+```bash
+DATA_GOV_IN_API_KEY=<your key> npm run build:pincodes   # download through the data.gov.in API
+npm run build:pincodes -- --csv path/to/download.csv     # or from a CSV downloaded from the dataset page
+# or from the republication (how the current file was built; keep the CSV outside the repo):
+npm run build:pincodes -- --csv path/to/pincode.csv --source-url https://raw.githubusercontent.com/dropdevrahul/pincodes-india/main/pincode.csv
+```
+
+Optional LGD villages and urban areas: add `--lgd-csv <file>` (repeatable) with the "Pincode to Village Mapping" and/or "Pincode to Urban Mapping" downloads from the [Local Government Directory](https://lgdirectory.gov.in). Columns are found by name (a PIN column, and `Village Name (In English)` or a local body / urban area name). PINs the post office data doesn't have are skipped, and names already listed as post offices are dropped. Without `--csv` or an API key, `--lgd-csv` adds the places to the existing data file. Without `--lgd-csv`, nothing is added: the current file has no LGD places.
+
+Get an API key by signing in at data.gov.in (My Account → API Key). The public sample key shown in data.gov.in's documentation returns only 10 records per request, so it can't build the file. The key is only needed for this script; the server doesn't use it.
+
+**How the form fills an address** (`client/src/components/form/addressLookup.js`):
+- Only empty fields, or fields filled by an earlier lookup, are filled. A field the user typed in is never replaced. An address that opens with a PIN isn't refilled just by opening it.
+- Locality: filled with the PIN's only post office; with several, the one named in address line 1 or 2 or in the address read from the registration proof (whole words, any case). Otherwise it is left for the user (required when the PIN has several post offices). A locality the user picked or typed is never replaced.
+- The Locality field is a searchable combobox (`Combobox.jsx`): typing filters the suggestions (names starting with the text first, then a word starting with it, then any match), and any text is accepted. Each suggestion is tagged with where it came from.
+- District: the PIN's district; a PIN that spans several districts shows a District choice. City defaults to the district.
+
+**Locality suggestions** (`GET /api/organization/pincode/:pin/localities`, any signed-in user; `server/src/modules/organization/services/localityService.js`) returns `{ pin, available, localities: [{ name, source, district?, count? }] }`, at most 200, in this order:
+
+1. `post_office`: the PIN's post offices from the data file (shown as "Post office"). Once a district is chosen for a PIN in two districts, the other district's post offices are hidden.
+2. `saved`: localities already saved for the PIN in company addresses and locations ("Used before"), most used first. Employee addresses will be added later; they have no locality field yet.
+3. `village` / `urban`: LGD places, when the data file was built with `--lgd-csv`.
+
+A name appears once, ignoring case and spacing, under its first source. The post offices and LGD places come from memory. The saved localities come from one aggregation over `CompanyAddress` with `Location` unioned in, served by the indexes `pin_locality` (`{ pin, locality }`) and `postal_code_locality` (`{ address.postalCode, address.locality }`). An invalid PIN is a 400. A PIN missing from the data file still lists saved localities. The browser keeps suggestions for a minute.
 
 ## Expiry reminders (Render Cron Job)
 
