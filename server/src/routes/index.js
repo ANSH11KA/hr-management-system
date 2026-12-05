@@ -20,6 +20,8 @@ import * as policy from "../modules/policies/controllers/policy.js";
 import * as performance from "../modules/performance/controllers/performance.js";
 import * as teamHelpRequest from "../modules/tasks/controllers/teamHelpRequest.js";
 import * as organization from "../modules/organization/controllers/organization.js";
+import * as companyProfile from "../modules/organization/controllers/companyProfile.js";
+import { createUpload } from "../middleware/uploadFactory.js";
 import * as businessUnit from "../modules/organization/controllers/businessUnit.js";
 import * as department from "../modules/organization/controllers/department.js";
 import * as designation from "../modules/organization/controllers/designation.js";
@@ -44,6 +46,10 @@ const employeeOnly = authorize("employee");
 const managerOnly = authorize("manager");
 const managerOrEmployee = authorize("manager", "employee");
 const adminOrManager = authorize("hr", "manager");
+// Company Profile: HR role AND the RBAC permission (spec §7).
+const manageCompany = requirePermission("organization.company.manage");
+const approveCompany = requirePermission("organization.company.approve");
+const companyDocumentUpload = createUpload({ subdir: companyProfile.COMPANY_DOCUMENT_DIR }).single("file");
 // Require employee profile for managers.
 // Admin accounts do not require an employee profile.
 const requireManagerProfile = (req, res, next) => {
@@ -737,6 +743,7 @@ r.post(
   "/organization/companies",
   protect,
   hrOnly,
+  manageCompany,
   organization.createCompany
 );
 
@@ -744,6 +751,7 @@ r.get(
   "/organization/companies",
   protect,
   hrOnly,
+  manageCompany,
   organization.listCompanies
 );
 
@@ -751,6 +759,7 @@ r.get(
   "/organization/companies/:id",
   protect,
   hrOnly,
+  manageCompany,
   organization.getCompany
 );
 
@@ -758,6 +767,7 @@ r.put(
   "/organization/companies/:id",
   protect,
   hrOnly,
+  manageCompany,
   organization.updateCompany
 );
 
@@ -765,8 +775,162 @@ r.patch(
   "/organization/companies/:id/status",
   protect,
   hrOnly,
+  manageCompany,
   organization.updateCompanyStatus
 );
+
+// =====================================
+// ORGANIZATION — COMPANY PROFILE SECTIONS
+// HR ONLY + organization.company.manage
+// =====================================
+
+r.put(
+  "/organization/companies/:id/basic",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.saveBasic
+);
+
+r.get(
+  "/organization/companies/:id/legal",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.getLegal
+);
+
+r.put(
+  "/organization/companies/:id/legal",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.saveLegal
+);
+
+r.get(
+  "/organization/companies/:id/tax",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.getTax
+);
+
+r.put(
+  "/organization/companies/:id/tax",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.saveTax
+);
+
+// Company documents: the single file store for the company profile.
+r.post(
+  "/organization/companies/:id/documents",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyDocumentUpload,
+  companyProfile.uploadDocument
+);
+
+r.get(
+  "/organization/companies/:id/documents/:documentId/file",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.downloadDocument
+);
+
+// 04 Bank accounts: maker-checker. Submitting needs manage; approving,
+// rejecting and verifying need organization.company.approve, and the
+// service refuses a reviewer who submitted the change.
+r.get("/organization/ifsc/:ifsc", protect, hrOnly, manageCompany, companyProfile.ifscLookup);
+
+r.get("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.getBankAccounts);
+r.post("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.createBankAccount);
+r.put(
+  "/organization/companies/:id/bank-accounts/:accountId",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.updateBankAccount
+);
+// Only the requester can withdraw their pending request (checked in the service).
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/withdraw",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.withdrawBankRequest
+);
+
+// Close = a request like any edit; approving it marks the account closed.
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/close",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.closeBankAccount
+);
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/approve",
+  protect,
+  hrOnly,
+  approveCompany,
+  companyProfile.approveBankAccount
+);
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/reject",
+  protect,
+  hrOnly,
+  approveCompany,
+  companyProfile.rejectBankAccount
+);
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/verify",
+  protect,
+  hrOnly,
+  approveCompany,
+  companyProfile.verifyBankAccount
+);
+
+// 05 Portal credentials (no passwords). Every GET is audit-logged.
+r.get("/organization/companies/:id/portals", protect, hrOnly, manageCompany, companyProfile.getPortals);
+r.put("/organization/companies/:id/portals", protect, hrOnly, manageCompany, companyProfile.savePortals);
+
+// 06 Signatories, 07 Contact, 09 Settings.
+r.get("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.getSignatories);
+r.put("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.saveSignatories);
+r.put("/organization/companies/:id/contact", protect, hrOnly, manageCompany, companyProfile.saveContact);
+r.put("/organization/companies/:id/settings", protect, hrOnly, manageCompany, companyProfile.saveSettings);
+
+// 08 Documents (upload and file download are above).
+r.get("/organization/companies/:id/documents", protect, hrOnly, manageCompany, companyProfile.getDocuments);
+r.put(
+  "/organization/companies/:id/documents/:documentId",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.updateDocument
+);
+r.post(
+  "/organization/companies/:id/documents/:documentId/review",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.reviewDocument
+);
+r.delete(
+  "/organization/companies/:id/documents/:documentId",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.deleteDocument
+);
+
+// Audit log.
+r.get("/organization/companies/:id/audit", protect, hrOnly, manageCompany, companyProfile.getAuditLog);
 // =====================================
 // ORGANIZATION — BUSINESS UNIT MANAGEMENT
 // HR ONLY

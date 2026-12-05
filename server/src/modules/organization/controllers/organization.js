@@ -2,6 +2,12 @@
 
 import Company from "../models/Company.js";
 import { wrap } from "../../../shared/utils/wrap.js";
+import { ENTITY_TYPES } from "../utils/companyProfileConstants.js";
+import {
+  getCompanyResponse,
+  listCompaniesWithProfile,
+  migrateEmbeddedAddress,
+} from "../services/companyProfileService.js";
 
 const validateCompanyData = (body = {}, isUpdate = false) => {
   const data = {};
@@ -122,6 +128,16 @@ const validateCompanyData = (body = {}, isUpdate = false) => {
     }
   }
 
+  if (body.entityType !== undefined) {
+    if (!ENTITY_TYPES.includes(body.entityType)) {
+      return { error: "Please select a valid type of entity." };
+    }
+
+    data.entityType = body.entityType;
+  } else if (!isUpdate) {
+    return { error: "Type of entity is required." };
+  }
+
   if (body.workingDays !== undefined) {
     if (
       !Array.isArray(body.workingDays) ||
@@ -172,11 +188,15 @@ export const createCompany = wrap(async (req, res) => {
   }
 
   try {
-    const company = await Company.create(data);
+    const company = await Company.create({
+      ...data,
+      createdBy: req.user._id,
+      updatedBy: req.user._id,
+    });
 
     return res.status(201).json({
       message: "Company created successfully.",
-      company,
+      company: await getCompanyResponse(company._id),
     });
   } catch (error) {
     if (handleDuplicateError(error, res)) return;
@@ -197,10 +217,7 @@ export const listCompanies = wrap(async (req, res) => {
     filter.isActive = false;
   }
 
-  const companies = await Company.find(filter)
-    .sort({ name: 1 })
-    .limit(200)
-    .lean();
+  const companies = await listCompaniesWithProfile(filter);
 
   return res.json({
     count: companies.length,
@@ -229,7 +246,10 @@ export const getCompany = wrap(async (req, res) => {
     });
   }
 
-  return res.json({ company });
+  // Older companies: copy the embedded address into CompanyAddress once.
+  await migrateEmbeddedAddress(company, req.user._id);
+
+  return res.json({ company: await getCompanyResponse(id) });
 });
 
 // =====================================
@@ -265,14 +285,14 @@ export const updateCompany = wrap(async (req, res) => {
     });
   }
 
+  // The embedded address is deprecated; addresses live in CompanyAddress.
   if (data.address) {
-    data.address = {
-      ...company.address?.toObject?.(),
-      ...data.address,
-    };
+    return res.status(400).json({
+      message: "Addresses are managed in the Legal & addresses section.",
+    });
   }
 
-  Object.assign(company, data);
+  Object.assign(company, data, { updatedBy: req.user._id });
 
   try {
     await company.save();
@@ -283,7 +303,7 @@ export const updateCompany = wrap(async (req, res) => {
 
   return res.json({
     message: "Company updated successfully.",
-    company,
+    company: await getCompanyResponse(company._id),
   });
 });
 
@@ -315,12 +335,24 @@ export const updateCompanyStatus = wrap(async (req, res) => {
   }
 
   company.isActive = req.body.isActive;
+
+  // Keep the legal status in step with the active flag, without ever
+  // overwriting "under_closure" or "struck_off" (set in Basic info).
+  const currentStatus = company.companyStatus;
+  if (!req.body.isActive) {
+    if (!["under_closure", "struck_off"].includes(currentStatus)) {
+      company.companyStatus = "inactive";
+    }
+  } else if (currentStatus === "inactive") {
+    company.companyStatus = "active";
+  }
+  company.updatedBy = req.user._id;
   await company.save();
 
   return res.json({
     message: req.body.isActive
       ? "Company activated successfully."
       : "Company deactivated successfully.",
-    company,
+    company: await getCompanyResponse(company._id),
   });
 });

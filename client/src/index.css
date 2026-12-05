@@ -2,6 +2,15 @@
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  /* Status tones (Company Profile spec §2). Info = indigo, danger = red. */
+  --color-tone-ok-bg: #e6f4ec;
+  --color-tone-ok-fg: #13693a;
+  --color-tone-warn-bg: #fff3dc;
+  --color-tone-warn-fg: #8a4b00;
+  --color-tone-neutral-bg: #eef0f4;
+  --color-tone-neutral-fg: #3d4555;
+  --color-required: #b42318;
 }
 
 @layer base {
@@ -42,6 +51,40 @@
 
 @utility btn-warning {
   @apply inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+/* Form controls (spec §2): 42px inputs, read-only fill. */
+@utility field-control {
+  @apply h-[42px] w-full;
+}
+
+@utility field-readonly {
+  @apply cursor-default bg-slate-100 text-slate-600 focus:border-slate-300 focus:ring-0;
+}
+
+/* Pill badges, 22px high. Combine: "badge badge-ok". */
+@utility badge {
+  @apply inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium;
+}
+
+@utility badge-ok {
+  @apply bg-tone-ok-bg text-tone-ok-fg;
+}
+
+@utility badge-warn {
+  @apply bg-tone-warn-bg text-tone-warn-fg;
+}
+
+@utility badge-info {
+  @apply bg-indigo-50 text-indigo-700;
+}
+
+@utility badge-neutral {
+  @apply bg-tone-neutral-bg text-tone-neutral-fg;
+}
+
+@utility badge-danger {
+  @apply bg-red-50 text-red-700;
 }
 
 @utility page-title {

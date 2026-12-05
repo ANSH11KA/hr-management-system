@@ -2,6 +2,12 @@
 import mongoose from "mongoose";
 
 import Notification from "../../../modules/notifications/models/Notification.js";
+
+// HR-wide notifications (recipient null) plus the ones addressed to this user.
+const inboxFilter = (user) => ({
+  recipientRole: "hr",
+  $or: [{ recipient: null }, { recipient: user._id }],
+});
 import { wrap } from "../../../shared/utils/wrap.js";
 
 // =====================================
@@ -17,9 +23,7 @@ export const getNotifications = wrap(async (req, res) => {
 
   const [notifications, unreadCount, totalCount] =
     await Promise.all([
-      Notification.find({
-        recipientRole: "hr",
-      })
+      Notification.find(inboxFilter(req.user))
         .populate({
           path: "employee",
           select:
@@ -30,13 +34,11 @@ export const getNotifications = wrap(async (req, res) => {
         .lean(),
 
       Notification.countDocuments({
-        recipientRole: "hr",
+        ...inboxFilter(req.user),
         isRead: false,
       }),
 
-      Notification.countDocuments({
-        recipientRole: "hr",
-      }),
+      Notification.countDocuments(inboxFilter(req.user)),
     ]);
 
   return res.json({
@@ -65,7 +67,7 @@ export const markNotificationRead = wrap(
       await Notification.findOneAndUpdate(
         {
           _id: id,
-          recipientRole: "hr",
+          ...inboxFilter(req.user),
         },
         {
           $set: {

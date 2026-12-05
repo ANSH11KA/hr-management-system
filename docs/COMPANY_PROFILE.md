@@ -1,0 +1,77 @@
+# Company Profile: setup and operations
+
+Company Profile (Organization Setup → Company Profile, `/organization/company`) is described in [COMPANY_PROFILE_SPEC.md](COMPANY_PROFILE_SPEC.md). This page covers what you need to set up and run it.
+
+## Environment variables (`server/.env`)
+
+| Variable | Required | What it does |
+| --- | --- | --- |
+| `COMPANY_DATA_KEY` | No | Base64 32-byte key that encrypts bank account numbers and signatory PANs at rest. If it is not set, `EMPLOYEE_DATA_KEY` is used. |
+| `IFSC_LOOKUP_URL` | No | Base URL for the IFSC → bank/branch lookup (`GET <url>/<IFSC>`). Default `https://ifsc.razorpay.com`. Set it to `off` to turn the lookup off; users then type the bank and branch themselves. Only the IFSC code is sent. |
+
+Generate a key:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+**Choose the key once.** Values encrypted with one key can't be read with another. If you change `COMPANY_DATA_KEY` (or `EMPLOYEE_DATA_KEY` while it is the fallback) after data is stored, the masked last four digits still show, but every bank account and signatory PAN has to be entered again. Use the same key on every server that shares the database.
+
+## Permissions
+
+| Permission | Lets the user | Given to HR by default |
+| --- | --- | --- |
+| `organization.company.manage` | Open and edit every Company Profile section, submit bank account changes, upload and review documents, receive expiry reminders | Yes |
+| `organization.company.approve` | Approve or reject bank account changes and mark accounts verified or failed | No |
+
+Every Company Profile route also needs the HR role.
+
+Setup:
+
+1. Run `npm run init:permissions` in `server/` against each database (local, staging, production). It adds or updates both permissions and gives HR `organization.company.manage`. Without it, HR users get a 403 on Company Profile.
+2. Give `organization.company.approve` to at least one user **other than** the people who usually enter bank details. Until role management is available in the app, add the permission's id to the user's `directPermissions` in MongoDB:
+
+   ```js
+   // mongosh, connected to the HRMS database
+   const p = db.permissions.findOne({ code: "organization.company.approve" });
+   db.users.updateOne({ email: "approver@example.com" }, { $addToSet: { directPermissions: p._id } });
+   ```
+
+   The user has to log in again before the app sees the new permission.
+
+**Two-person rules (enforced by the server):**
+- The person who submitted a bank account change can't approve it, reject it, or mark the account verified or failed.
+- The person who uploaded a document can't verify or reject it.
+- A bank account with a request waiting for approval (new account, edit or close) is locked: further edits and close requests are refused with "A change is already waiting for approval." Only the person who submitted the request can withdraw it. Withdrawing a change to an approved account leaves the live details as they were; a withdrawn new account stays as "Withdrawn" and can be edited and resubmitted.
+- Closing a bank account is a request like any change and needs the same approval. Closed accounts are kept, never deleted, and listed under "Closed accounts". The primary account can't be closed; make another account primary first.
+
+## Expiry reminders (Render Cron Job)
+
+`server/src/scripts/runExpiryReminders.js` finds DSCs, active registrations and documents that expire within 30 days. It creates an in-app notification (bell icon) for every active user with `organization.company.manage` 30, 15 and 7 days before each expiry. Each notification links to the section where the item is fixed. Each reminder is sent only once, even if the job runs twice. A renewed expiry date starts a new set of reminders.
+
+Create a **Cron Job** in Render with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Repository / Branch | Same as the backend web service |
+| Root Directory | `server` |
+| Runtime | Node (version from `package.json` `engines`: 22.x) |
+| Build Command | `npm ci` |
+| Command | `npm run reminders:expiry` |
+| Schedule | `30 3 * * *` (Render schedules run in UTC: 03:30 UTC = 09:00 IST) |
+| Environment | `MONGO_URI`, the same value as the web service. Link the web service's environment group if you use one. |
+
+The job only reads company data and writes notifications, so it needs no encryption key or JWT secret. Render bills cron jobs for their run time, so check your plan's pricing.
+
+**First run on an existing database:** the script replaces the old notification index `unique_late_arrival_notification` with `unique_late_arrival_notification_v2`, which covers late arrivals only. The old index would block a second expiry notification. The web server creates the new index when it starts; the script drops the old one.
+
+**Manual and test runs** (from `server/`, with `MONGO_URI` set):
+
+```bash
+npm run reminders:expiry               # send today's reminders
+npm run reminders:expiry -- --dry-run  # list what is due; writes nothing
+```
+
+The dry run ignores reminders already sent, so it shows every item in its 30-, 15- or 7-day window. The job exits with a non-zero code on failure, so Render marks the run as failed. If delivery fails, the run's reminders are not marked as sent, so the next run retries them.
+
+Email reminders are not implemented yet.

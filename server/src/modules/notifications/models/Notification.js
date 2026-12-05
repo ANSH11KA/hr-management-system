@@ -1,8 +1,37 @@
 
 import mongoose from "mongoose";
 
+// Types:
+//   LATE_ARRIVAL    shared by all HR users (recipient null); employee and
+//                   attendance details are required
+//   COMPANY_EXPIRY  Company Profile expiry reminder, one per recipient user,
+//                   with a link to the section to fix it
+const isLateArrival = function () {
+  return this.type === "LATE_ARRIVAL";
+};
+
 const notificationSchema = new mongoose.Schema(
   {
+    // A specific user, or null for every HR user.
+    recipient: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
+    },
+
+    // In-app path to open, e.g. /organization/company/<id>/signatories.
+    link: {
+      type: String,
+      default: "",
+    },
+
+    company: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Company",
+      default: null,
+    },
+
     recipientRole: {
       type: String,
       enum: ["hr"],
@@ -13,7 +42,7 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL"],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY"],
       required: true,
       index: true,
     },
@@ -33,14 +62,14 @@ const notificationSchema = new mongoose.Schema(
     employee: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Employee",
-      required: true,
+      required: isLateArrival,
       index: true,
     },
 
     attendance: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Attendance",
-      required: true,
+      required: isLateArrival,
       index: true,
     },
 
@@ -59,15 +88,15 @@ const notificationSchema = new mongoose.Schema(
       },
       attendanceDate: {
         type: String,
-        required: true,
+        required: isLateArrival,
       },
       checkInAt: {
         type: Date,
-        required: true,
+        required: isLateArrival,
       },
       monthlyLateCount: {
         type: Number,
-        required: true,
+        required: isLateArrival,
         min: 1,
       },
       allowedLates: {
@@ -78,6 +107,12 @@ const notificationSchema = new mongoose.Schema(
         type: Boolean,
         default: false,
       },
+
+      // COMPANY_EXPIRY.
+      companyName: { type: String, default: "" },
+      itemLabel: { type: String, default: "" },
+      expiryDate: { type: String, default: "" },
+      daysLeft: { type: Number, default: null },
     },
 
     isRead: {
@@ -97,6 +132,12 @@ const notificationSchema = new mongoose.Schema(
 );
 
 // Prevent duplicate HR notifications for the same late attendance.
+// Partial, so other types (no attendance) are not treated as duplicates.
+// It replaces the older full index "unique_late_arrival_notification",
+// which ensureNotificationIndexes() drops (run by
+// scripts/runExpiryReminders.js).
+export const LEGACY_LATE_ARRIVAL_INDEX = "unique_late_arrival_notification";
+
 notificationSchema.index(
   {
     recipientRole: 1,
@@ -105,8 +146,27 @@ notificationSchema.index(
   },
   {
     unique: true,
-    name: "unique_late_arrival_notification",
+    partialFilterExpression: { type: "LATE_ARRIVAL" },
+    name: "unique_late_arrival_notification_v2",
   }
 );
 
-export default mongoose.model("Notification", notificationSchema);
+notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 }, { name: "notification_inbox" });
+
+const Notification = mongoose.models.Notification || mongoose.model("Notification", notificationSchema);
+
+// Drops the old non-partial unique index if it is still there. It would
+// reject a second COMPANY_EXPIRY notification (same role, type, no
+// attendance). Safe to run repeatedly.
+export const ensureNotificationIndexes = async () => {
+  const indexes = await Notification.collection.indexes().catch((error) => {
+    if (error.codeName === "NamespaceNotFound") return [];
+    throw error;
+  });
+  if (indexes.some((index) => index.name === LEGACY_LATE_ARRIVAL_INDEX)) {
+    await Notification.collection.dropIndex(LEGACY_LATE_ARRIVAL_INDEX);
+  }
+  await Notification.createIndexes();
+};
+
+export default Notification;

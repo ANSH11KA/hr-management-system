@@ -1,5 +1,10 @@
 ﻿import mongoose from "mongoose";
 
+import {
+  ENTITY_TYPES,
+  COMPANY_STATUSES,
+} from "../utils/companyProfileConstants.js";
+
 const companySchema = new mongoose.Schema(
   {
     name: {
@@ -59,6 +64,9 @@ const companySchema = new mongoose.Schema(
       default: "",
     },
 
+    // DEPRECATED: replaced by the CompanyAddress collection. Kept read-only so
+    // old data is never lost; companyAddressService copies it into a
+    // Registered office address the first time the company is loaded.
     address: {
       addressLine1: { type: String, trim: true, default: "" },
       addressLine2: { type: String, trim: true, default: "" },
@@ -97,6 +105,84 @@ const companySchema = new mongoose.Schema(
       type: Boolean,
       default: true,
       index: true,
+    },
+
+    // Company Profile §4 / 01 Basic info.
+    entityType: {
+      type: String,
+      enum: ENTITY_TYPES,
+      default: undefined,
+    },
+
+    // Legal status. No schema default: records created before this field
+    // existed derive it from isActive (see companyProfileStatus.js).
+    companyStatus: {
+      type: String,
+      enum: COMPANY_STATUSES,
+      default: undefined,
+    },
+
+    // 01 Basic info: proof and logo live in CompanyDocument.
+    registrationProofDocument: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CompanyDocument",
+      default: null,
+    },
+
+    // Which proof was given, for entity types that accept one of several
+    // (ENTITY_PROOF[entityType].options, e.g. proprietorship: "udyam").
+    // "" for the others.
+    registrationProofOption: { type: String, trim: true, default: "" },
+
+    logoDocument: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CompanyDocument",
+      default: null,
+    },
+
+    // 02 Legal.
+    tradeName: { type: String, trim: true, default: "" },
+    // YYYY-MM-DD.
+    incorporationDate: { type: String, default: "" },
+
+    // 03 Tax (company level). CIN is registrationNumber above.
+    pan: { type: String, trim: true, uppercase: true, default: "" },
+    lin: { type: String, trim: true, uppercase: true, default: "" },
+    udyam: { type: String, trim: true, uppercase: true, default: "" },
+
+    // 07 Contact info. contactEmail (official email), phone and website
+    // above are the existing fields.
+    hrEmail: { type: String, trim: true, lowercase: true, default: "" },
+    financeEmail: { type: String, trim: true, lowercase: true, default: "" },
+    payrollEmail: { type: String, trim: true, lowercase: true, default: "" },
+    alternatePhone: { type: String, trim: true, default: "" },
+    fax: { type: String, trim: true, default: "" },
+    primaryContact: {
+      name: { type: String, trim: true, default: "" },
+      designation: { type: String, trim: true, default: "" },
+    },
+
+    // 09 Settings. timezone, currency and workingDays are above.
+    country: { type: String, trim: true, default: "India" },
+    // 1 = January … 12 = December. Locked to 4 (April) for Indian entities.
+    financialYearStartMonth: { type: Number, min: 1, max: 12, default: 4 },
+    dateFormat: { type: String, enum: ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"], default: "DD/MM/YYYY" },
+    language: { type: String, trim: true, default: "en" },
+    description: { type: String, trim: true, default: "" },
+    // Set on the first Settings save; until then the section is "not started"
+    // even though its fields have defaults.
+    settingsSavedAt: { type: Date, default: null },
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
     },
   },
   { timestamps: true }

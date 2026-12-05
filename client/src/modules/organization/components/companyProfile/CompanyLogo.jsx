@@ -1,0 +1,32 @@
+const initialsOf = (name = "") =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase() || "?";
+
+// Logo tile with an initials fallback.
+export default function CompanyLogo({ name, logo, size = "md" }) {
+  const box = size === "sm" ? "h-9 w-9 text-xs" : "h-14 w-14 text-lg";
+
+  if (logo) {
+    return (
+      <img
+        src={logo}
+        alt=""
+        className={`${box} shrink-0 rounded-xl border border-slate-200 bg-white object-contain`}
+      />
+    );
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`${box} flex shrink-0 items-center justify-center rounded-xl bg-indigo-50 font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-100`}
+    >
+      {initialsOf(name)}
+    </span>
+  );
+}

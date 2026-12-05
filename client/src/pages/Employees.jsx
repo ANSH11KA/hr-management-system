@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createWorker } from "tesseract.js";
+import { recognizeImage } from "../utils/ocr";
 import {
   Plus,
   Search,
@@ -1155,8 +1155,6 @@ export default function Employees() {
       return;
     }
 
-    let worker;
-
     try {
       setOcrTarget(target);
       setOcrLoading(true);
@@ -1165,16 +1163,7 @@ export default function Employees() {
       setOcrMessage("");
       setOcrText("");
 
-      worker = await createWorker("eng", 1, {
-        logger: message => {
-          if (message.status === "recognizing text") {
-            setOcrProgress(Math.round(message.progress * 100));
-          }
-        },
-      });
-
-      const result = await worker.recognize(selectedFile);
-      const recognizedText = result.data.text || "";
+      const recognizedText = await recognizeImage(selectedFile, { onProgress: setOcrProgress });
       setOcrText(recognizedText);
 
       const documentType = target === "identity" ? identityDocumentType : addressDocumentType;
@@ -1241,13 +1230,7 @@ export default function Employees() {
       setOcrError("Unable to scan this image. Try a clearer JPG or PNG image.");
       setOcrErrorTarget(target);
     } finally {
-      try {
-        if (worker) await worker.terminate();
-      } catch (terminateError) {
-        console.error("OCR worker cleanup error:", terminateError);
-      } finally {
-        setOcrLoading(false);
-      }
+      setOcrLoading(false);
     }
   };
 
@@ -1270,8 +1253,6 @@ export default function Employees() {
       return;
     }
 
-    let worker;
-
     try {
       setBankOcrLoading(true);
       setBankOcrProgress(0);
@@ -1279,16 +1260,7 @@ export default function Employees() {
       setBankOcrMessage("");
       setBankOcrText("");
 
-      worker = await createWorker("eng", 1, {
-        logger: message => {
-          if (message.status === "recognizing text") {
-            setBankOcrProgress(Math.round(message.progress * 100));
-          }
-        },
-      });
-
-      const result = await worker.recognize(selectedFile);
-      const recognizedText = result.data.text || "";
+      const recognizedText = await recognizeImage(selectedFile, { onProgress: setBankOcrProgress });
 
       setBankOcrText(recognizedText);
 
@@ -1341,12 +1313,6 @@ export default function Employees() {
       console.error("Bank OCR error:", scanError);
       setBankOcrError("Unable to scan this document. Please try a clearer image.");
     } finally {
-      try {
-        if (worker) await worker.terminate();
-      } catch (terminateError) {
-        console.error("Bank OCR worker cleanup error:", terminateError);
-      }
-
       setBankOcrLoading(false);
     }
   };
