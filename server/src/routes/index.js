@@ -9,6 +9,7 @@ import {
 import * as auth from "../modules/auth/controllers/auth.js";
 import * as emp from "../modules/employees/controllers/employee.js";
 import * as att from "../modules/attendance/controllers/attendance.js";
+import * as holiday from "../modules/attendance/controllers/holiday.js";
 import * as rep from "../modules/reports/controllers/report.js";
 import * as lv from "../modules/leave/controllers/leave.js";
 import * as task from "../modules/tasks/controllers/task.js";
@@ -188,6 +189,19 @@ r.post(
   requireEmployeeProfile,
   att.lunchIn
 );
+
+// =====================================
+// HOLIDAYS
+// =====================================
+
+// Everyone: managers of holidays see all; others see those that apply to them.
+r.get("/holidays", protect, holiday.list);
+
+// HR (holiday.manage)
+const manageHolidays = requirePermission("holiday.manage");
+r.post("/holidays", protect, manageHolidays, holiday.create);
+r.put("/holidays/:id", protect, manageHolidays, holiday.update);
+r.delete("/holidays/:id", protect, manageHolidays, holiday.remove);
 
 // =====================================
 // TASK TEMPLATES

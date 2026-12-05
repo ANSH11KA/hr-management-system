@@ -3,13 +3,15 @@
 //   weekly offs  from Company.workingDays (JavaScript weekday numbers,
 //                0 = Sun ... 6 = Sat, set in Company Profile > Settings);
 //                RULES.WEEKLY_OFF_DAYS when the employee has no company
-//   holidays     active Holiday records that apply to the employee
+//   holidays     active Holiday records of the employee's company, either
+//                company-wide or for the state of the employee's Location
 //
 // The pure part (makeCalendar and helpers) has no database access and is
 // what attendance, leave and the tests use. loadCalendar / loadEmployeeCalendar
 // fetch the inputs.
 
 import Company from "../../organization/models/Company.js";
+import Location from "../../organization/models/Location.js";
 import Holiday from "../models/Holiday.js";
 import { RULES, addDays } from "../../../shared/utils/rules.js";
 import { dayOfWeek } from "../../../shared/utils/time.js";
@@ -72,39 +74,82 @@ export const countWorkingDays = (calendar, from, to) => {
 };
 
 // --------------------------------------------------
+// Holiday scope
+// --------------------------------------------------
+
+const normaliseState = (value) => String(value || "").trim().toLowerCase();
+
+// Whether a holiday applies to an employee of `companyId` working in
+// `state`. Pure.
+//   - a holiday without a company (created before holidays were scoped)
+//     applies to everyone;
+//   - otherwise the company must match, and if `states` is set the
+//     employee's location state must be one of them (ignoring case). An
+//     employee with no location state gets only company-wide holidays.
+export const holidayApplies = (holiday, { companyId = null, state = "" } = {}) => {
+  if (!holiday?.company) return true;
+  if (!companyId || String(holiday.company?._id || holiday.company) !== String(companyId)) return false;
+  const states = (holiday.states || []).map(normaliseState).filter(Boolean);
+  if (states.length === 0) return true;
+  return states.includes(normaliseState(state));
+};
+
+const idOf = (value) => String(value?._id || value || "");
+
+// --------------------------------------------------
 // Loading
 // --------------------------------------------------
 
-// Holidays in [from, to] that apply. Until holidays are scoped by company
-// (step 2) every active holiday applies to everyone.
-export const loadHolidays = async ({ from, to, session = null }) =>
-  Holiday.find({ isActive: true, date: { $gte: from, $lte: to } })
-    .select("date name type")
+// Active holidays in [from, to] for these companies (plus unscoped ones).
+export const loadHolidays = async ({ companyIds = [], from, to, session = null }) =>
+  Holiday.find({
+    isActive: true,
+    date: { $gte: from, $lte: to },
+    $or: [{ company: { $in: companyIds.filter(Boolean) } }, { company: null }, { company: { $exists: false } }],
+  })
+    .select("company date name type states")
     .session(session)
     .lean();
 
-// Calendar for a company (or none) over [from, to].
-export const loadCalendar = async ({ companyId = null, from, to, session = null }) => {
-  const [company, holidays] = await Promise.all([
-    companyId ? Company.findById(companyId).select("workingDays").session(session).lean() : null,
-    loadHolidays({ from, to, session }),
-  ]);
-  return makeCalendar({ workingDays: workingDaysOf(company), holidays });
+const locationStates = async (locationIds, session = null) => {
+  const ids = [...new Set(locationIds.map(idOf).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const locations = await Location.find({ _id: { $in: ids } }).select("address.state").session(session).lean();
+  return new Map(locations.map((location) => [String(location._id), location.address?.state || ""]));
 };
 
-// Calendar for an Employee document (or anything with .company).
-export const loadEmployeeCalendar = async (employee, { from, to, session = null }) =>
-  loadCalendar({ companyId: employee?.company?._id || employee?.company || null, from, to, session });
+// Calendar for a company (or none) and location state over [from, to].
+export const loadCalendar = async ({ companyId = null, state = "", from, to, session = null }) => {
+  const [company, holidays] = await Promise.all([
+    companyId ? Company.findById(companyId).select("workingDays").session(session).lean() : null,
+    loadHolidays({ companyIds: [companyId], from, to, session }),
+  ]);
+  return makeCalendar({
+    workingDays: workingDaysOf(company),
+    holidays: holidays.filter((holiday) => holidayApplies(holiday, { companyId, state })),
+  });
+};
+
+// Calendar for an Employee document (uses .company and .locationId).
+export const loadEmployeeCalendar = async (employee, { from, to, session = null }) => {
+  const states = await locationStates([employee?.locationId], session);
+  return loadCalendar({
+    companyId: idOf(employee?.company) || null,
+    state: states.get(idOf(employee?.locationId)) || "",
+    from,
+    to,
+    session,
+  });
+};
 
 // Calendars for several employees over the same range: Map(employeeId -> calendar).
-// One query for companies and one for holidays.
+// Employees need .company and .locationId. Three queries in all.
 export const loadEmployeeCalendars = async (employees, { from, to }) => {
-  const companyIds = [
-    ...new Set(employees.map((employee) => String(employee.company?._id || employee.company || "")).filter(Boolean)),
-  ];
-  const [companies, holidays] = await Promise.all([
+  const companyIds = [...new Set(employees.map((employee) => idOf(employee.company)).filter(Boolean))];
+  const [companies, holidays, states] = await Promise.all([
     companyIds.length ? Company.find({ _id: { $in: companyIds } }).select("workingDays").lean() : [],
-    loadHolidays({ from, to }),
+    loadHolidays({ companyIds, from, to }),
+    locationStates(employees.map((employee) => employee.locationId)),
   ]);
 
   const byCompany = new Map(companies.map((company) => [String(company._id), company]));
@@ -112,9 +157,17 @@ export const loadEmployeeCalendars = async (employees, { from, to }) => {
   const calendars = new Map();
 
   for (const employee of employees) {
-    const key = String(employee.company?._id || employee.company || "");
+    const companyId = idOf(employee.company);
+    const state = states.get(idOf(employee.locationId)) || "";
+    const key = `${companyId}|${normaliseState(state)}`;
     if (!cache.has(key)) {
-      cache.set(key, makeCalendar({ workingDays: workingDaysOf(byCompany.get(key)), holidays }));
+      cache.set(
+        key,
+        makeCalendar({
+          workingDays: workingDaysOf(byCompany.get(companyId)),
+          holidays: holidays.filter((holiday) => holidayApplies(holiday, { companyId, state })),
+        })
+      );
     }
     calendars.set(String(employee._id), cache.get(key));
   }

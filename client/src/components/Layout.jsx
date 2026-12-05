@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
-  LayoutDashboard, Users, Clock, FileText, CalendarDays, User, LogOut, Menu, X,
+  LayoutDashboard, Users, Clock, FileText, CalendarDays, CalendarRange, User, LogOut, Menu, X,
   ClipboardCheck, ClipboardList, Wallet, ReceiptText, Bell, CheckCheck,
   AlertTriangle, RefreshCw, Check, Megaphone, BookOpen, Award, Building2, Network,  GitBranch,Layers3,
   BriefcaseBusiness,
@@ -27,6 +27,7 @@ const adminLinks = [
   ["/attendance", "Attendance", Clock, ["attendance.org.read"]],
   ["/reports", "Daily Reports", FileText, ["dar.review"]],
   ["/leaves", "Leave Requests", CalendarDays, ["leave.org.read", "leave.review"]],
+  ["/holidays", "Holidays", CalendarRange, ["holiday.manage", "holiday.read"]],
   ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "payroll.org.read"]],
   ["/announcements", "Announcements", Megaphone, ["announcement.manage"]],
   ["/policies", "Company Policies", FileText, ["policy.manage"]],
@@ -39,6 +40,7 @@ const managerLinks = [
   ["/attendance", "Team Attendance", Clock, ["attendance.team.read"]],
   ["/reports", "Review Daily Reports", ClipboardCheck, ["dar.team.read", "dar.review"]],
   ["/leaves", "Team Leave Requests", CalendarDays, ["leave.team.read", "leave.review"]],
+  ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
   ["/manager-performance", "Daily Performance", Award, ["performance.team.read"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
 ];
@@ -49,6 +51,7 @@ const empLinks = [
   ["/attendance", "My Attendance", Clock, ["attendance.own.read"]],
   ["/reports", "My Reports", FileText, ["dar.own.read"]],
   ["/leaves", "My Leaves", CalendarDays, ["leave.own.read"]],
+  ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
   ["/my-payroll", "My Payroll", ReceiptText, ["payroll.own.read"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
   ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],
