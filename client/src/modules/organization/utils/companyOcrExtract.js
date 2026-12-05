@@ -1,9 +1,11 @@
 // Pull Company Profile values out of OCR / PDF text (registration proof,
-// usually the Certificate of Incorporation). Pure functions, no imports
-// besides the shared validators, so server/test can run them too.
+// usually the Certificate of Incorporation). Pure functions, so
+// server/test can run them too.
 //
 // Every finder returns a string ("" when nothing was found). Values are
 // candidates only: the OcrReviewTable validates them and the user decides.
+
+import { ID_SHAPES, findIds, pickNearKeyword } from "./ocrIds.js";
 
 const MONTHS = {
   JANUARY: 1, JAN: 1, FEBRUARY: 2, FEB: 2, MARCH: 3, MAR: 3, APRIL: 4, APR: 4,
@@ -50,27 +52,11 @@ const wordsToNumber = (phrase) => {
 
 const upper = (text) => String(text || "").toUpperCase();
 
-// Nearest match of `pattern` after any of the keywords, else the first match.
-const preferAfterKeyword = (text, pattern, keywords) => {
-  const source = upper(text);
-  const global = new RegExp(pattern.source, "g");
-  const matches = [...source.matchAll(global)];
-  if (matches.length === 0) return null;
-
-  for (const keyword of keywords) {
-    const at = source.indexOf(keyword);
-    if (at === -1) continue;
-    const after = matches.find((match) => match.index > at && match.index - at < 160);
-    if (after) return after;
-  }
-
-  return matches[0];
-};
-
-export const findCin = (text) => {
-  const match = upper(text).match(/\b([LU])\s?(\d{5})\s?([A-Z]{2})\s?(\d{4})\s?([A-Z]{3})\s?(\d{6})\b/);
-  return match ? match.slice(1).join("") : "";
-};
+// IDs are found with ocrIds.js: spaces inside an ID are tolerated and
+// O/0, I/L/1, S/5 and B/8 are repaired where the format needs a letter or
+// a digit.
+export const findCin = (text) =>
+  pickNearKeyword(text, findIds(text, ID_SHAPES.CIN), ["CORPORATE IDENTITY NUMBER", "CIN"]);
 
 // CIN layout: L/U + 5-digit industry + 2-letter state + 4-digit year +
 // 3-letter ownership code + 6-digit number, e.g. U72900MH2019PTC123456.
@@ -96,20 +82,18 @@ export const cinYear = (cin) => {
   return parts ? Number(parts[1]) : null;
 };
 
+// An LLPIN always has its hyphen in print; without one, "ABC1234" is too
+// common a pattern to trust, so only hyphenated candidates count.
 export const findLlpin = (text) => {
-  const match = preferAfterKeyword(text, /\b([A-Z]{3})\s?-\s?(\d{4})\b/, ["LLPIN", "LLP IDENTIFICATION NUMBER"]);
-  return match ? `${match[1]}-${match[2]}` : "";
+  const hyphenated = findIds(text, ID_SHAPES.LLPIN).filter((candidate) => candidate.raw.includes("-"));
+  return pickNearKeyword(text, hyphenated, ["LLPIN", "LLP IDENTIFICATION NUMBER"]);
 };
 
-export const findPan = (text) => {
-  const match = preferAfterKeyword(text, /\b[A-Z]{5}\d{4}[A-Z]\b/, ["PERMANENT ACCOUNT NUMBER", "PAN"]);
-  return match ? match[0] : "";
-};
+export const findPan = (text) =>
+  pickNearKeyword(text, findIds(text, ID_SHAPES.PAN), ["PERMANENT ACCOUNT NUMBER", "PAN"]);
 
-export const findTan = (text) => {
-  const match = preferAfterKeyword(text, /\b[A-Z]{4}\d{5}[A-Z]\b/, ["TAX DEDUCTION AND COLLECTION ACCOUNT NUMBER", "TAN"]);
-  return match ? match[0] : "";
-};
+export const findTan = (text) =>
+  pickNearKeyword(text, findIds(text, ID_SHAPES.TAN), ["TAX DEDUCTION AND COLLECTION ACCOUNT NUMBER", "TAN"]);
 
 export const findLegalName = (text) => {
   const flat = String(text || "").replace(/\s+/g, " ");

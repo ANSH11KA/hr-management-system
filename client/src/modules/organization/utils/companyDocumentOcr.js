@@ -5,6 +5,7 @@
 
 import { datesIn, findCin, findDateNear, findLlpin, findPan, findTan } from "./companyOcrExtract.js";
 import { validateGstin } from "./companyValidators.js";
+import { DIGIT_FOR_LETTER, ID_SHAPES, LETTER_FOR_DIGIT, findIds } from "./ocrIds.js";
 
 const upper = (text) => String(text || "").toUpperCase().replace(/\s+/g, " ");
 
@@ -36,14 +37,35 @@ export const suggestCategory = (text) => {
   return "";
 };
 
-// GSTINs whose checksum is valid (OCR misreads usually break it).
-export const findGstin = (text) => {
-  const matches = upper(text).match(/\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b/g) || [];
-  return matches.find((candidate) => validateGstin(candidate).ok) || matches[0] || "";
+// GSTINs whose checksum is valid first (OCR misreads usually break it).
+// Look-alikes are repaired where the format needs a letter or digit (ocrIds.js).
+// Characters 13 (entity number) and 15 (check) may be a letter or a digit,
+// so a look-alike there can't be fixed from the format alone: try the
+// swaps and keep a variant whose checksum is valid.
+const SWAP = { ...LETTER_FOR_DIGIT, ...DIGIT_FOR_LETTER };
+const gstinVariants = (value) => {
+  const options = (char, allowed) => [char, SWAP[char]].filter((c) => c && allowed.test(c));
+  const variants = [];
+  for (const twelfth of options(value[12], /[1-9A-Z]/)) {
+    for (const check of options(value[14], /[0-9A-Z]/)) {
+      variants.push(value.slice(0, 12) + twelfth + value[13] + check);
+    }
+  }
+  return variants;
 };
 
-const findUdyam = (text) => upper(text).match(/\bUDYAM-[A-Z]{2}-\d{2}-\d{7}\b/)?.[0] || "";
-const findEsic = (text) => upper(text).replace(/(\d)[\s-](?=\d)/g, "$1").match(/\b\d{17}\b/)?.[0] || "";
+export const findGstin = (text) => {
+  const values = findIds(text, ID_SHAPES.GSTIN).map((candidate) => candidate.value);
+  for (const value of values) {
+    const valid = gstinVariants(value).find((variant) => validateGstin(variant).ok);
+    if (valid) return valid;
+  }
+  return values[0] || "";
+};
+
+const findUdyam = (text) => findIds(text, ID_SHAPES.UDYAM)[0]?.value || "";
+// ESIC codes are often printed in hyphenated groups.
+const findEsic = (text) => findIds(text, ID_SHAPES.ESIC, { gap: "[\\s-]?" })[0]?.value || "";
 
 // "Registration No.: ABC/123/2020" style numbers.
 const findLabelledNumber = (text) => {
