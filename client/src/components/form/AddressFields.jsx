@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import api, { errMsg } from "../../api";
 import FormField, { FieldGrid } from "./FormField";
-import { planPinFill, officesFor } from "./addressLookup";
+import { officesFor, planFromResponse } from "./addressLookup";
 
 // Address form with PIN lookup, in the order
 //   PIN, Country, State, District, Locality, City, Address line 1, Address line 2.
@@ -73,9 +73,13 @@ export default function AddressFields({ value, onChange, error = () => undefined
     fetchPin(pin)
       .then((data) => {
         if (ignore) return;
+        const { value: current, autoFilled: auto, ocrAddress: ocr, onChange: change } = latest.current;
+        const fillable = (field) => !String(current[field] || "").trim() || auto.has(field);
+        const plan = planFromResponse({ response: data, current, fillable, ocrAddress: ocr });
+
         // Directory not installed on the server: not an error, the user
         // types the address.
-        if (data?.available === false) {
+        if (!plan) {
           setResult({ pin, unavailable: true });
           latest.current.onLookup?.(null);
           return;
@@ -85,9 +89,7 @@ export default function AddressFields({ value, onChange, error = () => undefined
         if (appliedPin.current === pin) return;
         appliedPin.current = pin;
 
-        const { value: current, autoFilled: auto, ocrAddress: ocr, onChange: change } = latest.current;
-        const fillable = (field) => !String(current[field] || "").trim() || auto.has(field);
-        const { patch } = planPinFill({ lookup: data, current, fillable, ocrAddress: ocr });
+        const { patch } = plan;
         for (const [field, fieldValue] of Object.entries(patch)) change(field, fieldValue);
         setAutoFilled((set) => new Set([...set, ...Object.keys(patch)]));
         if (patch.locality) setOtherLocality(false);

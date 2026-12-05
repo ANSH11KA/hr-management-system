@@ -15,6 +15,7 @@ import {
   chooseLocality,
   localityRequired,
   matchOffice,
+  planFromResponse,
   planPinFill,
 } from "../../client/src/components/form/addressLookup.js";
 
@@ -203,5 +204,53 @@ describe("filling the form", () => {
     const handEdited = new Set(["state", "locality", "city"]);
     const { patch } = planPinFill({ lookup: lookup("504273"), current, fillable: (field) => !handEdited.has(field) });
     assert.deepEqual(patch, { country: "India", district: "Kumuram Bheem Asifabad" });
+  });
+});
+
+// 201102 end to end: data file -> GET /organization/pincode/201102 ->
+// what the address form fills. The rows are a fixture shaped like the
+// Department of Posts data (field names and casing), not the real offices.
+describe("PIN 201102 from data file to filled form", () => {
+  const rows = [
+    { pincode: "201102", officename: "Loni B.O", district: "GHAZIABAD", statename: "UTTAR PRADESH" },
+    { pincode: "201102", officename: "Loni Dehat S.O", district: "GHAZIABAD", statename: "UTTAR PRADESH" },
+    { pincode: "201102", officename: "Ankur Vihar B.O", district: "GHAZIABAD", statename: "UTTAR PRADESH" },
+  ];
+  const directory = buildPincodeIndex(rows);
+  const response = JSON.parse(JSON.stringify(lookupPinIn(directory, "201102"))); // as the browser receives it
+  const empty = { pin: "201102", country: "India", state: "", district: "", locality: "", city: "", line1: "", line2: "" };
+  const fillEmpty = (current) => (field) => !String(current[field] || "").trim();
+
+  test("the server answers with the shape the form reads", () => {
+    assert.equal(response.available, true);
+    assert.equal(response.pin, "201102");
+    assert.equal(response.country, "India");
+    assert.equal(response.state, "Uttar Pradesh");
+    assert.deepEqual(response.districts, ["Ghaziabad"]);
+    assert.deepEqual(response.offices.map((office) => office.name), ["Ankur Vihar", "Loni", "Loni Dehat"]);
+    assert.ok(response.offices.every((office) => office.district === "Ghaziabad"));
+  });
+
+  test("state, district and city are filled; country stays India", () => {
+    const { patch, needsLocality } = planFromResponse({ response, current: empty, fillable: fillEmpty(empty) });
+    assert.deepEqual(patch, { state: "Uttar Pradesh", district: "Ghaziabad", city: "Ghaziabad" });
+    assert.equal(needsLocality, true, "three offices and no address yet: the user picks one");
+  });
+
+  test("an empty country is filled with India", () => {
+    const current = { ...empty, country: "" };
+    assert.equal(planFromResponse({ response, current, fillable: fillEmpty(current) }).patch.country, "India");
+  });
+
+  test("the locality is picked from address line 1", () => {
+    const current = { ...empty, line1: "B-12, Loni Dehat Road" };
+    const { patch, needsLocality } = planFromResponse({ response, current, fillable: fillEmpty(current) });
+    assert.equal(patch.locality, "Loni Dehat");
+    assert.equal(needsLocality, false);
+  });
+
+  test("directory not installed: nothing to fill", () => {
+    assert.equal(planFromResponse({ response: lookupPinIn(null, "201102"), current: empty }), null);
+    assert.equal(planFromResponse({ response: { message: "error" }, current: empty }), null);
   });
 });

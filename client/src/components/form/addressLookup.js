@@ -90,6 +90,14 @@ export const planPinFill = ({ lookup, current = {}, fillable = () => true, ocrAd
   };
 };
 
+// From the raw GET /organization/pincode/:pin body to the fill plan.
+// null when there is nothing to fill: the directory isn't installed
+// ({ available: false }) or the body isn't a lookup.
+export const planFromResponse = ({ response, current = {}, fillable = () => true, ocrAddress = "" }) => {
+  if (!response || response.available === false || !Array.isArray(response.offices)) return null;
+  return planPinFill({ lookup: response, current, fillable, ocrAddress });
+};
+
 // Whether the locality must be picked for this address and lookup
 // (several post offices and none chosen). Used by form validation.
 export const localityRequired = (lookup, address = {}) =>
