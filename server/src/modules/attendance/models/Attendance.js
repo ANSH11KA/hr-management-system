@@ -130,6 +130,13 @@ const attendanceSchema = new mongoose.Schema(
       default: null,
     },
 
+    // The approved regularisation that last set this day's times.
+    regularisation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "AttendanceRegularisation",
+      default: null,
+    },
+
     status: {
       type: String,
       enum: ["Present", "Absent", "Half Day", "Late", "Leave"],

@@ -11,6 +11,7 @@ import * as emp from "../modules/employees/controllers/employee.js";
 import * as att from "../modules/attendance/controllers/attendance.js";
 import * as holiday from "../modules/attendance/controllers/holiday.js";
 import * as shift from "../modules/attendance/controllers/shift.js";
+import * as regularisation from "../modules/attendance/controllers/regularisation.js";
 import * as rep from "../modules/reports/controllers/report.js";
 import * as lv from "../modules/leave/controllers/leave.js";
 import * as task from "../modules/tasks/controllers/task.js";
@@ -190,6 +191,15 @@ r.post(
   requireEmployeeProfile,
   att.lunchIn
 );
+
+// Regularisation: correct a past day (own requests; reviewers approve)
+const regulariseOwn = requirePermission("attendance.regularise");
+const reviewRegularisations = requirePermission("attendance.regularisation.review");
+r.post("/attendance/regularisations", protect, regulariseOwn, requireEmployeeProfile, regularisation.create);
+r.get("/attendance/regularisations/me", protect, regulariseOwn, requireEmployeeProfile, regularisation.mine);
+r.patch("/attendance/regularisations/:id/cancel", protect, regulariseOwn, requireEmployeeProfile, regularisation.cancel);
+r.get("/attendance/regularisations", protect, reviewRegularisations, regularisation.list);
+r.patch("/attendance/regularisations/:id/review", protect, reviewRegularisations, regularisation.review);
 
 // =====================================
 // HOLIDAYS

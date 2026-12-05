@@ -27,6 +27,12 @@ import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
+import {
+  MyRegularisations,
+  RegularisationForm,
+  RegularisationReview,
+} from "../components/attendance/Regularisation";
+import { canRegularise } from "../components/attendance/regularisationDates";
 
 const TZ = "Asia/Kolkata";
 
@@ -595,6 +601,27 @@ export default function Attendance() {
   // The employee's shift today (from /attendance/me).
   const [currentShift, setCurrentShift] = useState(null);
 
+  // Regularisation: the day being corrected, and a key to reload requests.
+  const [regularising, setRegularising] = useState(null);
+  const [regularisationKey, setRegularisationKey] = useState(0);
+
+  const permissions = Array.isArray(user?.permissions) ? user.permissions : [];
+  const canRequestRegularisation =
+    employee && permissions.includes("attendance.regularise");
+  const canReviewRegularisation =
+    teamView && permissions.includes("attendance.regularisation.review");
+
+  const regulariseButton = record =>
+    canRequestRegularisation && canRegularise(getRecordDate(record)) ? (
+      <button
+        type="button"
+        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+        onClick={() => setRegularising(record)}
+      >
+        Regularise
+      </button>
+    ) : null;
+
   // Stores late arrival information returned by the backend.
   const [lateWarning, setLateWarning] = useState(null);
 
@@ -970,6 +997,30 @@ export default function Attendance() {
         lateInfo={lateWarning}
         onClose={() => setLateWarning(null)}
       />
+
+      {canReviewRegularisation && (
+        <RegularisationReview onReviewed={() => setReloadKey(key => key + 1)} />
+      )}
+
+      {regularising && (
+        <RegularisationForm
+          key={regularising._id}
+          record={{ ...regularising, date: getRecordDate(regularising) }}
+          onClose={() => setRegularising(null)}
+          onSaved={text => {
+            setRegularising(null);
+            setMsg({ type: "ok", text });
+            setRegularisationKey(key => key + 1);
+          }}
+        />
+      )}
+
+      {canRequestRegularisation && (
+        <MyRegularisations
+          reloadKey={regularisationKey}
+          onChanged={() => setRegularisationKey(key => key + 1)}
+        />
+      )}
 
       {/* ======================================
           EMPLOYEE ATTENDANCE DASHBOARD
@@ -1701,6 +1752,12 @@ export default function Attendance() {
                       Status
                     </th>
 
+                    {canRequestRegularisation && (
+                      <th className="px-5 py-4">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    )}
+
                   </tr>
                 </thead>
 
@@ -1839,6 +1896,12 @@ export default function Attendance() {
                           <RecordNotes record={record} />
                         </td>
 
+                        {canRequestRegularisation && (
+                          <td className="px-5 py-4 text-right">
+                            {regulariseButton(record)}
+                          </td>
+                        )}
+
                       </tr>
                     );
                   })}
@@ -1950,8 +2013,9 @@ export default function Attendance() {
                         </p>
                       </div>
 
-                      <div className="col-span-2">
+                      <div className="col-span-2 flex flex-wrap items-center justify-between gap-2">
                         <RecordNotes record={record} />
+                        {regulariseButton(record)}
                       </div>
 
                       <div>

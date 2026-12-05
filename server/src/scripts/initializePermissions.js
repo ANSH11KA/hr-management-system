@@ -28,6 +28,8 @@ const permissionDefinitions = [
   ["View own attendance", "attendance.own.read", "attendance", "own_read"],
   ["View team attendance", "attendance.team.read", "attendance", "team_read"],
   ["View organization attendance", "attendance.org.read", "attendance", "org_read"],
+  ["Request attendance regularisation", "attendance.regularise", "attendance", "regularise"],
+  ["Review attendance regularisation", "attendance.regularisation.review", "attendance", "regularisation_review"],
 
   // Holidays. Reading the API needs only a login; holiday.read shows the
   // menu item.
@@ -125,6 +127,8 @@ const rolePermissionCodes = {
     "attendance.lunch",
     "attendance.own.read",
     "attendance.team.read",
+    "attendance.regularise",
+    "attendance.regularisation.review",
     "holiday.read",
     "task.read",
     "task_assignment.create",
@@ -158,6 +162,7 @@ const rolePermissionCodes = {
     "attendance.check_out",
     "attendance.lunch",
     "attendance.own.read",
+    "attendance.regularise",
     "holiday.read",
     "task.read",
     "task_assignment.create",

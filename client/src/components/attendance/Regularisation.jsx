@@ -1,0 +1,236 @@
+import { useEffect, useState } from "react";
+import { Check, ClipboardPen, X } from "lucide-react";
+
+import api, { errMsg } from "../../api";
+import Alert from "../shared/Alert";
+import StatusBadge from "../shared/StatusBadge";
+import FormField, { FieldGrid } from "../form/FormField";
+import { fmtDate, istTime } from "./regularisationDates";
+
+// Attendance regularisation: correct a past day.
+//   RegularisationForm   ask for one day (employee)
+//   MyRegularisations    own requests, cancel pending ones
+//   RegularisationReview pending requests to approve / reject (reviewers)
+// Server rules: attendance/services/regularisationRules.js.
+
+const times = (checkInAt, checkOutAt) =>
+  checkInAt ? `${istTime(checkInAt)}–${checkOutAt ? istTime(checkOutAt) : "?"}` : "No record";
+
+// record: the day's attendance row (real or synthetic).
+export function RegularisationForm({ record, onClose, onSaved }) {
+  const [values, setValues] = useState({
+    checkIn: istTime(record.checkInAt) || "",
+    checkOut: istTime(record.checkOutAt) || "",
+    reason: "",
+  });
+  const [errors, setErrors] = useState({});
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const setValue = (name, value) => {
+    setValues((current) => ({ ...current, [name]: value }));
+    setErrors((current) => ({ ...current, [name]: undefined }));
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.post("/attendance/regularisations", { date: record.date, ...values });
+      onSaved(`Regularisation for ${fmtDate(record.date)} sent for approval.`);
+    } catch (error) {
+      setErrors(error.response?.data?.fields || {});
+      setMsg({ type: "error", text: errMsg(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="card space-y-4 p-5" aria-labelledby="regularise-title" noValidate>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="regularise-title" className="text-base font-semibold text-slate-900">
+            Regularise {fmtDate(record.date)}
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Now: {times(record.checkInAt, record.checkOutAt)} · {record.status}. Your manager or HR approves the correction.
+          </p>
+        </div>
+        <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close" onClick={onClose}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <Alert msg={msg} />
+      <FieldGrid layout="grid">
+        <FormField
+          field={{ name: "checkIn", label: "Check-in", kind: "time", required: true }}
+          value={values.checkIn}
+          error={errors.checkIn}
+          onChange={setValue}
+        />
+        <FormField
+          field={{ name: "checkOut", label: "Check-out", kind: "time", required: true }}
+          value={values.checkOut}
+          error={errors.checkOut}
+          onChange={setValue}
+        />
+        <FormField
+          field={{ name: "reason", label: "Reason", kind: "textarea", required: true, fullWidth: true, maxLength: 500, rows: 2 }}
+          value={values.reason}
+          error={errors.reason}
+          onChange={setValue}
+        />
+      </FieldGrid>
+      {errors.date && <p className="text-sm text-red-700">{errors.date}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn-secondary h-10" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn-primary h-10" disabled={busy}>
+          {busy ? "Sending…" : "Send for approval"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function MyRegularisations({ reloadKey, onChanged }) {
+  const [items, setItems] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let ignore = false;
+    api
+      .get("/attendance/regularisations/me")
+      .then(({ data }) => !ignore && setItems(data))
+      .catch((error) => !ignore && setMsg({ type: "error", text: errMsg(error) }));
+    return () => {
+      ignore = true;
+    };
+  }, [reloadKey]);
+
+  const cancel = async (item) => {
+    if (busy || !window.confirm(`Cancel the request for ${fmtDate(item.date)}?`)) return;
+    setBusy(true);
+    try {
+      await api.patch(`/attendance/regularisations/${item._id}/cancel`);
+      onChanged();
+    } catch (error) {
+      setMsg({ type: "error", text: errMsg(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!items?.length && !msg) return null;
+
+  return (
+    <section className="card p-5" aria-labelledby="my-regularisations-title">
+      <h2 id="my-regularisations-title" className="text-base font-semibold text-slate-900">
+        My regularisation requests
+      </h2>
+      <Alert msg={msg} />
+      <ul className="mt-3 divide-y divide-slate-100">
+        {(items || []).map((item) => (
+          <li key={item._id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+            <span className="w-28 font-medium text-slate-800">{fmtDate(item.date)}</span>
+            <span className="text-slate-600">{times(item.checkInAt, item.checkOutAt)}</span>
+            <StatusBadge value={item.status} />
+            <span className="min-w-0 flex-1 truncate text-xs text-slate-500" title={item.reviewNote || item.reason}>
+              {item.reviewNote ? `Reviewer: ${item.reviewNote}` : item.reason}
+            </span>
+            {item.status === "Pending" && (
+              <button type="button" className="btn-secondary h-8 px-3 text-xs" onClick={() => cancel(item)} disabled={busy}>
+                Cancel
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function RegularisationReview({ onReviewed }) {
+  const [items, setItems] = useState(null);
+  const [reload, setReload] = useState(0);
+  const [msg, setMsg] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [notes, setNotes] = useState({});
+
+  useEffect(() => {
+    let ignore = false;
+    api
+      .get("/attendance/regularisations", { params: { status: "Pending" } })
+      .then(({ data }) => !ignore && setItems(data))
+      .catch((error) => !ignore && setMsg({ type: "error", text: errMsg(error) }));
+    return () => {
+      ignore = true;
+    };
+  }, [reload]);
+
+  const review = async (item, status) => {
+    if (busyId) return;
+    setBusyId(item._id);
+    setMsg(null);
+    try {
+      await api.patch(`/attendance/regularisations/${item._id}/review`, { status, note: notes[item._id] || "" });
+      setMsg({ type: "success", text: `${item.employee?.name}, ${fmtDate(item.date)}: ${status.toLowerCase()}.` });
+      setReload((value) => value + 1);
+      onReviewed?.();
+    } catch (error) {
+      setMsg({ type: "error", text: errMsg(error) });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (!items?.length && !msg) return null;
+
+  return (
+    <section className="card p-5" aria-labelledby="review-regularisations-title">
+      <div className="flex items-center gap-2">
+        <ClipboardPen size={18} className="text-indigo-600" aria-hidden="true" />
+        <h2 id="review-regularisations-title" className="text-base font-semibold text-slate-900">
+          Regularisation requests ({items?.length || 0})
+        </h2>
+      </div>
+      <Alert msg={msg} />
+      <ul className="mt-3 divide-y divide-slate-100">
+        {(items || []).map((item) => (
+          <li key={item._id} className="space-y-2 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="font-semibold text-slate-800">
+                {item.employee?.name} <span className="text-xs font-normal text-slate-400">{item.employee?.employeeId}</span>
+              </span>
+              <span className="text-slate-700">{fmtDate(item.date)}</span>
+              <span className="text-slate-500">Now: {times(item.current?.checkInAt, item.current?.checkOutAt)}</span>
+              <span className="font-medium text-indigo-700">Asked: {times(item.checkInAt, item.checkOutAt)}</span>
+            </div>
+            <p className="text-slate-600">{item.reason}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className="field-control h-9 min-w-[14rem] flex-1"
+                placeholder="Note (needed to reject)"
+                aria-label={`Note for ${item.employee?.name}, ${fmtDate(item.date)}`}
+                maxLength={1000}
+                value={notes[item._id] || ""}
+                onChange={(event) => setNotes((current) => ({ ...current, [item._id]: event.target.value }))}
+              />
+              <button type="button" className="btn-primary h-9 px-3" onClick={() => review(item, "Approved")} disabled={Boolean(busyId)}>
+                <Check size={14} aria-hidden="true" /> Approve
+              </button>
+              <button type="button" className="btn-secondary h-9 px-3" onClick={() => review(item, "Rejected")} disabled={Boolean(busyId)}>
+                <X size={14} aria-hidden="true" /> Reject
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
