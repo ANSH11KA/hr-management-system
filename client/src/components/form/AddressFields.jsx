@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from "react";
 
 import api, { errMsg } from "../../api";
 import FormField, { FieldGrid } from "./FormField";
-import { officesFor, planFromResponse } from "./addressLookup";
+import {
+  LOCALITY_SOURCE_LABELS,
+  filterLocalities,
+  officeSuggestions,
+  officesFor,
+  planFromResponse,
+  suggestionsForDistrict,
+} from "./addressLookup";
 
 // Address form with PIN lookup, in the order
 //   PIN, Country, State, District, Locality, City, Address line 1, Address line 2.
@@ -10,7 +17,9 @@ import { officesFor, planFromResponse } from "./addressLookup";
 // On a valid 6-digit Indian PIN it looks the PIN up (bundled Department of
 // Posts directory, no outside service) and fills Country, State, District,
 // Locality and City by the rules in addressLookup.js. Fields the user typed
-// in are never replaced.
+// in are never replaced. Locality is a combobox: post offices, localities
+// already saved for the PIN and LGD places (GET .../localities), filtered as
+// you type; any text is accepted.
 //
 // Props
 //   value        { pin, country, state, district, locality, city, line1, line2 }
@@ -23,8 +32,11 @@ import { officesFor, planFromResponse } from "./addressLookup";
 //   onLookup     (lookup | null) whenever the lookup for this address changes
 //                (lets the parent require a locality, see localityRequired)
 
-const OTHER = "__other__";
 const cache = new Map(); // pin -> Promise<lookup>
+// pin -> { at, request }: suggestions include what was saved recently, so
+// they are kept for a minute only.
+const localityCache = new Map();
+const LOCALITY_TTL = 60 * 1000;
 
 const fetchPin = (pin) => {
   if (!cache.has(pin)) {
@@ -40,6 +52,15 @@ const fetchPin = (pin) => {
   return cache.get(pin);
 };
 
+const fetchLocalities = (pin) => {
+  const hit = localityCache.get(pin);
+  if (hit && Date.now() - hit.at < LOCALITY_TTL) return hit.request;
+  const request = api.get(`/organization/pincode/${pin}/localities`).then((response) => response.data?.localities || []);
+  request.catch(() => localityCache.delete(pin));
+  localityCache.set(pin, { at: Date.now(), request });
+  return request;
+};
+
 const isIndia = (country) => !country || /^india$/i.test(String(country).trim());
 const validPin = (pin) => /^[1-9]\d{5}$/.test(String(pin || "").trim());
 
@@ -51,7 +72,8 @@ export default function AddressFields({ value, onChange, error = () => undefined
   const [result, setResult] = useState(null);
   // Fields last filled by a lookup and not edited since: a later lookup may replace them.
   const [autoFilled, setAutoFilled] = useState(() => new Set());
-  const [otherLocality, setOtherLocality] = useState(false);
+  // { pin, items } from GET /organization/pincode/:pin/localities
+  const [suggested, setSuggested] = useState(null);
 
   // Latest values for the async lookup callback.
   const latest = useRef({ value, autoFilled, ocrAddress, onChange, onLookup });
@@ -92,13 +114,24 @@ export default function AddressFields({ value, onChange, error = () => undefined
         const { patch } = plan;
         for (const [field, fieldValue] of Object.entries(patch)) change(field, fieldValue);
         setAutoFilled((set) => new Set([...set, ...Object.keys(patch)]));
-        if (patch.locality) setOtherLocality(false);
       })
       .catch((failure) => {
         if (ignore) return;
         setResult({ pin, error: errMsg(failure) });
         latest.current.onLookup?.(null);
       });
+    return () => {
+      ignore = true;
+    };
+  }, [pin, wantsLookup]);
+
+  // Locality suggestions. On failure the lookup's post offices are used.
+  useEffect(() => {
+    if (!wantsLookup) return undefined;
+    let ignore = false;
+    fetchLocalities(pin)
+      .then((items) => !ignore && setSuggested({ pin, items }))
+      .catch(() => !ignore && setSuggested(null));
     return () => {
       ignore = true;
     };
@@ -124,9 +157,18 @@ export default function AddressFields({ value, onChange, error = () => undefined
 
   const id = (field) => `${idPrefix}-${field}`;
   const districts = lookup?.districts || [];
-  const localityOptions = lookup ? [...new Set(officesFor(lookup, value.district).map((office) => office.name))] : [];
-  const pickLocality = localityOptions.length > 1;
-  const localityIsOther = pickLocality && (otherLocality || (value.locality && !localityOptions.includes(value.locality)));
+  // Several post offices: the locality is required (see localityRequired).
+  const pickLocality = Boolean(lookup) && officesFor(lookup, value.district).length > 1;
+  const suggestions = suggestionsForDistrict(
+    suggested?.pin === pin ? suggested.items : officeSuggestions(lookup),
+    districts.length > 1 ? value.district : ""
+  );
+  const localityOptions = suggestions.map((item) => ({
+    value: item.name,
+    name: item.name,
+    tag: LOCALITY_SOURCE_LABELS[item.source],
+    detail: item.source === "saved" && item.count > 1 ? `${item.count}×` : undefined,
+  }));
 
   const pinHint = lookup
     ? `${lookup.state}${districts.length === 1 ? ` · ${districts[0]}` : ""} · ${lookup.offices.length} post office${lookup.offices.length === 1 ? "" : "s"}`
@@ -190,49 +232,26 @@ export default function AddressFields({ value, onChange, error = () => undefined
           onChange={edit}
         />
       )}
-      {pickLocality && !readOnly ? (
-        <div className="min-w-0 space-y-2">
-          <FormField
-            id={id("locality")}
-            field={{
-              name: "locality",
-              label: "Locality",
-              kind: "select",
-              required: true,
-              placeholder: "Select locality",
-              options: [...localityOptions, { value: OTHER, label: "Other (type it)" }],
-            }}
-            value={localityIsOther ? OTHER : value.locality}
-            error={localityIsOther ? undefined : error("locality")}
-            onChange={(name, fieldValue) => {
-              if (fieldValue === OTHER) {
-                setOtherLocality(true);
-                edit(name, "");
-              } else {
-                setOtherLocality(false);
-                edit(name, fieldValue);
-              }
-            }}
-          />
-          {localityIsOther && (
-            <FormField
-              id={id("locality-other")}
-              field={{ name: "locality", label: "Other locality", required: true, maxLength: 100 }}
-              value={value.locality}
-              error={error("locality")}
-              onChange={edit}
-            />
-          )}
-        </div>
-      ) : (
-        <FormField
-          id={id("locality")}
-          field={{ name: "locality", label: "Locality", maxLength: 100, readOnly }}
-          value={value.locality}
-          error={error("locality")}
-          onChange={edit}
-        />
-      )}
+      <FormField
+        id={id("locality")}
+        field={{
+          name: "locality",
+          label: "Locality",
+          kind: wantsLookup ? "combobox" : "text",
+          required: pickLocality,
+          maxLength: 100,
+          readOnly,
+          options: localityOptions,
+          filter: filterLocalities,
+          placeholder: wantsLookup ? "Type or pick a locality" : undefined,
+          hint: wantsLookup && !readOnly && localityOptions.length ? "Pick a suggestion, or type any locality." : undefined,
+          emptyText: "No match. What you type will be used.",
+          noOptionsText: "No suggestions for this PIN yet. Type the locality.",
+        }}
+        value={value.locality}
+        error={error("locality")}
+        onChange={edit}
+      />
       <FormField
         id={id("city")}
         field={{ name: "city", label: "City", maxLength: 100, readOnly }}

@@ -863,6 +863,7 @@ r.get(
 r.get("/organization/ifsc/:ifsc", protect, hrOnly, manageCompany, companyProfile.ifscLookup);
 // Any signed-in user: the address form also serves employee and location addresses.
 r.get("/organization/pincode/:pin", protect, companyProfile.pincodeLookup);
+r.get("/organization/pincode/:pin/localities", protect, companyProfile.pincodeLocalities);
 
 r.get("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.getBankAccounts);
 r.post("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.createBankAccount);

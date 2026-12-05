@@ -70,12 +70,23 @@ npm run build:pincodes -- --csv path/to/download.csv     # or from a CSV downloa
 npm run build:pincodes -- --csv path/to/pincode.csv --source-url https://raw.githubusercontent.com/dropdevrahul/pincodes-india/main/pincode.csv
 ```
 
+Optional LGD villages and urban areas: add `--lgd-csv <file>` (repeatable) with the "Pincode to Village Mapping" and/or "Pincode to Urban Mapping" downloads from the [Local Government Directory](https://lgdirectory.gov.in). Columns are found by name (a PIN column, and `Village Name (In English)` or a local body / urban area name). PINs the post office data doesn't have are skipped, and names already listed as post offices are dropped. Without `--csv` or an API key, `--lgd-csv` adds the places to the existing data file. Without `--lgd-csv`, nothing is added: the current file has no LGD places.
+
 Get an API key by signing in at data.gov.in (My Account → API Key). The public sample key shown in data.gov.in's documentation returns only 10 records per request, so it can't build the file. The key is only needed for this script; the server doesn't use it.
 
 **How the form fills an address** (`client/src/components/form/addressLookup.js`):
 - Only empty fields, or fields filled by an earlier lookup, are filled. A field the user typed in is never replaced. An address that opens with a PIN isn't refilled just by opening it.
-- Locality: the PIN's only post office; with several, the one named in address line 1 or 2 or in the address read from the registration proof (whole words, any case); otherwise the user picks it from "Select locality" (required), or chooses "Other" and types it.
+- Locality: filled with the PIN's only post office; with several, the one named in address line 1 or 2 or in the address read from the registration proof (whole words, any case). Otherwise it is left for the user (required when the PIN has several post offices). A locality the user picked or typed is never replaced.
+- The Locality field is a searchable combobox (`Combobox.jsx`): typing filters the suggestions (names starting with the text first, then a word starting with it, then any match), and any text is accepted. Each suggestion is tagged with where it came from.
 - District: the PIN's district; a PIN that spans several districts shows a District choice. City defaults to the district.
+
+**Locality suggestions** (`GET /api/organization/pincode/:pin/localities`, any signed-in user; `server/src/modules/organization/services/localityService.js`) returns `{ pin, available, localities: [{ name, source, district?, count? }] }`, at most 200, in this order:
+
+1. `post_office`: the PIN's post offices from the data file (shown as "Post office"). Once a district is chosen for a PIN in two districts, the other district's post offices are hidden.
+2. `saved`: localities already saved for the PIN in company addresses and locations ("Used before"), most used first. Employee addresses will be added later; they have no locality field yet.
+3. `village` / `urban`: LGD places, when the data file was built with `--lgd-csv`.
+
+A name appears once, ignoring case and spacing, under its first source. The post offices and LGD places come from memory. The saved localities come from one aggregation over `CompanyAddress` with `Location` unioned in, served by the indexes `pin_locality` (`{ pin, locality }`) and `postal_code_locality` (`{ address.postalCode, address.locality }`). An invalid PIN is a 400. A PIN missing from the data file still lists saved localities. The browser keeps suggestions for a minute.
 
 ## Expiry reminders (Render Cron Job)
 

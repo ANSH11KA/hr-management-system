@@ -16,15 +16,22 @@
 //       a CSV from a republication of the same file (the committed data
 //       was built this way, see docs/COMPANY_PROFILE.md); the URL is
 //       recorded in the file's source.downloadedFrom.
+//   ... --lgd-csv villages.csv --lgd-csv urban.csv
+//       optional, repeatable: LGD "Pincode to Village Mapping" / "Pincode
+//       to Urban Mapping" downloads (lgdirectory.gov.in), added as extra
+//       Locality suggestions. Skipped when not given. With --lgd-csv and
+//       neither --csv nor an API key, the places are added to the existing
+//       data file instead of rebuilding it.
 //
 // The output is written as JSON, gzipped when larger than 5 MB.
 import "dotenv/config";
+import { existsSync } from "node:fs";
 import { readFile, rm, writeFile, mkdir } from "node:fs/promises";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PINCODE_SOURCE, buildPincodeIndex, parseCsv } from "../modules/organization/utils/pincodeData.js";
+import { PINCODE_SOURCE, addLgdPlaces, buildPincodeIndex, parseCsv } from "../modules/organization/utils/pincodeData.js";
 
 const DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../data");
 const JSON_PATH = path.join(DATA_DIR, "pincodes.json");
@@ -35,6 +42,15 @@ const PAGE = 5000;
 const arg = (name) => {
   const index = process.argv.indexOf(name);
   return index === -1 ? null : process.argv[index + 1];
+};
+
+// Every value of a repeatable option.
+const args = (name) => process.argv.flatMap((value, index) => (value === name && process.argv[index + 1] ? [process.argv[index + 1]] : []));
+
+const readExisting = async () => {
+  if (existsSync(GZIP_PATH)) return JSON.parse(gunzipSync(await readFile(GZIP_PATH)).toString("utf8"));
+  if (existsSync(JSON_PATH)) return JSON.parse(await readFile(JSON_PATH, "utf8"));
+  throw new Error("No existing data file to add LGD places to; pass --csv or set DATA_GOV_IN_API_KEY.");
 };
 
 const fetchPage = async (apiKey, offset, attempt = 1) => {
@@ -72,10 +88,20 @@ const downloadRows = async (apiKey) => {
   return { rows, datasetUpdated };
 };
 
-const main = async () => {
+const buildBase = async () => {
   const csvPath = arg("--csv");
+
+  if (!csvPath && !process.env.DATA_GOV_IN_API_KEY && args("--lgd-csv").length) {
+    console.log("Adding LGD places to the existing data file ...");
+    const existing = await readExisting();
+    // Rebuilding the places from the files given, not appending to old ones.
+    const pins = Object.fromEntries(Object.entries(existing.pins).map(([pin, { places: _old, ...entry }]) => [pin, entry]));
+    const { lgd: _lgd, ...source } = existing.source;
+    return { ...existing, source, pins };
+  }
+
   let rows;
-  let datasetUpdated = "";
+  let datasetUpdated;
 
   if (csvPath) {
     console.log(`Reading ${csvPath} ...`);
@@ -100,9 +126,20 @@ const main = async () => {
       }
     : null;
 
-  const index = buildPincodeIndex(rows, { datasetUpdated, downloadedFrom });
+  return buildPincodeIndex(rows, { datasetUpdated, downloadedFrom });
+};
+
+const main = async () => {
+  let index = await buildBase();
   if (index.source.pins < 15000) {
     throw new Error(`Only ${index.source.pins} PINs found; expected about 19,000. Not writing the file.`);
+  }
+
+  for (const lgdPath of args("--lgd-csv")) {
+    console.log(`Reading LGD places from ${lgdPath} ...`);
+    index = addLgdPlaces(index, parseCsv(await readFile(lgdPath, "utf8")), { file: path.basename(lgdPath) });
+    const added = index.source.lgd.at(-1);
+    console.log(`  ${added.kind}: ${added.places.toLocaleString("en-IN")} places added, ${added.skipped.toLocaleString("en-IN")} rows skipped (PIN not in the directory, or no name)`);
   }
 
   const json = JSON.stringify(index);
@@ -118,7 +155,7 @@ const main = async () => {
   }
   console.log(
     `${index.source.records.toLocaleString("en-IN")} post offices, ${index.source.pins.toLocaleString("en-IN")} PINs` +
-      (datasetUpdated ? `, dataset updated ${datasetUpdated}` : "")
+      (index.source.datasetUpdated ? `, dataset updated ${index.source.datasetUpdated}` : "")
   );
 };
 

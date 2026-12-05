@@ -63,6 +63,9 @@ companyAddressSchema.index(
   }
 );
 
+// Locality suggestions for a PIN (GET /organization/pincode/:pin/localities).
+companyAddressSchema.index({ pin: 1, locality: 1 }, { name: "pin_locality" });
+
 const CompanyAddress =
   mongoose.models.CompanyAddress ||
   mongoose.model("CompanyAddress", companyAddressSchema);

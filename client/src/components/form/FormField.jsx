@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CheckCircle2, Eye, EyeOff, TriangleAlert } from "lucide-react";
 
 import ChipFilter from "./ChipFilter";
+import Combobox from "./Combobox";
 import FileDrop from "./FileDrop";
 
 // Config-driven form field (Company Profile spec §3).
@@ -12,7 +13,9 @@ import FileDrop from "./FileDrop";
 //   autoComplete, inputMode, maxLength
 // }
 // kind: text | email | tel | url | date | secret | select | textarea |
-//       file | chips | checkbox
+//       file | chips | checkbox | combobox
+// combobox: free text with suggestions; options [{ value, label, tag,
+//   detail }], optional filter(options, text), emptyText, noOptionsText.
 // hintTone: ok | warn | error
 //
 // onChange(name, value). `error` overrides the hint and is shown in red.
@@ -147,6 +150,29 @@ export default function FormField({ field, value, onChange, error, disabled = fa
             </option>
           ))}
         </select>
+      );
+      break;
+
+    case "combobox":
+      control = readOnly ? (
+        <input {...common} type="text" className={controlClass} value={value ?? ""} />
+      ) : (
+        <Combobox
+          id={id}
+          className={controlClass}
+          value={value}
+          onChange={set}
+          options={options}
+          filter={field.filter}
+          placeholder={placeholder}
+          maxLength={field.maxLength}
+          required={required}
+          disabled={disabled}
+          describedBy={describedBy}
+          invalid={invalid}
+          emptyText={field.emptyText}
+          noOptionsText={field.noOptionsText}
+        />
       );
       break;
 

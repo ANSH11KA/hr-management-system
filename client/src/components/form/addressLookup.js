@@ -98,6 +98,48 @@ export const planFromResponse = ({ response, current = {}, fillable = () => true
   return planPinFill({ lookup: response, current, fillable, ocrAddress });
 };
 
+// ---------------------------------------------------------------------
+// Locality combobox suggestions (GET /organization/pincode/:pin/localities):
+//   [{ name, source: "post_office" | "saved" | "village" | "urban", district?, count? }]
+
+export const LOCALITY_SOURCE_LABELS = Object.freeze({
+  post_office: "Post office",
+  saved: "Used before",
+  village: "Village",
+  urban: "Urban area",
+});
+
+// The suggestions to show before (or without) the localities endpoint:
+// the lookup's post offices.
+export const officeSuggestions = (lookup) =>
+  (lookup?.offices || []).map((office) => ({ name: office.name, source: "post_office", district: office.district || "" }));
+
+// Post offices in another of the PIN's districts are hidden once a
+// district is chosen; other suggestions carry no district and stay.
+export const suggestionsForDistrict = (suggestions, district) => {
+  if (!words(district).trim()) return suggestions;
+  const inDistrict = suggestions.filter((item) => item.source === "post_office" && words(item.district) === words(district));
+  if (!inDistrict.length) return suggestions;
+  return suggestions.filter((item) => item.source !== "post_office" || !item.district || words(item.district) === words(district));
+};
+
+// Type-to-filter, any case and punctuation. Names that start with the
+// text come first, then names with a word starting with it, then the rest
+// that contain it; each group keeps the suggestion order (post offices,
+// saved, LGD places). Empty text: everything.
+export const filterLocalities = (suggestions, query) => {
+  const needle = words(query).trim();
+  if (!needle) return suggestions;
+  const groups = [[], [], []];
+  for (const item of suggestions) {
+    const name = words(item.name);
+    if (name.startsWith(` ${needle}`)) groups[0].push(item);
+    else if (name.includes(` ${needle}`)) groups[1].push(item);
+    else if (name.includes(needle)) groups[2].push(item);
+  }
+  return groups.flat();
+};
+
 // Whether the locality must be picked for this address and lookup
 // (several post offices and none chosen). Used by form validation.
 export const localityRequired = (lookup, address = {}) =>
