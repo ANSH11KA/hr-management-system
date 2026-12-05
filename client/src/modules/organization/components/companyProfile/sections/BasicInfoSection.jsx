@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import FormField, { FieldGrid } from "../../../../../components/form/FormField";
 import InfoBanner from "../../../../../components/form/InfoBanner";
@@ -84,7 +84,25 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
   const [errors, setErrors] = useState({});
   const [ocrRows, setOcrRows] = useState(null);
   const [notice, setNotice] = useState("");
+  // Fields just filled from OCR: highlighted briefly after Apply.
+  const [filled, setFilled] = useState(null);
+  const detailsRef = useRef(null);
   const ocr = useOcr();
+
+  // After Apply: scroll to Step 2 once the review table has gone, then
+  // clear the highlight.
+  useEffect(() => {
+    if (!filled) return undefined;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    detailsRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    const timer = setTimeout(() => setFilled(null), 2000);
+    return () => clearTimeout(timer);
+  }, [filled]);
+
+  const highlight = (name) =>
+    `rounded-lg transition-shadow duration-500 ${
+      filled?.includes(name) ? "ring-2 ring-indigo-300 ring-offset-4 ring-offset-white" : ""
+    }`;
 
   const storedLogoUrl = useCompanyDocumentUrl(company._id, logoDoc?._id);
 
@@ -137,6 +155,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
     setErrors((current) => ({ ...current, registrationNumber: undefined }));
     setOcrRows(null);
     ocr.reset();
+    setFilled(Object.keys(picked));
   };
 
   // -- Logo --------------------------------------------------------------
@@ -225,6 +244,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
     setErrors({});
     setOcrRows(null);
     ocr.reset();
+    setFilled(null);
   };
 
   useSectionBridge({ dirty, save, cancel, setDirty, registerActions });
@@ -242,9 +262,9 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
 
   return (
     <div className="space-y-6">
-      <section aria-labelledby="basic-identity" className="card space-y-6 p-6">
-        <h3 id="basic-identity" className="text-base font-semibold text-slate-900">
-          Identity
+      <section aria-labelledby="basic-logo" className="card space-y-6 p-6">
+        <h3 id="basic-logo" className="text-base font-semibold text-slate-900">
+          Logo
         </h3>
 
         <div className="flex flex-wrap items-start gap-4">
@@ -273,59 +293,12 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
             )}
           </div>
         </div>
-
-        <FieldGrid>
-          <FormField
-            field={{ name: "name", label: "Display name", required: true, maxLength: 180 }}
-            value={values.name}
-            error={errors.name}
-            onChange={setField}
-          />
-          <FormField
-            field={{ name: "entityType", label: "Type of entity", kind: "select", required: true, options: ENTITY_TYPES }}
-            value={values.entityType}
-            error={errors.entityType}
-            onChange={(name, value) => {
-              setField(name, value);
-              setErrors((current) => ({ ...current, registrationNumber: undefined }));
-            }}
-          />
-          <FormField
-            field={{
-              name: "registrationNumber",
-              label: regLabel,
-              required: true,
-              ocr: true,
-              mono: true,
-              maxLength: 60,
-              autoComplete: "off",
-              ...regHint,
-            }}
-            value={values.registrationNumber}
-            error={errors.registrationNumber}
-            onChange={(name, value) => setField(name, value.toUpperCase())}
-          />
-          <FormField
-            field={{
-              name: "companyStatus",
-              label: "Company status",
-              kind: "select",
-              required: true,
-              options: COMPANY_STATUSES,
-              hint: operational ? undefined : "This company will be hidden from the other organization pages.",
-              hintTone: operational ? undefined : "warn",
-            }}
-            value={values.companyStatus}
-            error={errors.companyStatus}
-            onChange={setField}
-          />
-        </FieldGrid>
       </section>
 
       <section aria-labelledby="basic-proof" className="card space-y-4 p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 id="basic-proof" className="text-base font-semibold text-slate-900">
-            Registration proof
+            <span className="text-indigo-700">Step 1</span> · Upload first
           </h3>
           {proofDoc && !proofFile && (
             <DocumentButton companyId={company._id} document={proofDoc} label="View current file" onError={setNotice} />
@@ -335,11 +308,12 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
         <FormField
           field={{
             name: "registrationProofDocument",
-            label: "Certificate of incorporation or registration",
+            label: "Registration proof",
             kind: "file",
             required: true,
             ocr: true,
-            hint: "We'll read the registration number from it. You review every value before it's used.",
+            fullWidth: true,
+            hint: "Certificate of Incorporation, LLP or other registration certificate. Details are read from it and offered below.",
           }}
           value={proofFile || storedFile(proofDoc)}
           error={errors.registrationProofDocument}
@@ -356,6 +330,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
             setOcrRows(null);
             ocr.reset();
           }}
+          note="Apply selected fills the fields below; nothing is saved until you save the section."
         />
 
         {proofDoc && !proofFile && (
@@ -364,6 +339,67 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
             <strong>Legal &amp; addresses</strong> and <strong>Tax &amp; registrations</strong> sections.
           </InfoBanner>
         )}
+      </section>
+
+      <section ref={detailsRef} aria-labelledby="basic-details" className="card scroll-mt-6 space-y-6 p-6">
+        <h3 id="basic-details" className="text-base font-semibold text-slate-900">
+          <span className="text-indigo-700">Step 2</span> · Check and complete
+        </h3>
+
+        <FieldGrid>
+          <div className={highlight("name")}>
+            <FormField
+              field={{ name: "name", label: "Display name", required: true, maxLength: 180 }}
+              value={values.name}
+              error={errors.name}
+              onChange={setField}
+            />
+          </div>
+          <div className={highlight("entityType")}>
+            <FormField
+              field={{ name: "entityType", label: "Type of entity", kind: "select", required: true, options: ENTITY_TYPES }}
+              value={values.entityType}
+              error={errors.entityType}
+              onChange={(name, value) => {
+                setField(name, value);
+                setErrors((current) => ({ ...current, registrationNumber: undefined }));
+              }}
+            />
+          </div>
+          <div className={highlight("registrationNumber")}>
+            <FormField
+              field={{
+                name: "registrationNumber",
+                label: regLabel,
+                required: true,
+                ocr: true,
+                mono: true,
+                maxLength: 60,
+                autoComplete: "off",
+                ...regHint,
+              }}
+              value={values.registrationNumber}
+              error={errors.registrationNumber}
+              onChange={(name, value) => setField(name, value.toUpperCase())}
+            />
+          </div>
+          <div className={highlight("companyStatus")}>
+            <FormField
+              field={{
+                name: "companyStatus",
+                label: "Company status",
+                kind: "select",
+                required: true,
+                options: COMPANY_STATUSES,
+                hint: operational ? undefined : "This company will be hidden from the other organization pages.",
+                hintTone: operational ? undefined : "warn",
+              }}
+              value={values.companyStatus}
+              error={errors.companyStatus}
+              onChange={setField}
+            />
+          </div>
+        </FieldGrid>
       </section>
     </div>
   );
