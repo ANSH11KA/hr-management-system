@@ -220,6 +220,73 @@ const getLiveAttendance = (record, now = Date.now()) => {
   };
 };
 
+const OFF_DAY_LABELS = {
+  weekly_off: "weekly off",
+  holiday: "holiday",
+  leave: "approved leave",
+};
+
+const HALF_LABELS = {
+  FirstHalf: "first half",
+  SecondHalf: "second half",
+};
+
+const hasFlag = (record, flag) =>
+  Array.isArray(record?.flags) && record.flags.includes(flag);
+
+// Leave on the day and HR flags, shown under the status.
+function RecordNotes({ record }) {
+  const leave = record.leave;
+  const notes = [];
+
+  if (leave?.dayType === "HalfDay") {
+    const half = HALF_LABELS[leave.halfDaySession];
+    notes.push({
+      key: "leave",
+      tone: "bg-sky-50 text-sky-700",
+      text: `Half-day leave${half ? ` (${half})` : ""}`,
+    });
+  } else if (leave && record.status !== "Leave") {
+    notes.push({ key: "leave", tone: "bg-sky-50 text-sky-700", text: "On approved leave" });
+  }
+
+  if (hasFlag(record, "worked_on_off_day")) {
+    const reason = OFF_DAY_LABELS[record.offDayReason];
+    notes.push({
+      key: "off-day",
+      tone: "bg-violet-50 text-violet-700",
+      text: `Worked on ${reason || "an off day"}`,
+    });
+  }
+
+  if (hasFlag(record, "missed_punch")) {
+    notes.push({ key: "missed", tone: "bg-rose-50 text-rose-700", text: "Missed punch" });
+  }
+
+  if (!notes.length) return null;
+
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {notes.map(note => (
+        <span
+          key={note.key}
+          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${note.tone}`}
+        >
+          {note.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// Check-out cell text when there is no check-out.
+const missingCheckOut = record =>
+  !record.checkInAt
+    ? null
+    : hasFlag(record, "missed_punch")
+      ? "Missed punch"
+      : "Pending";
+
 function TimeInfo({ label, value }) {
   return (
     <div className="rounded-xl bg-slate-50 p-3">
@@ -664,7 +731,9 @@ export default function Attendance() {
       }
 
       const messages = {
-        "check-in": "You have successfully checked in.",
+        "check-in": response.data?.offDayReason
+          ? response.data.message
+          : "You have successfully checked in.",
         "lunch-out": "Your lunch break has started.",
         "lunch-in": "Your lunch break has ended.",
         "check-out": "You have successfully checked out.",
@@ -1737,9 +1806,15 @@ export default function Attendance() {
                               {fmt(record.checkOutAt)}
                             </div>
                           ) : record.checkInAt ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                hasFlag(record, "missed_punch")
+                                  ? "bg-rose-50 text-rose-700"
+                                  : "bg-amber-50 text-amber-700"
+                              }`}
+                            >
                               <AlertCircle size={13} />
-                              Pending
+                              {missingCheckOut(record)}
                             </span>
                           ) : (
                             <span className="text-slate-400">-</span>
@@ -1761,6 +1836,7 @@ export default function Attendance() {
 
                         <td className="px-5 py-4">
                           <StatusBadge value={record.status} />
+                          <RecordNotes record={record} />
                         </td>
 
                       </tr>
@@ -1870,10 +1946,12 @@ export default function Attendance() {
 
                           {record.checkOutAt
                             ? fmt(record.checkOutAt)
-                            : record.checkInAt
-                              ? "Pending"
-                              : "-"}
+                            : missingCheckOut(record) || "-"}
                         </p>
+                      </div>
+
+                      <div className="col-span-2">
+                        <RecordNotes record={record} />
                       </div>
 
                       <div>

@@ -94,7 +94,7 @@ export const myHistory = wrap(async (req, res) => {
   }
 
   const result = await myHistoryService(
-    req.employee._id,
+    req.employee,
     req.query.month
   );
 

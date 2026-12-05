@@ -11,8 +11,15 @@ import {
   minutesOfDay,
   isValidDateStr,
 } from "../../../shared/utils/time.js";
-import { RULES } from "../../../shared/utils/rules.js";
-import { loadEmployeeCalendars } from "./workCalendar.js";
+import { RULES, monthBounds } from "../../../shared/utils/rules.js";
+import { loadEmployeeCalendar, loadEmployeeCalendars } from "./workCalendar.js";
+import {
+  OFF_DAY_LABELS,
+  leaveDaysByDate,
+  missingDayStatus,
+  missingDays,
+  offDayReason,
+} from "./attendanceDays.js";
 import {
   DEFAULT_SHIFT,
   isLateCheckIn,
@@ -105,6 +112,23 @@ const getWorkingMinutes = (record, checkOutAt) => {
 // default for records from before shifts existed.
 const shiftOf = (record) => record?.shiftSnapshot || DEFAULT_SHIFT;
 
+const LEAVE_FIELDS = "employee leaveType startDate endDate dayType halfDaySession";
+
+// Approved leaves of these employees overlapping [from, to] (IST dates).
+const approvedLeaves = (employeeFilter, from, to) =>
+  LeaveRequest.find({
+    employee: employeeFilter,
+    status: "Approved",
+    startDate: { $lte: getIndiaDayRange(to).end },
+    endDate: { $gte: getIndiaDayRange(from).start },
+  })
+    .select(LEAVE_FIELDS)
+    .lean();
+
+// The employee's approved leave on `date` ({ dayType, ... }), or null.
+const approvedLeaveOn = async (employeeId, date) =>
+  leaveDaysByDate(await approvedLeaves(employeeId, date, date), date, date).get(date) || null;
+
 // =====================================
 // MONTHLY LATE ARRIVAL HELPER
 // =====================================
@@ -181,9 +205,18 @@ export const checkInService = async (employee) => {
   const date = todayStr();
   const now = new Date();
 
+  const [shift, calendar, leaveToday] = await Promise.all([
+    loadShiftForEmployee(employee),
+    loadEmployeeCalendar(employee, { from: date, to: date }),
+    approvedLeaveOn(employee._id, date),
+  ]);
+
+  // Checking in on a weekly off, holiday or approved full-day leave is
+  // allowed, and flagged for HR. Lateness doesn't apply on such a day.
+  const offDay = offDayReason(calendar, date, leaveToday);
+
   // Late after the shift's start time plus grace (09:45 IST by default).
-  const shift = await loadShiftForEmployee(employee);
-  const late = isLateCheckIn(minutesOfDay(now), shift);
+  const late = !offDay && isLateCheckIn(minutesOfDay(now), shift);
 
   try {
     // Create attendance first.
@@ -195,10 +228,24 @@ export const checkInService = async (employee) => {
       shiftSnapshot: shiftSnapshot(shift),
       status: "Present",
       isLate: late,
+      flags: offDay ? ["worked_on_off_day"] : [],
+      offDayReason: offDay,
       totalMinutes: 0,
       workingMinutes: 0,
       lunchMinutes: 0,
     });
+
+    if (offDay) {
+      return {
+        statusCode: 201,
+        data: {
+          message: `Check-in successful. Today is ${OFF_DAY_LABELS[offDay]} for you, so HR will see this day flagged.`,
+          record,
+          lateInfo: null,
+          offDayReason: offDay,
+        },
+      };
+    }
 
     // On-time check-in.
     if (!late) {
@@ -566,7 +613,12 @@ export const checkOutService = async (employeeId) => {
 };
 
 
-export const myHistoryService = async (employeeId, month) => {
+// employee: the Employee document (needs _id, company, locationId,
+// joiningDate). With a month, past working days without a record are
+// added as synthetic Absent / Leave records (attendanceDays.missingDays).
+export const myHistoryService = async (employee, month) => {
+  const employeeId = employee._id;
+
   if (
     month !== undefined &&
     (
@@ -601,8 +653,37 @@ export const myHistoryService = async (employeeId, month) => {
     };
   }
 
-  const items = await Attendance.find(filter)
-    .sort({ date: -1 });
+  const records = await Attendance.find(filter)
+    .sort({ date: -1 })
+    .lean();
+
+  let items = records;
+
+  const today = todayStr();
+
+  if (month && `${month}-01` < today) {
+    const { start: from, end: to } = monthBounds(month);
+    const [calendar, leaves] = await Promise.all([
+      loadEmployeeCalendar(employee, { from, to }),
+      approvedLeaves(employeeId, from, to),
+    ]);
+    const leaveByDate = leaveDaysByDate(leaves, from, to);
+
+    const missing = missingDays({
+      month,
+      today,
+      joiningDate: employee.joiningDate ? todayStr(new Date(employee.joiningDate)) : null,
+      recordedDates: new Set(records.map((record) => record.date)),
+      calendar,
+      leaveByDate,
+    });
+
+    // Leave on days with a record too (e.g. a half-day leave and half a
+    // day worked).
+    const withLeave = records.map((record) => ({ ...record, leave: leaveByDate.get(record.date) || null }));
+
+    items = [...withLeave, ...missing].sort((a, b) => b.date.localeCompare(a.date));
+  }
 
   const summary = {};
 
@@ -798,8 +879,28 @@ export const listAllService = async (
 
   let extra = [];
 
+  // Approved leave per employee on `date` (single-date views only), shown
+  // on real and synthetic rows alike.
+  const leaveByEmployee = new Map();
+
+  if (date) {
+    const leaveScope = employee ? employee : allowedIds !== null ? { $in: allowedIds } : { $exists: true };
+    const leaves = await approvedLeaves(leaveScope, date, date);
+    const byEmployee = new Map();
+    for (const leave of leaves) {
+      const key = String(leave.employee);
+      byEmployee.set(key, [...(byEmployee.get(key) || []), leave]);
+    }
+    for (const [key, list] of byEmployee) {
+      const day = leaveDaysByDate(list, date, date).get(date);
+      if (day) leaveByEmployee.set(key, day);
+    }
+  }
+
+  const leaveOn = (employeeId) => leaveByEmployee.get(String(employeeId)) || null;
+
   if (wantsSynthetic) {
-    const { start, end } = getIndiaDayRange(date);
+    const { end } = getIndiaDayRange(date);
 
     const empFilter = {
       employmentStatus: {
@@ -823,7 +924,6 @@ export const listAllService = async (
     const [
       employees,
       marked,
-      onLeave,
     ] = await Promise.all([
       Employee.find(empFilter)
         .select(
@@ -834,20 +934,10 @@ export const listAllService = async (
       Attendance.find({
         date,
       }).distinct("employee"),
-
-      LeaveRequest.find({
-        status: "Approved",
-        startDate: { $lte: end },
-        endDate: { $gte: start },
-      }).distinct("employee"),
     ]);
 
     const markedSet = new Set(
       marked.map(String)
-    );
-
-    const leaveSet = new Set(
-      onLeave.map(String)
     );
 
     const calendars = await loadEmployeeCalendars(employees, {
@@ -862,12 +952,15 @@ export const listAllService = async (
           calendars.get(String(employeeRecord._id)).isWorkingDay(date)
       )
       .map((employeeRecord) => {
-        const isOnLeave = leaveSet.has(
-          String(employeeRecord._id)
-        );
+        // Full-day leave: Leave. Half-day leave: Absent for the half
+        // not covered, with the leave attached.
+        const leave = leaveOn(employeeRecord._id);
 
         return {
           _id: `synthetic-${employeeRecord._id}`,
+          synthetic: true,
+          leave,
+          flags: [],
 
           employee: {
             _id: employeeRecord._id,
@@ -889,7 +982,7 @@ export const listAllService = async (
           workingMinutes: 0,
           lunchMinutes: 0,
           isLate: false,
-          status: isOnLeave ? "Leave" : "Absent",
+          status: missingDayStatus(leave),
         };
       })
       .filter(
@@ -898,10 +991,14 @@ export const listAllService = async (
       );
   }
 
+  const records = date
+    ? items.map((record) => ({ ...record.toObject(), leave: leaveOn(record.employee?._id) }))
+    : items;
+
   return {
     statusCode: 200,
     data: [
-      ...items,
+      ...records,
       ...extra,
     ],
   };

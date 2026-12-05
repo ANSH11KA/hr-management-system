@@ -33,7 +33,7 @@ export const ensureDefaultShift = async (companyId, userId = null) => {
   const existing = await Shift.findOne({ company: companyId, isDefault: true }).lean();
   if (existing) return existing;
   try {
-    const { _id, ...defaults } = DEFAULT_SHIFT;
+    const defaults = Object.fromEntries(Object.entries(DEFAULT_SHIFT).filter(([key]) => key !== "_id"));
     const name = (await Shift.exists({ company: companyId, name: defaults.name }))
       ? `${defaults.name} (default)`
       : defaults.name;

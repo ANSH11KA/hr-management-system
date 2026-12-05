@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
 
+import { ATTENDANCE_FLAGS, OFF_DAY_REASONS } from "../services/attendanceDays.js";
+
 const shiftSnapshotSchema = new mongoose.Schema(
   {
     name: String,
@@ -110,6 +112,21 @@ const attendanceSchema = new mongoose.Schema(
 
     shiftSnapshot: {
       type: shiftSnapshotSchema,
+      default: null,
+    },
+
+    // Exceptions for HR (services/attendanceDays.js):
+    //   missed_punch       never checked out (set by the missed-punch job)
+    //   worked_on_off_day  checked in on a weekly off, holiday or approved
+    //                      full-day leave; offDayReason says which
+    flags: {
+      type: [{ type: String, enum: ATTENDANCE_FLAGS }],
+      default: [],
+    },
+
+    offDayReason: {
+      type: String,
+      enum: [...OFF_DAY_REASONS, null],
       default: null,
     },
 
