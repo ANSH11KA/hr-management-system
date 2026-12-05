@@ -1,4 +1,5 @@
 
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import AuthProvider from "./context/AuthProvider";
@@ -21,6 +22,7 @@ import Policies from "./pages/Policies";
 import ManagerPerformance from "./pages/ManagerPerformance";
 import EmployeePerformance from "./pages/EmployeePerformance";
 import HRPerformance from "./pages/HRPerformance";
+import CompanyList from "./modules/organization/pages/CompanyList";
 import CompanyProfile from "./modules/organization/pages/CompanyProfile";
 import BusinessUnits from "./modules/organization/pages/BusinessUnits";
 import Departments from "./modules/organization/pages/Departments";
@@ -28,6 +30,11 @@ import JobLevels from "./modules/organization/pages/JobLevels";
 import Designations from "./modules/organization/pages/Designations";
 import Locations from "./modules/organization/pages/Locations";
 import EmployeeTransfers from "./modules/organization/pages/EmployeeTransfers";
+
+// Dev-only preview of the shared form components; not in production builds.
+const FormUiKit = import.meta.env.DEV
+  ? lazy(() => import("./modules/organization/pages/FormUiKit"))
+  : null;
 
 export default function App() {
   return (
@@ -60,8 +67,26 @@ export default function App() {
                 />
                 <Route
                   path="/organization/company"
+                  element={<CompanyList />}
+                />
+                <Route
+                  path="/organization/company/:companyId"
                   element={<CompanyProfile />}
                 />
+                <Route
+                  path="/organization/company/:companyId/:section"
+                  element={<CompanyProfile />}
+                />
+                {FormUiKit && (
+                  <Route
+                    path="/organization/ui-kit"
+                    element={
+                      <Suspense fallback={null}>
+                        <FormUiKit />
+                      </Suspense>
+                    }
+                  />
+                )}
                 <Route
                   path="/organization/business-units"
                   element={<BusinessUnits />}

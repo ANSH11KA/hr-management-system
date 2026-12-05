@@ -44,6 +44,8 @@ const employeeOnly = authorize("employee");
 const managerOnly = authorize("manager");
 const managerOrEmployee = authorize("manager", "employee");
 const adminOrManager = authorize("hr", "manager");
+// Company Profile: HR role AND the RBAC permission (spec §7).
+const manageCompany = requirePermission("organization.company.manage");
 // Require employee profile for managers.
 // Admin accounts do not require an employee profile.
 const requireManagerProfile = (req, res, next) => {
@@ -737,6 +739,7 @@ r.post(
   "/organization/companies",
   protect,
   hrOnly,
+  manageCompany,
   organization.createCompany
 );
 
@@ -744,6 +747,7 @@ r.get(
   "/organization/companies",
   protect,
   hrOnly,
+  manageCompany,
   organization.listCompanies
 );
 
@@ -751,6 +755,7 @@ r.get(
   "/organization/companies/:id",
   protect,
   hrOnly,
+  manageCompany,
   organization.getCompany
 );
 
@@ -758,6 +763,7 @@ r.put(
   "/organization/companies/:id",
   protect,
   hrOnly,
+  manageCompany,
   organization.updateCompany
 );
 
@@ -765,6 +771,7 @@ r.patch(
   "/organization/companies/:id/status",
   protect,
   hrOnly,
+  manageCompany,
   organization.updateCompanyStatus
 );
 // =====================================

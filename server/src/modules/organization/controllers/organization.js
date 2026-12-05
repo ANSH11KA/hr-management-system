@@ -2,6 +2,10 @@
 
 import Company from "../models/Company.js";
 import { wrap } from "../../../shared/utils/wrap.js";
+import { ENTITY_TYPES } from "../utils/companyProfileConstants.js";
+import { withProfile } from "../services/companyProfileStatus.js";
+
+const UPDATED_BY_FIELDS = "name email";
 
 const validateCompanyData = (body = {}, isUpdate = false) => {
   const data = {};
@@ -122,6 +126,16 @@ const validateCompanyData = (body = {}, isUpdate = false) => {
     }
   }
 
+  if (body.entityType !== undefined) {
+    if (!ENTITY_TYPES.includes(body.entityType)) {
+      return { error: "Please select a valid type of entity." };
+    }
+
+    data.entityType = body.entityType;
+  } else if (!isUpdate) {
+    return { error: "Type of entity is required." };
+  }
+
   if (body.workingDays !== undefined) {
     if (
       !Array.isArray(body.workingDays) ||
@@ -172,11 +186,15 @@ export const createCompany = wrap(async (req, res) => {
   }
 
   try {
-    const company = await Company.create(data);
+    const company = await Company.create({
+      ...data,
+      createdBy: req.user._id,
+      updatedBy: req.user._id,
+    });
 
     return res.status(201).json({
       message: "Company created successfully.",
-      company,
+      company: withProfile(company),
     });
   } catch (error) {
     if (handleDuplicateError(error, res)) return;
@@ -204,7 +222,7 @@ export const listCompanies = wrap(async (req, res) => {
 
   return res.json({
     count: companies.length,
-    companies,
+    companies: companies.map(withProfile),
   });
 });
 
@@ -221,7 +239,9 @@ export const getCompany = wrap(async (req, res) => {
     });
   }
 
-  const company = await Company.findById(id);
+  const company = await Company.findById(id)
+    .populate("updatedBy", UPDATED_BY_FIELDS)
+    .lean();
 
   if (!company) {
     return res.status(404).json({
@@ -229,7 +249,7 @@ export const getCompany = wrap(async (req, res) => {
     });
   }
 
-  return res.json({ company });
+  return res.json({ company: withProfile(company) });
 });
 
 // =====================================
@@ -272,7 +292,7 @@ export const updateCompany = wrap(async (req, res) => {
     };
   }
 
-  Object.assign(company, data);
+  Object.assign(company, data, { updatedBy: req.user._id });
 
   try {
     await company.save();
@@ -281,9 +301,11 @@ export const updateCompany = wrap(async (req, res) => {
     throw error;
   }
 
+  await company.populate("updatedBy", UPDATED_BY_FIELDS);
+
   return res.json({
     message: "Company updated successfully.",
-    company,
+    company: withProfile(company),
   });
 });
 
@@ -315,12 +337,14 @@ export const updateCompanyStatus = wrap(async (req, res) => {
   }
 
   company.isActive = req.body.isActive;
+  company.updatedBy = req.user._id;
   await company.save();
+  await company.populate("updatedBy", UPDATED_BY_FIELDS);
 
   return res.json({
     message: req.body.isActive
       ? "Company activated successfully."
       : "Company deactivated successfully.",
-    company,
+    company: withProfile(company),
   });
 });

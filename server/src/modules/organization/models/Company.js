@@ -1,5 +1,10 @@
 ﻿import mongoose from "mongoose";
 
+import {
+  ENTITY_TYPES,
+  COMPANY_STATUSES,
+} from "../utils/companyProfileConstants.js";
+
 const companySchema = new mongoose.Schema(
   {
     name: {
@@ -97,6 +102,33 @@ const companySchema = new mongoose.Schema(
       type: Boolean,
       default: true,
       index: true,
+    },
+
+    // Company Profile §4 / 01 Basic info.
+    entityType: {
+      type: String,
+      enum: ENTITY_TYPES,
+      default: undefined,
+    },
+
+    // Legal status. No schema default: records created before this field
+    // existed derive it from isActive (see companyProfileStatus.js).
+    companyStatus: {
+      type: String,
+      enum: COMPANY_STATUSES,
+      default: undefined,
+    },
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
     },
   },
   { timestamps: true }

@@ -84,6 +84,7 @@ const permissionDefinitions = [
 
   // Organization setup
   ["Manage company profile", "organization.company.manage", "organization", "company_manage"],
+  ["Approve company bank and portal changes", "organization.company.approve", "organization", "company_approve"],
   ["Manage business units", "organization.business_unit.manage", "organization", "business_unit_manage"],
   ["Manage departments", "organization.department.manage", "organization", "department_manage"],
   ["Manage designations", "organization.designation.manage", "organization", "designation_manage"],
@@ -97,9 +98,17 @@ const permissionDefinitions = [
   ["Manage user access", "user.access.manage", "access_control", "user_access_manage"],
 ];
 
+// Permissions that exist in the catalogue but are not given to any default
+// role. Grant them per user (User.directPermissions) or via a custom role.
+// organization.company.approve: maker-checker approver for company bank and
+// portal changes; kept separate so the maker cannot also approve by default.
+const notGrantedByDefault = new Set(["organization.company.approve"]);
+
 // Role permission policy.
 const rolePermissionCodes = {
-  hr: permissionDefinitions.map((permission) => permission[1]),
+  hr: permissionDefinitions
+    .map((permission) => permission[1])
+    .filter((code) => !notGrantedByDefault.has(code)),
 
   manager: [
     "dashboard.read",

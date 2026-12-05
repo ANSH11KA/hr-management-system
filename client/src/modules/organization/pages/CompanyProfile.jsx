@@ -1,524 +1,233 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 
-import { useEffect, useState } from "react";
-import {
-  Building2,
-  Plus,
-  Pencil,
-  Power,
-  RefreshCw,
-  Save,
-  X,
-  Search,
-  MapPin,
-  Mail,
-  Phone,
-  Globe,
-} from "lucide-react";
-
-import {
-  listCompanies,
-  createCompany,
-  updateCompany,
-  updateCompanyStatus,
-} from "../services/organizationService";
-
+import Alert from "../../../components/shared/Alert";
+import ProfileHeader from "../components/companyProfile/ProfileHeader";
+import SectionNav from "../components/companyProfile/SectionNav";
+import SectionPlaceholder from "../components/companyProfile/SectionPlaceholder";
+import { COMPANY_SECTIONS, companySectionPath, findSection } from "../config/companySections";
+import { getCompany, listCompanies } from "../services/organizationService";
 import { errMsg } from "../../../api";
 
-const emptyForm = {
-  name: "",
-  legalName: "",
-  code: "",
-  industry: "",
-  registrationNumber: "",
-  contactEmail: "",
-  phone: "",
-  website: "",
-  logo: "",
-  timezone: "Asia/Kolkata",
-  currency: "INR",
-  workingDays: [1, 2, 3, 4, 5, 6],
-  address: {
-    addressLine1: "",
-    addressLine2: "",
-    city: "",
-    state: "",
-    postalCode: "",
-    country: "India",
-  },
-};
+// Section components are added in steps 3 and 4. Each receives:
+//   company                       the loaded company (with .profile)
+//   setDirty(bool)                tells the shell the form has unsaved edits
+//   registerActions({ save, cancel })
+//       save():   validates and saves; resolves to the updated company,
+//                 or throws to keep the section dirty
+//       cancel(): restores the last saved values
+const SECTION_COMPONENTS = {};
 
-const DAYS = [
-  { value: 0, label: "Sun" },
-  { value: 1, label: "Mon" },
-  { value: 2, label: "Tue" },
-  { value: 3, label: "Wed" },
-  { value: 4, label: "Thu" },
-  { value: 5, label: "Fri" },
-  { value: 6, label: "Sat" },
-];
-
-const inputClass =
-  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
-
-const labelClass = "mb-1.5 block text-sm font-medium text-gray-700";
+const UNSAVED_PROMPT = "You have unsaved changes in this section. Leave without saving?";
+const TOTAL = String(COMPANY_SECTIONS.length).padStart(2, "0");
 
 export default function CompanyProfile() {
+  const { companyId, section: sectionKey } = useParams();
+  const navigate = useNavigate();
+  const section = findSection(sectionKey);
+  const viewKey = `${companyId}/${sectionKey}`;
+
+  const [loaded, setLoaded] = useState({ id: null, company: null, error: "" });
   const [companies, setCompanies] = useState([]);
-  const [form, setForm] = useState(emptyForm);
-  const [editingId, setEditingId] = useState(null);
-
-  const [loading, setLoading] = useState(true);
+  // Dirty/notice state is tied to the section it came from, so it resets by
+  // itself when the URL changes (including browser back/forward).
+  const [dirtyKey, setDirtyKey] = useState(null);
+  const [notice, setNotice] = useState({ key: null, msg: null });
   const [saving, setSaving] = useState(false);
-  const [actionLoading, setActionLoading] = useState("");
+  const actionsRef = useRef({});
+  const headingRef = useRef(null);
+  const firstRender = useRef(true);
 
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-
-  const [showForm, setShowForm] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-
-  const loadCompanies = async () => {
-    try {
-      setLoading(true);
-      setError("");
-
-      const response = await listCompanies(statusFilter);
-      setCompanies(response.companies || []);
-    } catch (err) {
-      setError(errMsg(err));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const dirty = dirtyKey === viewKey;
+  const loading = loaded.id !== companyId;
+  const company = loading ? null : loaded.company;
 
   useEffect(() => {
-    loadCompanies();
-  }, [statusFilter]);
+    let ignore = false;
 
-  const updateField = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    getCompany(companyId)
+      .then((data) => {
+        if (!ignore) setLoaded({ id: companyId, company: data, error: "" });
+      })
+      .catch((error) => {
+        if (!ignore) setLoaded({ id: companyId, company: null, error: errMsg(error) });
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [companyId]);
+
+  useEffect(() => {
+    listCompanies("all")
+      .then((response) => setCompanies(response.companies || []))
+      .catch(() => setCompanies([]));
+  }, []);
+
+  // Browser-level guard for reloads and tab closes.
+  useEffect(() => {
+    if (!dirty) return undefined;
+
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  // Move focus to the section title after switching sections.
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    headingRef.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [viewKey]);
+
+  const confirmLeave = useCallback(() => !dirty || window.confirm(UNSAVED_PROMPT), [dirty]);
+
+  // For <Link> clicks inside the shell.
+  const guardLink = (event) => {
+    if (!confirmLeave()) event.preventDefault();
   };
 
-  const updateAddress = (field, value) => {
-    setForm((prev) => ({
-      ...prev,
-      address: {
-        ...prev.address,
-        [field]: value,
-      },
-    }));
+  const goTo = (path) => {
+    if (confirmLeave()) navigate(path);
   };
 
-  const resetForm = () => {
-    setForm(emptyForm);
-    setEditingId(null);
-    setShowForm(false);
+  const sectionProps = {
+    company,
+    setDirty: (value) => setDirtyKey(value ? viewKey : null),
+    registerActions: (actions) => {
+      actionsRef.current = actions || {};
+    },
   };
 
-  const startEdit = (company) => {
-    setForm({
-      ...emptyForm,
-      ...company,
-      workingDays: company.workingDays || emptyForm.workingDays,
-      address: {
-        ...emptyForm.address,
-        ...company.address,
-      },
-    });
-
-    setEditingId(company._id);
-    setShowForm(true);
-    setError("");
-    setSuccess("");
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const save = async () => {
+    const handler = actionsRef.current.save;
+    if (!handler) return;
 
     try {
       setSaving(true);
-      setError("");
-      setSuccess("");
-
-      if (editingId) {
-        await updateCompany(editingId, form);
-        setSuccess("Company updated successfully.");
-      } else {
-        await createCompany(form);
-        setSuccess("Company created successfully.");
-      }
-
-      resetForm();
-      await loadCompanies();
-    } catch (err) {
-      setError(errMsg(err));
+      const updated = await handler();
+      if (updated) setLoaded({ id: companyId, company: updated, error: "" });
+      setDirtyKey(null);
+      setNotice({ key: viewKey, msg: { type: "success", text: `${section.title} saved.` } });
+    } catch (error) {
+      setNotice({ key: viewKey, msg: { type: "error", text: errMsg(error) } });
     } finally {
       setSaving(false);
     }
   };
 
-  const handleStatus = async (company) => {
-    const action = company.isActive ? "deactivate" : "activate";
-
-    if (!window.confirm(`Are you sure you want to ${action} this company?`)) {
-      return;
-    }
-
-    try {
-      setActionLoading(company._id);
-      setError("");
-      setSuccess("");
-
-      await updateCompanyStatus(company._id, !company.isActive);
-
-      setSuccess(`Company ${action}d successfully.`);
-      await loadCompanies();
-    } catch (err) {
-      setError(errMsg(err));
-    } finally {
-      setActionLoading("");
-    }
+  const cancel = () => {
+    actionsRef.current.cancel?.();
+    setDirtyKey(null);
+    setNotice({ key: null, msg: null });
   };
 
-  const filteredCompanies = companies.filter((company) =>
-    [
-      company.name,
-      company.code,
-      company.industry,
-      company.contactEmail,
-    ]
-      .filter(Boolean)
-      .some((value) =>
-        value.toLowerCase().includes(search.toLowerCase())
-      )
-  );
+  if (!section) {
+    return <Navigate replace to={companySectionPath(companyId)} />;
+  }
 
-  const field = (label, name, placeholder = "", type = "text") => (
-    <div>
-      <label className={labelClass}>{label}</label>
-      <input
-        type={type}
-        className={inputClass}
-        placeholder={placeholder}
-        value={form[name] || ""}
-        onChange={(e) => updateField(name, e.target.value)}
-      />
-    </div>
-  );
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-[1360px] py-16 text-center text-sm text-slate-500" role="status">
+        Loading company profile…
+      </div>
+    );
+  }
 
-  const addressField = (label, name, placeholder = "") => (
-    <div>
-      <label className={labelClass}>{label}</label>
-      <input
-        className={inputClass}
-        placeholder={placeholder}
-        value={form.address[name] || ""}
-        onChange={(e) => updateAddress(name, e.target.value)}
-      />
-    </div>
-  );
+  if (!company) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4 py-16 text-center">
+        <Alert msg={{ type: "error", text: loaded.error || "Company not found." }} />
+        <Link to="/organization/company" className="btn-secondary">
+          <ArrowLeft size={16} aria-hidden="true" /> All companies
+        </Link>
+      </div>
+    );
+  }
+
+  const previous = COMPANY_SECTIONS[section.index - 1];
+  const next = COMPANY_SECTIONS[section.index + 1];
+  const SectionBody = SECTION_COMPONENTS[section.key];
+  const canSave = dirty && !saving && Boolean(SectionBody);
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
-      {/* HEADER */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Building2 className="h-6 w-6 text-blue-600" />
-            <h1 className="text-2xl font-bold text-gray-800">
-              Company Profile
-            </h1>
+    <>
+      <ProfileHeader
+        company={company}
+        companies={companies}
+        onSwitch={(id) => goTo(companySectionPath(id, section.key))}
+        onBackClick={guardLink}
+      />
+
+      <div className="mx-auto flex max-w-[1360px] flex-col gap-6 md:flex-row md:items-start">
+        <SectionNav
+          companyId={companyId}
+          activeKey={section.key}
+          statuses={company.profile?.sections}
+          onNavigate={guardLink}
+        />
+
+        <section aria-labelledby="company-section-title" className="min-w-0 flex-1 space-y-6">
+          <div className="card flex flex-wrap items-start justify-between gap-4 p-6">
+            <div className="min-w-0 flex-1 basis-[280px]">
+              <p className="font-mono text-xs font-medium uppercase tracking-wider text-indigo-600">
+                Section {section.number} of {TOTAL}
+              </p>
+              <h2
+                id="company-section-title"
+                ref={headingRef}
+                tabIndex={-1}
+                className="mt-1 text-xl font-semibold text-slate-900 focus:outline-none"
+              >
+                {section.title}
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">{section.description}</p>
+            </div>
+
+            <div className="flex gap-2">
+              <button type="button" className="btn-secondary h-10" onClick={cancel} disabled={!dirty || saving}>
+                Cancel
+              </button>
+              <button type="button" className="btn-primary h-10" onClick={save} disabled={!canSave}>
+                {saving ? "Saving…" : "Save section"}
+              </button>
+            </div>
           </div>
-          <p className="mt-1 text-sm text-gray-500">
-            Manage company information, contact details and working settings.
-          </p>
-        </div>
 
-        <div className="flex gap-2">
-          <button
-            onClick={loadCompanies}
-            disabled={loading}
-            className="flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Refresh
-          </button>
+          <Alert msg={notice.key === viewKey ? notice.msg : null} />
 
-          <button
-            onClick={() => {
-              resetForm();
-              setError("");
-              setSuccess("");
-              setShowForm(true);
-            }}
-            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-          >
-            <Plus className="h-4 w-4" />
-            Add Company
-          </button>
-        </div>
+          {SectionBody ? (
+            <SectionBody key={viewKey} {...sectionProps} />
+          ) : (
+            <SectionPlaceholder section={section} summary={company.profile?.sections?.[section.key]} />
+          )}
+
+          <nav aria-label="Section pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
+            {previous ? (
+              <Link to={companySectionPath(companyId, previous.key)} onClick={guardLink} className="btn-secondary h-10">
+                <ArrowLeft size={16} aria-hidden="true" />
+                Previous
+              </Link>
+            ) : (
+              <span />
+            )}
+            {next && (
+              <Link to={companySectionPath(companyId, next.key)} onClick={guardLink} className="btn-secondary h-10">
+                Next: {next.title}
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            )}
+          </nav>
+        </section>
       </div>
-
-      {/* MESSAGES */}
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-          {success}
-        </div>
-      )}
-
-      {/* COMPANY FORM */}
-      {showForm && (
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
-        >
-          <div className="flex items-center justify-between border-b pb-4">
-            <h2 className="text-lg font-semibold text-gray-800">
-              {editingId ? "Edit Company" : "Create Company"}
-            </h2>
-
-            <button
-              type="button"
-              onClick={resetForm}
-              className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-
-          <section>
-            <h3 className="mb-4 font-semibold text-gray-700">
-              Basic Information
-            </h3>
-
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {field("Company Name *", "name", "Enter company name")}
-              {field("Legal Name", "legalName", "Registered legal name")}
-              {field("Company Code", "code", "Example: NBC")}
-              {field("Industry", "industry", "Example: Real Estate / IT")}
-              {field("Registration Number", "registrationNumber")}
-              {field("Logo URL", "logo", "https://example.com/logo.png")}
-            </div>
-          </section>
-
-          <section>
-            <h3 className="mb-4 font-semibold text-gray-700">
-              Contact Information
-            </h3>
-
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {field("Contact Email", "contactEmail", "company@example.com", "email")}
-              {field("Phone", "phone", "Company contact number", "tel")}
-              {field("Website", "website", "www.example.com")}
-            </div>
-          </section>
-
-          <section>
-            <h3 className="mb-4 font-semibold text-gray-700">
-              Registered Address
-            </h3>
-
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {addressField("Address Line 1", "addressLine1")}
-              {addressField("Address Line 2", "addressLine2")}
-              {addressField("City", "city")}
-              {addressField("State", "state")}
-              {addressField("Postal Code", "postalCode")}
-              {addressField("Country", "country")}
-            </div>
-          </section>
-
-          <section>
-            <h3 className="mb-4 font-semibold text-gray-700">
-              Organization Settings
-            </h3>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              {field("Timezone", "timezone", "Asia/Kolkata")}
-              {field("Currency", "currency", "INR")}
-            </div>
-
-            <div className="mt-5">
-              <label className={labelClass}>Working Days</label>
-
-              <div className="flex flex-wrap gap-3">
-                {DAYS.map((day) => (
-                  <label
-                    key={day.value}
-                    className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={form.workingDays.includes(day.value)}
-                      onChange={(e) => {
-                        const next = e.target.checked
-                          ? [...form.workingDays, day.value]
-                          : form.workingDays.filter(
-                              (value) => value !== day.value
-                            );
-
-                        updateField(
-                          "workingDays",
-                          next.sort((a, b) => a - b)
-                        );
-                      }}
-                      className="accent-blue-600"
-                    />
-                    {day.label}
-                  </label>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          <div className="flex justify-end gap-3 border-t pt-4">
-            <button
-              type="button"
-              onClick={resetForm}
-              className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-            >
-              Cancel
-            </button>
-
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              <Save className="h-4 w-4" />
-              {saving ? "Saving..." : editingId ? "Update Company" : "Create Company"}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* FILTERS */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white p-4">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-          <input
-            className={`${inputClass} pl-9`}
-            placeholder="Search companies..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        <select
-          className={inputClass + " md:w-48"}
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="all">All Companies</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-        </select>
-      </div>
-
-      {/* COMPANY LIST */}
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="border-b border-gray-200 px-5 py-4">
-          <h2 className="font-semibold text-gray-800">
-            Companies ({filteredCompanies.length})
-          </h2>
-        </div>
-
-        {loading ? (
-          <div className="p-10 text-center text-sm text-gray-500">
-            Loading companies...
-          </div>
-        ) : filteredCompanies.length === 0 ? (
-          <div className="p-10 text-center">
-            <Building2 className="mx-auto mb-3 h-10 w-10 text-gray-300" />
-            <p className="font-medium text-gray-700">
-              No companies found
-            </p>
-            <p className="mt-1 text-sm text-gray-500">
-              Create your first company to start setting up your organization.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-gray-50 text-xs uppercase text-gray-500">
-                <tr>
-                  <th className="px-5 py-3">Company</th>
-                  <th className="px-5 py-3">Code</th>
-                  <th className="px-5 py-3">Industry</th>
-                  <th className="px-5 py-3">Contact</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-gray-100">
-                {filteredCompanies.map((company) => (
-                  <tr key={company._id} className="hover:bg-gray-50">
-                    <td className="px-5 py-4">
-                      <div className="font-medium text-gray-800">
-                        {company.name}
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {company.legalName || "—"}
-                      </div>
-                    </td>
-
-                    <td className="px-5 py-4">{company.code || "—"}</td>
-                    <td className="px-5 py-4">{company.industry || "—"}</td>
-
-                    <td className="px-5 py-4">
-                      <div>{company.contactEmail || "—"}</div>
-                      <div className="text-xs text-gray-500">
-                        {company.phone || ""}
-                      </div>
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-medium ${
-                          company.isActive
-                            ? "bg-green-100 text-green-700"
-                            : "bg-gray-100 text-gray-600"
-                        }`}
-                      >
-                        {company.isActive ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          onClick={() => startEdit(company)}
-                          title="Edit company"
-                          className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-
-                        <button
-                          onClick={() => handleStatus(company)}
-                          disabled={actionLoading === company._id}
-                          title={company.isActive ? "Deactivate" : "Activate"}
-                          className="rounded-lg p-2 text-gray-600 hover:bg-gray-100 disabled:opacity-50"
-                        >
-                          <Power className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
+    </>
   );
 }

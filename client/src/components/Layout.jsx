@@ -261,7 +261,7 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
           {links.map(([to, label, Icon]) => (
-            <NavLink key={to} to={to} end onClick={() => setOpen(false)}
+            <NavLink key={to} to={to} end={to === "/"} onClick={() => setOpen(false)}
               className={({ isActive }) => `group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${isActive ? "bg-indigo-600 text-white" : "text-slate-400 hover:bg-white/10 hover:text-white"}`}>
               <Icon size={18} />
               <span className="flex-1">{label}</span>
