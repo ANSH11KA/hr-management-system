@@ -31,6 +31,10 @@ import {
 //                locality, and triggers a lookup when the form opens
 //   onLookup     (lookup | null) whenever the lookup for this address changes
 //                (lets the parent require a locality, see localityRequired)
+//   optional     the address may be left empty: PIN and line 1 aren't
+//                marked required
+//   lineMaxLength  longest address line (default 200)
+// Stored addresses with other key names: see addressMapping.js.
 
 const cache = new Map(); // pin -> Promise<lookup>
 // pin -> { at, request }: suggestions include what was saved recently, so
@@ -64,7 +68,17 @@ const fetchLocalities = (pin) => {
 const isIndia = (country) => !country || /^india$/i.test(String(country).trim());
 const validPin = (pin) => /^[1-9]\d{5}$/.test(String(pin || "").trim());
 
-export default function AddressFields({ value, onChange, error = () => undefined, idPrefix, readOnly = false, ocrAddress = "", onLookup }) {
+export default function AddressFields({
+  value,
+  onChange,
+  error = () => undefined,
+  idPrefix,
+  readOnly = false,
+  ocrAddress = "",
+  onLookup,
+  optional = false,
+  lineMaxLength = 200,
+}) {
   const pin = String(value.pin || "").trim();
   const wantsLookup = !readOnly && isIndia(value.country) && validPin(pin);
 
@@ -181,7 +195,7 @@ export default function AddressFields({ value, onChange, error = () => undefined
         field={{
           name: "pin",
           label: "PIN code",
-          required: true,
+          required: !optional,
           mono: true,
           inputMode: "numeric",
           maxLength: 12,
@@ -260,14 +274,14 @@ export default function AddressFields({ value, onChange, error = () => undefined
       />
       <FormField
         id={id("line1")}
-        field={{ name: "line1", label: "Address line 1", required: true, fullWidth: true, maxLength: 200, readOnly }}
+        field={{ name: "line1", label: "Address line 1", required: !optional, fullWidth: true, maxLength: lineMaxLength, readOnly }}
         value={value.line1}
         error={error("line1")}
         onChange={edit}
       />
       <FormField
         id={id("line2")}
-        field={{ name: "line2", label: "Address line 2", fullWidth: true, maxLength: 200, readOnly }}
+        field={{ name: "line2", label: "Address line 2", fullWidth: true, maxLength: lineMaxLength, readOnly }}
         value={value.line2}
         error={error("line2")}
         onChange={edit}

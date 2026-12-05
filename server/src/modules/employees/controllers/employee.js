@@ -16,6 +16,7 @@ import {
   getManagerHierarchy,
   safeEmployeePopulate,
 } from "../services/employeeService.js";
+import { createEmployeeWithAccount } from "../services/onboarding.js";
 
 import {
   isStr,
@@ -276,77 +277,76 @@ export const createEmployee = wrap(async (req, res) => {
     body.documentTypes
   );
 
-  let user;
-  let employee;
-
   try {
-    user = await User.create({
-      name,
-      email: email.trim().toLowerCase(),
-      role: accountRole,
-      passwordHash: await bcrypt.hash(
-        password,
-        10
-      ),
-    });
+    // User and Employee in one transaction (services/onboarding.js).
+    const { employee } = await createEmployeeWithAccount({
+      userData: {
+        name,
+        email: email.trim().toLowerCase(),
+        role: accountRole,
+        passwordHash: await bcrypt.hash(
+          password,
+          10
+        ),
+      },
 
-    employee = await Employee.create({
-      employeeId: employeeId.trim(),
-      user: user._id,
+      employeeData: {
+        employeeId: employeeId.trim(),
 
-      // Legacy organization fields (preserved)
-      phone: cleanText(phone) || undefined,
-      department: department.trim(),
-      designation: cleanText(designation),
-      joiningDate: new Date(joiningDate),
-      manager: manager || null,
+        // Legacy organization fields (preserved)
+        phone: cleanText(phone) || undefined,
+        department: department.trim(),
+        designation: cleanText(designation),
+        joiningDate: new Date(joiningDate),
+        manager: manager || null,
 
-      // Structured organization references
-      company: organization.company,
-      businessUnitId: organization.businessUnitId,
-      departmentId: organization.departmentId,
-      subDepartmentId: organization.subDepartmentId,
-      designationId: organization.designationId,
-      jobLevelId: organization.jobLevelId,
-      locationId: organization.locationId,
+        // Structured organization references
+        company: organization.company,
+        businessUnitId: organization.businessUnitId,
+        departmentId: organization.departmentId,
+        subDepartmentId: organization.subDepartmentId,
+        designationId: organization.designationId,
+        jobLevelId: organization.jobLevelId,
+        locationId: organization.locationId,
 
-      // Additional reporting relationships
-      functionalManager: organization.functionalManager,
-      projectManagers: organization.projectManagers,
-      siteManager: organization.siteManager,
+        // Additional reporting relationships
+        functionalManager: organization.functionalManager,
+        projectManagers: organization.projectManagers,
+        siteManager: organization.siteManager,
 
-      personal: encrypted.personal,
-      contact,
-      bank: encrypted.bank,
-      socialMedia,
-      education,
-      emergencyContact,
-      previousEmployment,
+        personal: encrypted.personal,
+        contact,
+        bank: encrypted.bank,
+        socialMedia,
+        education,
+        emergencyContact,
+        previousEmployment,
 
-      employmentType:
-        employmentType || "Full-time",
+        employmentType:
+          employmentType || "Full-time",
 
-      workLocation: cleanText(workLocation),
+        workLocation: cleanText(workLocation),
 
-      probationMonths:
-        Number(probationMonths) || 0,
+        probationMonths:
+          Number(probationMonths) || 0,
 
-      salary:
-        salary === "" || salary == null
-          ? null
-          : Number(salary),
+        salary:
+          salary === "" || salary == null
+            ? null
+            : Number(salary),
 
-      profilePicture: profileFile
-        ? uploadedFileMetadata(profileFile)
-        : undefined,
+        profilePicture: profileFile
+          ? uploadedFileMetadata(profileFile)
+          : undefined,
 
-      documents: documentFiles.map(
-        (file, index) =>
-          uploadedDocumentMetadata(
-            file,
-            documentTypes[index]
-          )
-      ),
+        documents: documentFiles.map(
+          (file, index) =>
+            uploadedDocumentMetadata(
+              file,
+              documentTypes[index]
+            )
+        ),
+      },
     });
 
     await safeEmployeePopulate(employee);
@@ -356,16 +356,7 @@ export const createEmployee = wrap(async (req, res) => {
       employee: decryptPrivateFields(employee),
     });
   } catch (error) {
-    if (employee?._id) {
-      await Employee.findByIdAndDelete(
-        employee._id
-      );
-    }
-
-    if (user?._id) {
-      await User.findByIdAndDelete(user._id);
-    }
-
+    // Nothing was written; only the uploaded files need removing.
     await cleanupUploadedFiles(req.files);
 
     throw error;

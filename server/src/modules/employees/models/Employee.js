@@ -1,7 +1,8 @@
 
 import mongoose from "mongoose";
 
-// Address details
+// Address details. The form is the shared <AddressFields> (client
+// components/form/addressMapping.js maps its fields to these keys).
 const addressSchema = new mongoose.Schema(
   {
     addressLine: {
@@ -10,7 +11,10 @@ const addressSchema = new mongoose.Schema(
       maxlength: 300,
       default: "",
     },
+    addressLine2: { type: String, trim: true, maxlength: 300, default: "" },
+    locality: { type: String, trim: true, maxlength: 100, default: "" },
     city: { type: String, trim: true, default: "" },
+    district: { type: String, trim: true, maxlength: 100, default: "" },
     state: { type: String, trim: true, default: "" },
     country: { type: String, trim: true, default: "India" },
     pincode: { type: String, trim: true, default: "" },
