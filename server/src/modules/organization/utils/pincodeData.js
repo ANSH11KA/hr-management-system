@@ -54,7 +54,9 @@ const valid = (value) => {
 
 // rows: objects with pincode, officename, district, statename (data.gov.in
 // field names; case of the keys is ignored). Returns the file object.
-export const buildPincodeIndex = (rows, { datasetUpdated = "", builtAt = new Date().toISOString() } = {}) => {
+// downloadedFrom: where the CSV came from when it wasn't data.gov.in
+// itself, e.g. { url, note } for a republication of the same file.
+export const buildPincodeIndex = (rows, { datasetUpdated = "", builtAt = new Date().toISOString(), downloadedFrom = null } = {}) => {
   const pins = new Map();
   let records = 0;
 
@@ -93,7 +95,14 @@ export const buildPincodeIndex = (rows, { datasetUpdated = "", builtAt = new Dat
   }
 
   return {
-    source: { ...PINCODE_SOURCE, datasetUpdated, builtAt, records, pins: Object.keys(out).length },
+    source: {
+      ...PINCODE_SOURCE,
+      ...(downloadedFrom ? { downloadedFrom } : {}),
+      datasetUpdated,
+      builtAt,
+      records,
+      pins: Object.keys(out).length,
+    },
     pins: out,
   };
 };

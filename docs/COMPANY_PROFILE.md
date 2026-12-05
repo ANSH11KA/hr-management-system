@@ -55,15 +55,19 @@ Address forms fill Country, State, District, Locality and City from the PIN. The
 | Dataset | [All India Pincode Directory till last month](https://www.data.gov.in/resource/all-india-pincode-directory-till-last-month) (resource `5c2f62fe-5afa-4119-a499-fec9d604d5bd`) |
 | Publisher | Department of Posts, Ministry of Communications, Government of India, on data.gov.in |
 | Licence | [Government Open Data License - India (GODL)](https://www.data.gov.in/Godl): free to use with attribution |
+| Downloaded from | <https://raw.githubusercontent.com/dropdevrahul/pincodes-india/main/pincode.csv>, a GitHub republication of the data.gov.in CSV of this dataset (same columns, same GODL data), used because the data.gov.in download wasn't working. It is not published by the Department of Posts itself. |
+| Current file | Built 2026-12-05: 157,126 post offices, 19,300 PINs. The republication carries no dataset date, so `datasetUpdated` is empty. |
 | What is kept | Per PIN: state, district(s) and post office names (suffixes like "B.O"/"S.O" removed). Coordinates and office types are dropped. |
 
-The source URL, licence, dataset date and build date are stored in the file's `source` field.
+The source URL, licence, dataset date and build date are stored in the file's `source` field; a CSV taken from a republication also records its URL and a note in `source.downloadedFrom`.
 
 **Refreshing the data** (from `server/`; then commit the new file):
 
 ```bash
 DATA_GOV_IN_API_KEY=<your key> npm run build:pincodes   # download through the data.gov.in API
 npm run build:pincodes -- --csv path/to/download.csv     # or from a CSV downloaded from the dataset page
+# or from the republication (how the current file was built; keep the CSV outside the repo):
+npm run build:pincodes -- --csv path/to/pincode.csv --source-url https://raw.githubusercontent.com/dropdevrahul/pincodes-india/main/pincode.csv
 ```
 
 Get an API key by signing in at data.gov.in (My Account → API Key). The public sample key shown in data.gov.in's documentation returns only 10 records per request, so it can't build the file. The key is only needed for this script; the server doesn't use it.

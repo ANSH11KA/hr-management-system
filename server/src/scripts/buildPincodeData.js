@@ -12,6 +12,10 @@
 //       returns 10 records per request, so it can't be used here.
 //   npm run build:pincodes -- --csv path/to/download.csv
 //       uses a CSV downloaded from the dataset page instead.
+//   npm run build:pincodes -- --csv path/to/pincode.csv --source-url <url>
+//       a CSV from a republication of the same file (the committed data
+//       was built this way, see docs/COMPANY_PROFILE.md); the URL is
+//       recorded in the file's source.downloadedFrom.
 //
 // The output is written as JSON, gzipped when larger than 5 MB.
 import "dotenv/config";
@@ -86,7 +90,17 @@ const main = async () => {
     ({ rows, datasetUpdated } = await downloadRows(apiKey));
   }
 
-  const index = buildPincodeIndex(rows, { datasetUpdated });
+  const sourceUrl = csvPath ? arg("--source-url") : null;
+  const downloadedFrom = sourceUrl
+    ? {
+        url: sourceUrl,
+        note:
+          "Republication of the data.gov.in CSV of this dataset (same Department of Posts data, " +
+          "Government Open Data License - India). Not published by the Department of Posts itself.",
+      }
+    : null;
+
+  const index = buildPincodeIndex(rows, { datasetUpdated, downloadedFrom });
   if (index.source.pins < 15000) {
     throw new Error(`Only ${index.source.pins} PINs found; expected about 19,000. Not writing the file.`);
   }

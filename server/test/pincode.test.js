@@ -64,6 +64,14 @@ describe("building the data file", () => {
     assert.equal(DIRECTORY.source.pins, 3);
   });
 
+  test("a republished CSV records where it was downloaded from", () => {
+    assert.equal(DIRECTORY.source.downloadedFrom, undefined);
+    const downloadedFrom = { url: "https://example.org/pincode.csv", note: "Republication" };
+    const built = buildPincodeIndex(ROWS, { downloadedFrom });
+    assert.deepEqual(built.source.downloadedFrom, downloadedFrom);
+    assert.match(built.source.url, /data\.gov\.in/, "the original dataset stays the source");
+  });
+
   test("CSV with quotes", () => {
     const rows = parseCsv('﻿pincode,officename,statename\r\n400093,"Andheri, East S.O",MAHARASHTRA\r\n');
     assert.deepEqual(rows, [{ pincode: "400093", officename: "Andheri, East S.O", statename: "MAHARASHTRA" }]);
@@ -268,6 +276,15 @@ describe("PIN 201102 from data file to filled form", () => {
     assert.equal(patch.country, "India");
     assert.equal(patch.state, "Uttar Pradesh");
     assert.ok(patch.district && patch.city);
+
+    assert.match(real.source.downloadedFrom?.url || real.source.url, /^https:\/\//);
+    const pune = lookupPin("411045");
+    assert.equal(pune.state, "Maharashtra");
+    assert.deepEqual(pune.districts, ["Pune"]);
+    const delhi = lookupPin("110001");
+    assert.equal(delhi.state, "Delhi");
+    assert.ok(delhi.districts.length > 1, "110001 spans two districts: the form asks which");
+    assert.ok(delhi.offices.some((office) => office.name === "Connaught Place"));
   });
 
   test("directory not installed: nothing to fill", () => {
