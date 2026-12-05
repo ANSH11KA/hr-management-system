@@ -12,12 +12,15 @@ import useCompanyDocumentUrl from "../../../hooks/useCompanyDocumentUrl";
 import {
   COMPANY_STATUSES,
   ENTITY_TYPES,
+  labelOf,
   proofCategoryFor,
   registrationExample,
   registrationLabel,
 } from "../../../config/companyOptions";
-import { CIN_ENTITY_TYPES, validateRegistrationNumber } from "../../../utils/companyValidators.js";
-import { extractCompanyFields } from "../../../utils/companyOcrExtract.js";
+import { findSection } from "../../../config/companySections";
+import { validatePan, validateRegistrationNumber, validateTan } from "../../../utils/companyValidators.js";
+import { cinYear, entityTypeFromCin, extractCompanyFields } from "../../../utils/companyOcrExtract.js";
+import { FILLED_RING, setPendingProofValues } from "../../../utils/pendingProofValues.js";
 import {
   saveBasicSection,
   serverFieldErrors,
@@ -25,6 +28,16 @@ import {
 } from "../../../services/companyProfileService";
 
 const MIN_LOGO_PX = 256;
+
+// Where each OCR review field goes on Apply.
+const BASIC_OCR_FIELDS = ["entityType", "registrationNumber", "name"];
+const LEGAL_OCR_FIELDS = ["legalName", "incorporationDate", "registeredAddress"];
+const TAX_OCR_FIELDS = ["pan", "tan"];
+
+const todayIst = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date()
+  );
 
 const fromCompany = (company) => ({
   values: {
@@ -86,6 +99,8 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
   const [notice, setNotice] = useState("");
   // Fields just filled from OCR: highlighted briefly after Apply.
   const [filled, setFilled] = useState(null);
+  // Titles of other sections that received pending values on Apply.
+  const [forwarded, setForwarded] = useState([]);
   const detailsRef = useRef(null);
   const ocr = useOcr();
 
@@ -99,10 +114,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
     return () => clearTimeout(timer);
   }, [filled]);
 
-  const highlight = (name) =>
-    `rounded-lg transition-shadow duration-500 ${
-      filled?.includes(name) ? "ring-2 ring-indigo-300 ring-offset-4 ring-offset-white" : ""
-    }`;
+  const highlight = (name) => `rounded-lg transition-shadow duration-500 ${filled?.includes(name) ? FILLED_RING : ""}`;
 
   const storedLogoUrl = useCompanyDocumentUrl(company._id, logoDoc?._id);
 
@@ -121,41 +133,151 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
   // -- Registration proof + OCR ---------------------------------------
   const buildOcrRows = (text, current) => {
     const found = extractCompanyFields(text);
-    const candidate =
-      current.entityType === "llp"
-        ? found.llpin
-        : CIN_ENTITY_TYPES.includes(current.entityType)
-          ? found.cin
-          : found.cin || found.llpin;
+    const rows = [];
 
-    if (!candidate) return [];
-    const check = validateRegistrationNumber(candidate, current.entityType);
-    return [
-      {
+    // An LLPIN wins only for LLPs or when there is no CIN at all.
+    const useLlpin = Boolean(found.llpin) && (current.entityType === "llp" || !found.cin);
+    const number = useLlpin ? found.llpin : found.cin;
+    const suggestedType = useLlpin ? "llp" : entityTypeFromCin(found.cin);
+    // Check values against the type the document points to, if any.
+    const entityType = suggestedType || current.entityType;
+
+    if (suggestedType) {
+      rows.push({
+        field: "entityType",
+        label: "Type of entity",
+        extracted: suggestedType,
+        extractedLabel: labelOf(ENTITY_TYPES, suggestedType),
+        current: current.entityType,
+        currentLabel: labelOf(ENTITY_TYPES, current.entityType),
+      });
+    }
+
+    if (number) {
+      const check = validateRegistrationNumber(number, entityType);
+      rows.push({
         field: "registrationNumber",
-        label: registrationLabel(current.entityType),
-        extracted: candidate,
+        label: registrationLabel(entityType),
+        extracted: number,
         current: current.registrationNumber,
         error: check.ok ? null : check.error,
-      },
-    ];
+      });
+    }
+
+    if (found.legalName) {
+      rows.push({
+        field: "name",
+        label: "Display name",
+        extracted: found.legalName,
+        current: current.name,
+        error: found.legalName.length > 180 ? "Longer than 180 characters." : null,
+      });
+    }
+
+    // -- Values for other sections (kept as pending suggestions) --
+    const legal = findSection("legal").title;
+    const tax = findSection("tax").title;
+
+    if (found.legalName) {
+      rows.push({
+        field: "legalName",
+        label: "Legal name",
+        destination: legal,
+        extracted: found.legalName,
+        current: company.legalName || "",
+        error: found.legalName.length > 200 ? "Longer than 200 characters." : null,
+      });
+    }
+
+    if (found.incorporationDate) {
+      const year = cinYear(useLlpin ? "" : found.cin);
+      const dateYear = Number(found.incorporationDate.slice(0, 4));
+      rows.push({
+        field: "incorporationDate",
+        label: "Date of incorporation",
+        destination: legal,
+        extracted: found.incorporationDate,
+        current: company.incorporationDate || "",
+        error: found.incorporationDate > todayIst() ? "This date is in the future." : null,
+        warning:
+          year && year !== dateYear
+            ? `The CIN gives ${year} as the year of incorporation, but this date is in ${dateYear}. Check which is right.`
+            : null,
+      });
+    }
+
+    if (found.registeredAddress) {
+      rows.push({
+        field: "registeredAddress",
+        label: "Registered office address",
+        destination: legal,
+        extracted: found.registeredAddress,
+        current: undefined, // addresses aren't loaded here
+      });
+    }
+
+    if (found.pan) {
+      const check = validatePan(found.pan, entityType);
+      rows.push({
+        field: "pan",
+        label: "PAN",
+        destination: tax,
+        extracted: found.pan,
+        current: company.pan || "",
+        error: check.ok ? null : check.error,
+      });
+    }
+
+    if (found.tan) {
+      const check = validateTan(found.tan);
+      rows.push({
+        field: "tan",
+        label: "TAN (adds a row)",
+        destination: tax,
+        extracted: found.tan,
+        current: undefined, // TANs aren't loaded here
+        error: check.ok ? null : check.error,
+      });
+    }
+
+    return rows;
   };
 
   const chooseProof = async (file) => {
     setProofFile(file);
     setErrors((current) => ({ ...current, registrationProofDocument: undefined }));
     setOcrRows(null);
+    setForwarded([]);
     const snapshot = values;
     const text = await ocr.run(file);
     if (text !== null) setOcrRows(buildOcrRows(text, snapshot));
   };
 
   const applyOcr = (picked) => {
-    setValues((current) => ({ ...current, ...picked }));
-    setErrors((current) => ({ ...current, registrationNumber: undefined }));
+    const pick = (fields) =>
+      Object.fromEntries(Object.entries(picked).filter(([field]) => fields.includes(field)));
+    const basic = pick(BASIC_OCR_FIELDS);
+    const legal = pick(LEGAL_OCR_FIELDS);
+    const tax = pick(TAX_OCR_FIELDS);
+
+    setValues((current) => ({ ...current, ...basic }));
+    setErrors((current) => {
+      const next = { ...current };
+      for (const field of Object.keys(basic)) delete next[field];
+      // A new entity type changes how the number is checked.
+      if (basic.entityType) delete next.registrationNumber;
+      return next;
+    });
+    setPendingProofValues(company._id, "legal", legal);
+    setPendingProofValues(company._id, "tax", tax);
+    setForwarded([
+      Object.keys(legal).length && findSection("legal").title,
+      Object.keys(tax).length && findSection("tax").title,
+    ].filter(Boolean));
+
     setOcrRows(null);
     ocr.reset();
-    setFilled(Object.keys(picked));
+    if (Object.keys(basic).length) setFilled(Object.keys(basic));
   };
 
   // -- Logo --------------------------------------------------------------
@@ -330,8 +452,16 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
             setOcrRows(null);
             ocr.reset();
           }}
-          note="Apply selected fills the fields below; nothing is saved until you save the section."
+          note="Apply selected fills the fields below (and pre-fills the “Goes to” sections); nothing is saved until you save the section."
         />
+
+        {forwarded.length > 0 && (
+          <InfoBanner>
+            Values for <strong>{forwarded.join(" and ")}</strong> are waiting there: open{" "}
+            {forwarded.length === 1 ? "that section" : "those sections"} to check them. They're saved only when you
+            save {forwarded.length === 1 ? "it" : "each one"}.
+          </InfoBanner>
+        )}
 
         {proofDoc && !proofFile && (
           <InfoBanner>

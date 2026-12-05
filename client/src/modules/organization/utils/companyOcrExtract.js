@@ -72,6 +72,30 @@ export const findCin = (text) => {
   return match ? match.slice(1).join("") : "";
 };
 
+// CIN layout: L/U + 5-digit industry + 2-letter state + 4-digit year +
+// 3-letter ownership code + 6-digit number, e.g. U72900MH2019PTC123456.
+const CIN_PARTS = /^[LU]\d{5}[A-Z]{2}(\d{4})([A-Z]{3})\d{6}$/;
+
+// Ownership code -> entity type value (companyOptions ENTITY_TYPES).
+// Codes not listed here (FTC, GOI, SGC, ...) give no suggestion.
+export const CIN_OWNERSHIP_TYPES = Object.freeze({
+  PTC: "private_limited",
+  PLC: "public_limited",
+  OPC: "opc",
+  NPL: "section8",
+});
+
+const cinParts = (cin) => String(cin || "").toUpperCase().replace(/\s+/g, "").match(CIN_PARTS);
+
+// Entity type from the CIN's ownership code, or "" when it isn't a known one.
+export const entityTypeFromCin = (cin) => CIN_OWNERSHIP_TYPES[cinParts(cin)?.[2]] || "";
+
+// Year of incorporation encoded in the CIN, or null.
+export const cinYear = (cin) => {
+  const parts = cinParts(cin);
+  return parts ? Number(parts[1]) : null;
+};
+
 export const findLlpin = (text) => {
   const match = preferAfterKeyword(text, /\b([A-Z]{3})\s?-\s?(\d{4})\b/, ["LLPIN", "LLP IDENTIFICATION NUMBER"]);
   return match ? `${match[1]}-${match[2]}` : "";
@@ -170,11 +194,67 @@ export const findDateNear = (text, keywords, range = 80) => {
   return "";
 };
 
-export const extractCompanyFields = (text) => ({
-  cin: findCin(text),
-  llpin: findLlpin(text),
-  pan: findPan(text),
-  tan: findTan(text),
-  legalName: findLegalName(text),
-  incorporationDate: findIncorporationDate(text),
-});
+const PIN_CODE = /\b(\d{3})\s?(\d{3})\b/;
+
+// Registered office address: the MCA certificate's "Mailing Address as per
+// record available in Registrar of Companies office:" or a "registered
+// office ... at" phrase. Cut after the PIN code; "" when there is no PIN,
+// since a partial address is worse than none.
+export const findRegisteredAddress = (text, legalName = findLegalName(text)) => {
+  const flat = String(text || "").replace(/\s+/g, " ");
+  const patterns = [
+    /mailing address as per records? available in (?:the )?registrar of companies office\s*:?\s*(.{10,400})/i,
+    /registered office(?: address)?(?: of the (?:company|llp))?\s*(?:is situated at|situated at|is at|:|-)\s*(.{10,400})/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = flat.match(pattern);
+    if (!match) continue;
+    const pin = match[1].match(PIN_CODE);
+    if (!pin) continue;
+    let address = match[1].slice(0, pin.index + pin[0].length);
+    // The MCA mailing address starts with the company name.
+    if (legalName && address.toUpperCase().startsWith(legalName.toUpperCase())) {
+      address = address.slice(legalName.length);
+    }
+    address = address.replace(/^[\s,.:-]+/, "").trim();
+    if (address.length >= 10) return address;
+  }
+  return "";
+};
+
+// "Plot 5, MIDC, Andheri East, Mumbai, Maharashtra 400093, India"
+//   -> { line1, line2, pin }. Lines are cut at a comma, each at most 200.
+export const splitAddress = (address) => {
+  const source = String(address || "").replace(/\s+/g, " ").trim();
+  const pinMatch = source.match(PIN_CODE);
+  const pin = pinMatch ? pinMatch[1] + pinMatch[2] : "";
+  const body = (pinMatch ? source.slice(0, pinMatch.index) + source.slice(pinMatch.index + pinMatch[0].length) : source)
+    .replace(/[\s,-]*\bindia\b[\s,.-]*$/i, "")
+    .replace(/[\s,.-]+$/, "")
+    .replace(/^[\s,.-]+/, "");
+
+  if (body.length <= 120) return { line1: body, line2: "", pin };
+
+  // Split at the comma closest to the middle.
+  const middle = body.length / 2;
+  let cut = -1;
+  for (let at = body.indexOf(","); at !== -1; at = body.indexOf(",", at + 1)) {
+    if (cut === -1 || Math.abs(at - middle) < Math.abs(cut - middle)) cut = at;
+  }
+  if (cut === -1) return { line1: body.slice(0, 200).trim(), line2: body.slice(200, 400).trim(), pin };
+  return { line1: body.slice(0, cut).trim().slice(0, 200), line2: body.slice(cut + 1).trim().slice(0, 200), pin };
+};
+
+export const extractCompanyFields = (text) => {
+  const legalName = findLegalName(text);
+  return {
+    cin: findCin(text),
+    llpin: findLlpin(text),
+    pan: findPan(text),
+    tan: findTan(text),
+    legalName,
+    incorporationDate: findIncorporationDate(text),
+    registeredAddress: findRegisteredAddress(text, legalName),
+  };
+};

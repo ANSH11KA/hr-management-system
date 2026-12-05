@@ -26,6 +26,11 @@ import {
 } from "../../../utils/companyValidators.js";
 import { extractCompanyFields } from "../../../utils/companyOcrExtract.js";
 import {
+  FILLED_RING,
+  clearPendingProofValues,
+  getPendingProofValues,
+} from "../../../utils/pendingProofValues.js";
+import {
   getTaxSection,
   saveTaxSection,
   serverFieldErrors,
@@ -170,7 +175,10 @@ export default function TaxSection({ company, setDirty, registerActions }) {
   const [filter, setFilter] = useState("all");
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState("");
+  // Keys pre-filled from Basic info's proof review (`pan`, `tan:<row key>`).
+  const [filled, setFilled] = useState([]);
   const proofOcr = useProofOcr(company);
+  const ring = (key) => (filled.includes(key) ? FILLED_RING : "");
 
   useEffect(() => {
     let ignore = false;
@@ -180,9 +188,25 @@ export default function TaxSection({ company, setDirty, registerActions }) {
         if (ignore) return;
         const next = fromData(company, data);
         setBaseline(next);
-        setValues(next.values);
-        setTans(next.tans);
         setRegistrations(next.registrations);
+
+        // Pre-fill from values applied in Basic info's registration-proof review.
+        const pending = getPendingProofValues(company._id, "tax");
+        const marks = [];
+        let values = next.values;
+        let tanRows = next.tans;
+        if (pending?.pan && pending.pan !== values.pan) {
+          values = { ...values, pan: pending.pan };
+          marks.push("pan");
+        }
+        if (pending?.tan && !tanRows.some((row) => row.tan.toUpperCase() === pending.tan)) {
+          const row = toTanRow({ tan: pending.tan });
+          tanRows = [...tanRows, row];
+          marks.push(`tan:${row.key}`);
+        }
+        setValues(values);
+        setTans(tanRows);
+        setFilled(marks);
       })
       .catch((error) => {
         if (!ignore) setLoadError(errMsg(error));
@@ -235,6 +259,7 @@ export default function TaxSection({ company, setDirty, registerActions }) {
   const setField = (name, value) => {
     setValues((current) => ({ ...current, [name]: value }));
     clearErrors(name);
+    setFilled((current) => current.filter((key) => key !== name));
   };
 
   const updateTan = (index, patch) => {
@@ -342,6 +367,8 @@ export default function TaxSection({ company, setDirty, registerActions }) {
       setTans(next.tans);
       setRegistrations(next.registrations);
       setErrors({});
+      setFilled([]);
+      clearPendingProofValues(company._id, "tax");
       return result.company;
     } catch (error) {
       const fields = serverFieldErrors(error);
@@ -360,6 +387,8 @@ export default function TaxSection({ company, setDirty, registerActions }) {
     setRegistrations(baseline.registrations);
     setErrors({});
     setNotice("");
+    setFilled([]);
+    clearPendingProofValues(company._id, "tax");
     proofOcr.discard();
   };
 
@@ -382,7 +411,7 @@ export default function TaxSection({ company, setDirty, registerActions }) {
       render: ({ row, index }) => (
         <div>
           <input
-            className={`${cellInput} font-mono uppercase`}
+            className={`${cellInput} font-mono uppercase ${filled.includes(`tan:${row.key}`) ? "ring-2 ring-indigo-300" : ""}`}
             aria-label={`TAN, row ${index + 1}`}
             aria-invalid={Boolean(errors[`tans.${index}.tan`]) || undefined}
             value={row.tan}
@@ -695,6 +724,13 @@ export default function TaxSection({ company, setDirty, registerActions }) {
     <div className="space-y-6">
       {notice && <Alert msg={{ type: "error", text: notice }} />}
 
+      {filled.length > 0 && (
+        <InfoBanner>
+          The highlighted values were filled from the registration proof in <strong>Basic info</strong>. Check them, then
+          save this section to keep them, or cancel to drop them.
+        </InfoBanner>
+      )}
+
       <section aria-labelledby="tax-company" className="card space-y-5 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 id="tax-company" className="text-base font-semibold text-slate-900">
@@ -717,12 +753,14 @@ export default function TaxSection({ company, setDirty, registerActions }) {
         <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} />
 
         <FieldGrid>
-          <FormField
-            field={{ name: "pan", label: "PAN", required: true, ocr: true, mono: true, maxLength: 10, autoComplete: "off" }}
-            value={values.pan}
-            error={errors.pan}
-            onChange={(name, value) => setField(name, value.toUpperCase())}
-          />
+          <div className={`rounded-lg ${ring("pan")}`}>
+            <FormField
+              field={{ name: "pan", label: "PAN", required: true, ocr: true, mono: true, maxLength: 10, autoComplete: "off" }}
+              value={values.pan}
+              error={errors.pan}
+              onChange={(name, value) => setField(name, value.toUpperCase())}
+            />
+          </div>
           <FormField
             field={{
               name: "cin",

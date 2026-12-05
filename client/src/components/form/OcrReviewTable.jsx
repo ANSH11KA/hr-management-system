@@ -7,6 +7,10 @@ import StatusBadge from "../shared/StatusBadge";
 //   extractedLabel / currentLabel: optional display text (e.g. an option label
 //   for a select value); comparison and onApply use the raw values.
 //   error: the extracted value failed validation; it cannot be applied.
+//   warning: shown under the value; the row can still be applied.
+//   destination: where the value goes when it isn't this form ("Goes to: …").
+//   current: undefined when there is nothing to compare against here; the
+//     row then shows "Suggestion".
 // onApply({ field: extracted, ... }) gets only the ticked rows.
 // Nothing is saved: applying fills the form, and the section's Save does the rest.
 
@@ -15,6 +19,7 @@ const same = (a, b) =>
 
 const resultOf = (row) => {
   if (row.error) return { value: "invalid", label: "Invalid", tone: "danger" };
+  if (row.current === undefined) return { value: "new", label: "Suggestion", tone: "info" };
   if (!String(row.current ?? "").trim()) return { value: "new", label: "New", tone: "info" };
   if (same(row.current, row.extracted)) return { value: "matches", label: "Matches", tone: "ok" };
   return { value: "differs", label: "Differs", tone: "warn" };
@@ -92,10 +97,14 @@ export default function OcrReviewTable({
                     <label htmlFor={id} className="font-medium text-slate-700">
                       {row.label}
                     </label>
+                    {row.destination && <p className="mt-0.5 text-xs text-slate-500">Goes to: {row.destination}</p>}
                   </td>
                   <td className="px-4 py-2.5">
-                    <span className="font-mono text-[13px] text-slate-900">{row.extractedLabel ?? row.extracted}</span>
+                    <span className="inline-block max-w-sm whitespace-normal break-words font-mono text-[13px] text-slate-900">
+                      {row.extractedLabel ?? row.extracted}
+                    </span>
                     {row.error && <p className="mt-0.5 max-w-xs text-xs text-red-700">{row.error}</p>}
+                    {row.warning && <p className="mt-0.5 max-w-xs text-xs font-medium text-tone-warn-fg">{row.warning}</p>}
                   </td>
                   <td className="px-4 py-2.5 font-mono text-[13px] text-slate-600">{row.currentLabel || row.current || "—"}</td>
                   <td className="px-4 py-2.5">

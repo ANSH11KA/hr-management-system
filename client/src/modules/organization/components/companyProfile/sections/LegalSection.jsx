@@ -9,7 +9,12 @@ import useSectionBridge from "../../../hooks/useSectionBridge";
 import useProofOcr from "../../../hooks/useProofOcr";
 import { ADDRESS_TYPES, labelOf } from "../../../config/companyOptions";
 import { validatePin } from "../../../utils/companyValidators.js";
-import { extractCompanyFields } from "../../../utils/companyOcrExtract.js";
+import { extractCompanyFields, splitAddress } from "../../../utils/companyOcrExtract.js";
+import {
+  FILLED_RING,
+  clearPendingProofValues,
+  getPendingProofValues,
+} from "../../../utils/pendingProofValues.js";
 import {
   getLegalSection,
   saveLegalSection,
@@ -64,6 +69,43 @@ const payloadRow = (row) => ({
   sameAsRegistered: row.sameAsRegistered,
 });
 
+// Pre-fill from values applied in Basic info's registration-proof review.
+// Returns the form state plus the keys to highlight.
+const withProofValues = (baseline, pending) => {
+  const values = { ...baseline.values };
+  let addresses = baseline.addresses;
+  const filled = [];
+  if (!pending) return { values, addresses, filled };
+
+  for (const name of ["legalName", "incorporationDate"]) {
+    if (pending[name] && pending[name] !== values[name]) {
+      values[name] = pending[name];
+      filled.push(name);
+    }
+  }
+
+  if (pending.registeredAddress) {
+    const parts = splitAddress(pending.registeredAddress);
+    const index = addresses.findIndex((row) => row.type === "registered");
+    if (index === -1) {
+      const row = toRow({ type: "registered", ...parts });
+      addresses = [...addresses, row];
+      filled.push(`address:${row.key}`);
+    } else {
+      const current = addresses[index];
+      const changed = ["line1", "line2", "pin"].some((field) => current[field] !== parts[field]);
+      if (changed) {
+        // A different PIN means city/district/state may be wrong too.
+        const place = current.pin === parts.pin ? {} : { city: "", district: "", state: "" };
+        addresses = addresses.map((row, i) => (i === index ? { ...row, ...parts, ...place } : row));
+        filled.push(`address:${current.key}`);
+      }
+    }
+  }
+
+  return { values, addresses, filled };
+};
+
 const isIndia = (country) => !country || /^india$/i.test(country.trim());
 
 const validate = (values, addresses) => {
@@ -110,7 +152,10 @@ export default function LegalSection({ company, setDirty, registerActions }) {
   const [values, setValues] = useState(null);
   const [addresses, setAddresses] = useState([]);
   const [errors, setErrors] = useState({});
+  // Keys pre-filled from Basic info's proof review (`legalName`, `address:<key>`).
+  const [filled, setFilled] = useState([]);
   const proofOcr = useProofOcr(company);
+  const ring = (key) => (filled.includes(key) ? FILLED_RING : "");
 
   useEffect(() => {
     let ignore = false;
@@ -118,9 +163,11 @@ export default function LegalSection({ company, setDirty, registerActions }) {
       .then((data) => {
         if (ignore) return;
         const baseline = fromData(company, data.addresses || []);
+        const prefill = withProofValues(baseline, getPendingProofValues(company._id, "legal"));
         setLoaded({ baseline });
-        setValues(baseline.values);
-        setAddresses(baseline.addresses);
+        setValues(prefill.values);
+        setAddresses(prefill.addresses);
+        setFilled(prefill.filled);
       })
       .catch((error) => {
         if (!ignore) setLoadError(errMsg(error));
@@ -141,6 +188,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
   const setField = (name, value) => {
     setValues((current) => ({ ...current, [name]: value }));
     setErrors((current) => ({ ...current, [name]: undefined }));
+    setFilled((current) => current.filter((key) => key !== name));
   };
 
   const setAddressField = (index, name, value) => {
@@ -208,6 +256,8 @@ export default function LegalSection({ company, setDirty, registerActions }) {
       setValues(next.values);
       setAddresses(next.addresses);
       setErrors({});
+      setFilled([]);
+      clearPendingProofValues(company._id, "legal");
       return result.company;
     } catch (error) {
       const fields = serverFieldErrors(error);
@@ -221,6 +271,8 @@ export default function LegalSection({ company, setDirty, registerActions }) {
     setValues(baseline.values);
     setAddresses(baseline.addresses);
     setErrors({});
+    setFilled([]);
+    clearPendingProofValues(company._id, "legal");
     proofOcr.discard();
   };
 
@@ -239,6 +291,13 @@ export default function LegalSection({ company, setDirty, registerActions }) {
 
   return (
     <div className="space-y-6">
+      {filled.length > 0 && (
+        <InfoBanner>
+          The highlighted fields were filled from the registration proof in <strong>Basic info</strong>. Check them, then
+          save this section to keep them, or cancel to drop them.
+        </InfoBanner>
+      )}
+
       <section aria-labelledby="legal-identity" className="card space-y-5 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 id="legal-identity" className="text-base font-semibold text-slate-900">
@@ -261,24 +320,28 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} />
 
         <FieldGrid>
-          <FormField
-            field={{ name: "legalName", label: "Legal name", required: true, ocr: true, fullWidth: true, maxLength: 200 }}
-            value={values.legalName}
-            error={errors.legalName}
-            onChange={setField}
-          />
+          <div className={`col-span-full rounded-lg ${ring("legalName")}`}>
+            <FormField
+              field={{ name: "legalName", label: "Legal name", required: true, ocr: true, fullWidth: true, maxLength: 200 }}
+              value={values.legalName}
+              error={errors.legalName}
+              onChange={setField}
+            />
+          </div>
           <FormField
             field={{ name: "tradeName", label: "Trade / brand name", maxLength: 200 }}
             value={values.tradeName}
             error={errors.tradeName}
             onChange={setField}
           />
-          <FormField
-            field={{ name: "incorporationDate", label: "Date of incorporation", kind: "date", required: true, ocr: true }}
-            value={values.incorporationDate}
-            error={errors.incorporationDate}
-            onChange={setField}
-          />
+          <div className={`rounded-lg ${ring("incorporationDate")}`}>
+            <FormField
+              field={{ name: "incorporationDate", label: "Date of incorporation", kind: "date", required: true, ocr: true }}
+              value={values.incorporationDate}
+              error={errors.incorporationDate}
+              onChange={setField}
+            />
+          </div>
         </FieldGrid>
       </section>
 
@@ -306,7 +369,11 @@ export default function LegalSection({ company, setDirty, registerActions }) {
           const error = (field) => errors[`addresses.${index}.${field}`];
 
           return (
-            <article key={row.key} aria-label={`Address ${index + 1}`} className="card space-y-5 p-6">
+            <article
+              key={row.key}
+              aria-label={`Address ${index + 1}`}
+              className={`card space-y-5 p-6 ${ring(`address:${row.key}`)}`}
+            >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="w-full max-w-[280px]">
                   <FormField
