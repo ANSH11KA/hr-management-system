@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import StatusBadge from "../../../../components/shared/StatusBadge";
 import CompanyLogo from "./CompanyLogo";
 import CompletenessBar from "./CompletenessBar";
+import useCompanyDocumentUrl from "../../hooks/useCompanyDocumentUrl";
 import {
   companyStatusBadge,
   entityShortLabel,
@@ -18,6 +19,7 @@ const formatDate = (value) =>
     : "";
 
 export default function ProfileHeader({ company, companies = [], onSwitch, onBackClick }) {
+  const logoUrl = useCompanyDocumentUrl(company._id, company.logoDocument?._id);
   const regLabel = registrationLabel(company.entityType);
   const updatedOn = formatDate(company.updatedAt);
   const updatedBy = company.updatedBy?.name;
@@ -69,7 +71,7 @@ export default function ProfileHeader({ company, companies = [], onSwitch, onBac
 
         <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
           <div className="flex min-w-0 flex-1 basis-[420px] items-start gap-4">
-            <CompanyLogo name={company.name} logo={company.logo} />
+            <CompanyLogo name={company.name} logo={logoUrl || company.logo} />
 
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">

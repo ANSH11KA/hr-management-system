@@ -1,6 +1,8 @@
 // Mirror of server/src/modules/organization/utils/companyProfileConstants.js.
 // Keep the codes in sync; labels live here.
 
+import { CIN_ENTITY_TYPES, registrationNumberLabel } from "../utils/companyValidators.js";
+
 export const ENTITY_TYPES = [
   { value: "private_limited", label: "Private Limited Company" },
   { value: "public_limited", label: "Public Limited Company" },
@@ -65,13 +67,74 @@ export const labelOf = (list, value) =>
 
 export const entityShortLabel = (value) => ENTITY_SHORT[value] || "";
 
-const CIN_ENTITIES = ["private_limited", "public_limited", "opc", "section8", "producer"];
-
 // Spec §4/01: the registration-number label follows the entity type.
-export const registrationLabel = (entityType) => {
-  if (CIN_ENTITIES.includes(entityType)) return "CIN";
-  if (entityType === "llp") return "LLPIN";
-  if (entityType === "partnership") return "Firm Reg. No.";
-  if (["trust", "society", "cooperative"].includes(entityType)) return "Reg. No.";
-  return "Registration No.";
+// Defined once in the shared validators.
+export const registrationLabel = registrationNumberLabel;
+
+// Example shown under the registration number field.
+export const registrationExample = (entityType) => {
+  if (CIN_ENTITY_TYPES.includes(entityType)) return "21 characters, e.g. U72900MH2019PTC123456";
+  if (entityType === "llp") return "e.g. AAB-1234";
+  return "";
+};
+
+// 02 Legal & addresses
+export const ADDRESS_TYPES = [
+  { value: "registered", label: "Registered office" },
+  { value: "corporate", label: "Corporate office" },
+  { value: "head_office", label: "Head office" },
+  { value: "branch", label: "Branch" },
+  { value: "other", label: "Other" },
+];
+
+// 03 Tax & registrations
+export const REGISTRATION_TYPES = [
+  { value: "gstin", label: "GSTIN", group: "gst", documentCategory: "gst_certificate" },
+  { value: "pf_establishment", label: "PF establishment", group: "pf", documentCategory: "pf_certificate" },
+  { value: "pf_subcode", label: "PF sub-code", group: "pf", documentCategory: "pf_certificate" },
+  { value: "esic_employer", label: "ESIC employer code", group: "esic", documentCategory: "esic_certificate" },
+  { value: "esic_subcode", label: "ESIC sub-code", group: "esic", documentCategory: "esic_certificate" },
+  { value: "pt_ptrc", label: "PT – PTRC", group: "pt", documentCategory: "pt_certificate" },
+  { value: "pt_ptec", label: "PT – PTEC", group: "pt", documentCategory: "pt_certificate" },
+  { value: "shops_establishment", label: "Shops & Establishment", group: "se", documentCategory: "shops_establishment" },
+  { value: "lwf", label: "Labour Welfare Fund", group: "lwf", documentCategory: "other" },
+  { value: "factory_licence", label: "Factory licence", group: "other", documentCategory: "other" },
+  { value: "clra_licence", label: "CLRA licence", group: "other", documentCategory: "other" },
+  { value: "other", label: "Other", group: "other", documentCategory: "other" },
+];
+
+export const REGISTRATION_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "gst", label: "GST" },
+  { value: "pf", label: "PF" },
+  { value: "esic", label: "ESIC" },
+  { value: "pt", label: "PT" },
+  { value: "se", label: "S&E" },
+  { value: "lwf", label: "LWF" },
+];
+
+export const REGISTRATION_STATUSES = [
+  { value: "applied", label: "Applied" },
+  { value: "active", label: "Active" },
+  { value: "suspended", label: "Suspended" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "not_applicable", label: "Not applicable" },
+];
+
+export const GST_TYPES = [
+  { value: "regular", label: "Regular" },
+  { value: "composition", label: "Composition" },
+  { value: "sez_unit", label: "SEZ Unit" },
+  { value: "sez_developer", label: "SEZ Developer" },
+  { value: "casual", label: "Casual Taxable Person" },
+  { value: "isd", label: "Input Service Distributor" },
+  { value: "non_resident", label: "Non-Resident Taxable Person" },
+  { value: "tds_tcs", label: "TDS/TCS" },
+];
+
+// Document category for the registration proof uploaded in Basic info.
+export const proofCategoryFor = (entityType) => {
+  if (CIN_ENTITY_TYPES.includes(entityType) || entityType === "llp") return "certificate_of_incorporation";
+  if (entityType === "partnership") return "partnership_deed";
+  return "other";
 };

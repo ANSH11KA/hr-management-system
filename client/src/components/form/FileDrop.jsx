@@ -27,6 +27,7 @@ export default function FileDrop({
   onError,
   multiple = false,
   accept = UPLOAD_ACCEPT,
+  mimeTypes,
   limitsText = UPLOAD_LIMITS_TEXT,
   prompt,
   large = false,
@@ -46,8 +47,9 @@ export default function FileDrop({
     if (incoming.length === 0) return;
 
     const candidates = multiple ? incoming : incoming.slice(0, 1);
-    const problems = candidates.map((file) => validateUploadFile(file)).filter(Boolean);
-    const good = candidates.filter((file) => !validateUploadFile(file));
+    const check = (file) => validateUploadFile(file, mimeTypes ? { mimeTypes } : undefined);
+    const problems = candidates.map(check).filter(Boolean);
+    const good = candidates.filter((file) => !check(file));
 
     const message = problems.join(" ");
     setError(message);

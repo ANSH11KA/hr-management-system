@@ -10,6 +10,9 @@ export const UPLOAD_MIME_TYPES = [
 
 export const UPLOAD_ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf";
 
+export const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
+export const IMAGE_ACCEPT = ".jpg,.jpeg,.png,.webp";
+
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export const UPLOAD_LIMITS_TEXT = "JPG, PNG, WEBP or PDF · up to 5 MB";
@@ -27,7 +30,8 @@ export const validateUploadFile = (
   { mimeTypes = UPLOAD_MIME_TYPES, maxBytes = MAX_UPLOAD_BYTES } = {}
 ) => {
   if (!mimeTypes.includes(file.type)) {
-    return `${file.name}: only JPG, PNG, WEBP or PDF files are allowed.`;
+    const allowed = mimeTypes.includes("application/pdf") ? "JPG, PNG, WEBP or PDF files" : "JPG, PNG or WEBP images";
+    return `${file.name}: only ${allowed} are allowed.`;
   }
 
   if (file.size > maxBytes) {

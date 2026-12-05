@@ -83,7 +83,8 @@ function SecretInput({ id, value, onChange, readOnly, disabled, describedBy, inv
   );
 }
 
-export default function FormField({ field, value, onChange, error, disabled = false, id: idProp }) {
+// fileProps: extra FileDrop props for kind "file" (accept, mimeTypes, limitsText).
+export default function FormField({ field, value, onChange, error, disabled = false, id: idProp, fileProps }) {
   const {
     name,
     label,
@@ -188,6 +189,7 @@ export default function FormField({ field, value, onChange, error, disabled = fa
           disabled={disabled || readOnly}
           describedBy={describedBy}
           invalid={invalid}
+          {...fileProps}
         />
       );
       break;

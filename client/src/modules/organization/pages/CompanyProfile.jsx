@@ -3,21 +3,29 @@ import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import Alert from "../../../components/shared/Alert";
+import InfoBanner from "../../../components/form/InfoBanner";
 import ProfileHeader from "../components/companyProfile/ProfileHeader";
 import SectionNav from "../components/companyProfile/SectionNav";
 import SectionPlaceholder from "../components/companyProfile/SectionPlaceholder";
+import BasicInfoSection from "../components/companyProfile/sections/BasicInfoSection";
+import LegalSection from "../components/companyProfile/sections/LegalSection";
+import TaxSection from "../components/companyProfile/sections/TaxSection";
 import { COMPANY_SECTIONS, companySectionPath, findSection } from "../config/companySections";
 import { getCompany, listCompanies } from "../services/organizationService";
 import { errMsg } from "../../../api";
 
-// Section components are added in steps 3 and 4. Each receives:
+// Sections 04-09 arrive in step 4 (placeholders until then). Each receives:
 //   company                       the loaded company (with .profile)
 //   setDirty(bool)                tells the shell the form has unsaved edits
 //   registerActions({ save, cancel })
 //       save():   validates and saves; resolves to the updated company,
 //                 or throws to keep the section dirty
 //       cancel(): restores the last saved values
-const SECTION_COMPONENTS = {};
+const SECTION_COMPONENTS = {
+  basic: BasicInfoSection,
+  legal: LegalSection,
+  tax: TaxSection,
+};
 
 const UNSAVED_PROMPT = "You have unsaved changes in this section. Leave without saving?";
 const TOTAL = String(COMPANY_SECTIONS.length).padStart(2, "0");
@@ -99,13 +107,11 @@ export default function CompanyProfile() {
     if (confirmLeave()) navigate(path);
   };
 
-  const sectionProps = {
-    company,
-    setDirty: (value) => setDirtyKey(value ? viewKey : null),
-    registerActions: (actions) => {
-      actionsRef.current = actions || {};
-    },
-  };
+  // Stable callbacks: sections use them in effects.
+  const setDirty = useCallback((value) => setDirtyKey(value ? viewKey : null), [viewKey]);
+  const registerActions = useCallback((actions) => {
+    actionsRef.current = actions || {};
+  }, []);
 
   const save = async () => {
     const handler = actionsRef.current.save;
@@ -157,6 +163,7 @@ export default function CompanyProfile() {
   const next = COMPANY_SECTIONS[section.index + 1];
   const SectionBody = SECTION_COMPONENTS[section.key];
   const canSave = dirty && !saving && Boolean(SectionBody);
+  const sectionIssues = company.profile?.sections?.[section.key]?.issues || [];
 
   return (
     <>
@@ -204,8 +211,18 @@ export default function CompanyProfile() {
 
           <Alert msg={notice.key === viewKey ? notice.msg : null} />
 
+          {SectionBody && sectionIssues.length > 0 && (
+            <InfoBanner variant="warning" title="Needs attention">
+              <ul className="list-disc space-y-0.5 pl-4">
+                {sectionIssues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            </InfoBanner>
+          )}
+
           {SectionBody ? (
-            <SectionBody key={viewKey} {...sectionProps} />
+            <SectionBody key={viewKey} company={company} setDirty={setDirty} registerActions={registerActions} />
           ) : (
             <SectionPlaceholder section={section} summary={company.profile?.sections?.[section.key]} />
           )}
