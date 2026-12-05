@@ -669,6 +669,7 @@ Reason:`,
               field={{ name: "proofDocument", label: "Cancelled cheque or bank letter", kind: "file", required: true, fullWidth: true }}
               value={proofFile || storedFile(existingProof)}
               error={errors.proofDocument}
+              fileProps={{ compact: true }}
               onChange={(name, file) => {
                 setProofFile(file);
                 setErrors((current) => ({ ...current, proofDocument: undefined }));

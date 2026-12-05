@@ -11,6 +11,9 @@ import {
 // Dashed drop zone with a Browse/Replace button.
 // value: a File, a stored-file descriptor { name, size, type, meta }, or an
 // array of either when `multiple`. onChange receives File | File[].
+// compact: 8px padding, 32px icon and button, one-line file details (dense
+// forms such as Company Profile). preview: a node shown in place of the
+// icon (e.g. the logo being replaced).
 
 const asList = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
@@ -31,6 +34,8 @@ export default function FileDrop({
   limitsText = UPLOAD_LIMITS_TEXT,
   prompt,
   large = false,
+  compact = false,
+  preview,
   disabled = false,
   describedBy,
   invalid = false,
@@ -75,8 +80,12 @@ export default function FileDrop({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed transition ${
-          large ? "flex-col justify-center px-6 py-10 text-center" : "px-4 py-3"
+        className={`flex items-center rounded-xl border-2 border-dashed transition ${
+          large
+            ? "flex-col flex-wrap justify-center gap-4 px-6 py-10 text-center"
+            : compact
+              ? "gap-2.5 p-2"
+              : "flex-wrap gap-4 px-4 py-3"
         } ${
           dragging
             ? "border-indigo-400 bg-indigo-50"
@@ -85,38 +94,42 @@ export default function FileDrop({
               : "border-slate-300 bg-slate-50"
         } ${disabled ? "opacity-60" : ""}`}
       >
-        <span
-          aria-hidden="true"
-          className={`flex shrink-0 items-center justify-center rounded-lg bg-white text-indigo-600 ring-1 ring-slate-200 ${
-            large ? "h-12 w-12" : "h-10 w-10"
-          }`}
-        >
-          {hasFile ? <FileText size={20} /> : <UploadCloud size={large ? 24 : 20} />}
-        </span>
+        {preview || (
+          <span
+            aria-hidden="true"
+            className={`flex shrink-0 items-center justify-center rounded-lg bg-white text-indigo-600 ring-1 ring-slate-200 ${
+              large ? "h-12 w-12" : compact ? "h-8 w-8" : "h-10 w-10"
+            }`}
+          >
+            {hasFile ? <FileText size={compact ? 16 : 20} /> : <UploadCloud size={large ? 24 : compact ? 16 : 20} />}
+          </span>
+        )}
 
         <div className={`min-w-0 ${large ? "" : "flex-1"}`}>
           {hasFile ? (
             <ul className="space-y-0.5">
               {files.map((file, index) => (
                 <li key={`${file.name}-${index}`} className="min-w-0">
-                  <p className="truncate text-sm font-medium text-slate-800">{file.name}</p>
-                  <p className="text-xs text-slate-500">{describe(file)}</p>
+                  <p className="truncate text-sm font-medium text-slate-800" title={compact ? file.name : undefined}>
+                    {file.name}
+                  </p>
+                  <p className={`text-xs text-slate-500 ${compact ? "truncate" : ""}`}>{describe(file)}</p>
                 </li>
               ))}
             </ul>
           ) : (
             <>
-              <p className="text-sm font-medium text-slate-700">
+              <p className={`text-sm font-medium text-slate-700 ${compact ? "truncate" : ""}`}>
                 {prompt || (multiple ? "Drop files here" : "Drop a file here")}
               </p>
-              <p className="text-xs text-slate-500">{limitsText}</p>
+              <p className={`text-xs text-slate-500 ${compact ? "truncate" : ""}`}>{limitsText}</p>
             </>
           )}
         </div>
 
         <button
           type="button"
-          className="btn-secondary"
+          className={`btn-secondary ${compact ? "btn-compact h-8 shrink-0 px-3" : ""}`}
           disabled={disabled}
           aria-describedby={[describedBy, error ? errorId : null].filter(Boolean).join(" ") || undefined}
           onClick={() => inputRef.current?.click()}

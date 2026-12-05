@@ -313,7 +313,7 @@ export default function FormField({ field, value, onChange, error, disabled = fa
 // Field grid (spec §2): auto-fill columns of at least 240px, 20px/24px gaps.
 export function FieldGrid({ children, className = "" }) {
   return (
-    <div className={`grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-6 gap-y-5 ${className}`}>
+    <div data-field-grid className={`grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-6 gap-y-5 ${className}`}>
       {children}
     </div>
   );

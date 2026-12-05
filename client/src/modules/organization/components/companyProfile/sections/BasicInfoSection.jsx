@@ -419,13 +419,13 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
       ? { hint: "Format looks right", hintTone: "ok" }
       : { hint: regExample };
 
-  // Step 1 upload: title, hint and required flag from ENTITY_PROOF.
+  // Step 1 upload: hint and required flag from ENTITY_PROOF; the document
+  // it asks for leads the hint (the label is always "Registration proof").
   const proofField = rule?.proof
-    ? { label: rule.proof.title, hint: rule.proof.hint, required: rule.proof.required }
+    ? { hint: [rule.proof.title, rule.proof.hint].filter(Boolean).join(": "), required: rule.proof.required }
     : needsOption
-      ? { label: "Registration proof", hint: "Choose the document first.", required: true }
+      ? { hint: "Choose the document first.", required: true }
       : {
-          label: "Registration proof",
           hint: "Certificate of Incorporation, LLP or other registration certificate. Details are read from it and offered below. Choose the type of entity in Step 2 to see exactly which document is needed.",
           required: true,
         };
@@ -439,43 +439,10 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
 
   return (
     <div className="space-y-6">
-      <section aria-labelledby="basic-logo" className="card space-y-6 p-6">
-        <h3 id="basic-logo" className="text-base font-semibold text-slate-900">
-          Logo
-        </h3>
-
-        <div className="flex flex-wrap items-start gap-4">
-          <CompanyLogo name={values.name} logo={logoSrc} />
-          <div className="min-w-0 flex-1 basis-[280px]">
-            <FormField
-              field={{
-                name: "logoDocument",
-                label: "Logo",
-                kind: "file",
-                hint: `JPG, PNG or WEBP, at least ${MIN_LOGO_PX} × ${MIN_LOGO_PX} px, up to 5 MB.`,
-              }}
-              value={logoFile || storedFile(logoDoc)}
-              error={errors.logoDocument}
-              onChange={(name, file) => chooseLogo(file)}
-              fileProps={{ accept: IMAGE_ACCEPT, mimeTypes: IMAGE_MIME_TYPES, limitsText: "JPG, PNG or WEBP · up to 5 MB" }}
-            />
-            {(logoFile || logoDoc) && (
-              <button
-                type="button"
-                className="mt-1.5 text-xs font-medium text-slate-500 hover:text-red-700"
-                onClick={() => (logoFile ? clearLogoFile() : setLogoDoc(null))}
-              >
-                {logoFile ? "Undo logo change" : "Remove logo"}
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-
       <section aria-labelledby="basic-proof" className="card space-y-4 p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 id="basic-proof" className="text-base font-semibold text-slate-900">
-            <span className="text-indigo-700">Step 1</span> · Upload first
+            <span className="text-indigo-700">Step 1</span> · Logo and registration proof
           </h3>
           {proofDoc && !proofFile && (
             <DocumentButton companyId={company._id} document={proofDoc} label="View current file" onError={setNotice} />
@@ -503,19 +470,55 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
           </div>
         )}
 
-        <FormField
-          field={{
-            name: "registrationProofDocument",
-            kind: "file",
-            ocr: true,
-            fullWidth: true,
-            ...proofField,
-          }}
-          value={proofFile || storedFile(proofDoc)}
-          error={errors.registrationProofDocument}
-          disabled={needsOption}
-          onChange={(name, file) => chooseProof(file)}
-        />
+        {/* Logo and registration proof side by side; two rows on narrow screens. */}
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="w-[300px] max-w-full">
+            <FormField
+              field={{
+                name: "logoDocument",
+                label: "Logo",
+                kind: "file",
+                hint: `JPG, PNG or WEBP, at least ${MIN_LOGO_PX} × ${MIN_LOGO_PX} px, up to 5 MB.`,
+              }}
+              value={logoFile || storedFile(logoDoc)}
+              error={errors.logoDocument}
+              onChange={(name, file) => chooseLogo(file)}
+              fileProps={{
+                accept: IMAGE_ACCEPT,
+                mimeTypes: IMAGE_MIME_TYPES,
+                limitsText: "JPG, PNG or WEBP · up to 5 MB",
+                compact: true,
+                preview: <CompanyLogo name={values.name} logo={logoSrc} size="sm" />,
+              }}
+            />
+            {(logoFile || logoDoc) && (
+              <button
+                type="button"
+                className="mt-1 text-xs font-medium text-slate-500 hover:text-red-700"
+                onClick={() => (logoFile ? clearLogoFile() : setLogoDoc(null))}
+              >
+                {logoFile ? "Undo logo change" : "Remove logo"}
+              </button>
+            )}
+          </div>
+
+          <div className="w-[420px] max-w-full">
+            <FormField
+              field={{
+                name: "registrationProofDocument",
+                kind: "file",
+                ocr: true,
+                ...proofField,
+                label: "Registration proof · upload first",
+              }}
+              value={proofFile || storedFile(proofDoc)}
+              error={errors.registrationProofDocument}
+              disabled={needsOption}
+              onChange={(name, file) => chooseProof(file)}
+              fileProps={{ compact: true }}
+            />
+          </div>
+        </div>
 
         {notice && <p role="alert" className="text-sm text-red-700">{notice}</p>}
 

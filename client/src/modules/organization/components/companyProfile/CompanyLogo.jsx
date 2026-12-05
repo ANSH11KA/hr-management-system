@@ -7,9 +7,9 @@ const initialsOf = (name = "") =>
     .join("")
     .toUpperCase() || "?";
 
-// Logo tile with an initials fallback.
+// Logo tile with an initials fallback. size: sm 36px, header 44px, md 56px.
 export default function CompanyLogo({ name, logo, size = "md" }) {
-  const box = size === "sm" ? "h-9 w-9 text-xs" : "h-14 w-14 text-lg";
+  const box = { sm: "h-9 w-9 text-xs", header: "h-11 w-11 text-base" }[size] || "h-14 w-14 text-lg";
 
   if (logo) {
     return (

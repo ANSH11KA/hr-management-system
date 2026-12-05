@@ -290,6 +290,7 @@ function SignatoryForm({ row, index, errors, onChange, onRemove, onDone }) {
             })
           }
           error={err("authorisationDocument")}
+          fileProps={{ compact: true }}
           onChange={(name, file) => set("file", file)}
         />
       </FieldGrid>

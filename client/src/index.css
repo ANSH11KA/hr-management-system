@@ -90,3 +90,29 @@
 @utility page-title {
   @apply text-2xl font-bold tracking-tight text-slate-900;
 }
+/* Compact density for the Company Profile page (wrapper class
+   "cp-compact"). Unlayered on purpose: these rules beat the Tailwind
+   utilities used inside the sections (p-6, h-10, gap-x-6 ...) without
+   editing each section. */
+.cp-compact :is(.card.p-4, .card.p-5, .card.p-6) {
+  padding: 16px 18px;
+}
+.cp-compact :is(.space-y-5, .space-y-6) > :not(:last-child) {
+  margin-block-start: 0;
+  margin-block-end: 14px;
+}
+.cp-compact [data-field-grid] {
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 12px 16px;
+}
+.cp-compact :is(.field-control, select, input:not([type="checkbox"], [type="radio"], [type="file"])) {
+  height: 36px;
+  padding-block: 0;
+}
+.cp-compact :is(.btn-primary, .btn-secondary, .btn-danger, .btn-success, .btn-warning):not(.btn-compact) {
+  height: 36px;
+  padding-block: 0;
+}
+.cp-compact :is(th, td:not([colspan])) {
+  padding: 8px 12px;
+}

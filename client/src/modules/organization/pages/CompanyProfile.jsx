@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, Lock } from "lucide-react";
 
 import Alert from "../../../components/shared/Alert";
 import InfoBanner from "../../../components/form/InfoBanner";
 import AuditLogDialog from "../components/companyProfile/AuditLogDialog";
 import ProfileHeader from "../components/companyProfile/ProfileHeader";
-import SectionNav from "../components/companyProfile/SectionNav";
+import SectionTabs from "../components/companyProfile/SectionTabs";
 import SectionPlaceholder from "../components/companyProfile/SectionPlaceholder";
 import BasicInfoSection from "../components/companyProfile/sections/BasicInfoSection";
 import LegalSection from "../components/companyProfile/sections/LegalSection";
@@ -47,6 +47,7 @@ const SELF_SAVING = new Set(["bank", "documents"]);
 
 const UNSAVED_PROMPT = "You have unsaved changes in this section. Leave without saving?";
 const TOTAL = String(COMPANY_SECTIONS.length).padStart(2, "0");
+const RESTRICTED_NOTE = "Only HR admins can edit; every change is logged.";
 
 export default function CompanyProfile() {
   const { companyId, section: sectionKey } = useParams();
@@ -202,40 +203,50 @@ export default function CompanyProfile() {
 
       {auditOpen && <AuditLogDialog companyId={companyId} onClose={() => setAuditOpen(false)} />}
 
-      <div className="mx-auto flex max-w-[1360px] flex-col gap-6 md:flex-row md:items-start">
-        <SectionNav
-          companyId={companyId}
-          activeKey={section.key}
-          statuses={company.profile?.sections}
-          onNavigate={guardLink}
-        />
+      <SectionTabs
+        companyId={companyId}
+        activeKey={section.key}
+        statuses={company.profile?.sections}
+        onNavigate={guardLink}
+      />
 
-        <section aria-labelledby="company-section-title" className="min-w-0 flex-1 space-y-6">
-          <div className="card flex flex-wrap items-start justify-between gap-4 p-6">
-            <div className="min-w-0 flex-1 basis-[280px]">
-              <p className="font-mono text-xs font-medium uppercase tracking-wider text-indigo-600">
-                Section {section.number} of {TOTAL}
-              </p>
+      <div className="cp-compact mx-auto max-w-[1360px]">
+        <section aria-labelledby="company-section-title" className="min-w-0 space-y-6">
+          <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="min-w-0 flex-1 basis-[320px]">
               <h2
                 id="company-section-title"
                 ref={headingRef}
                 tabIndex={-1}
-                className="mt-1 text-xl font-semibold text-slate-900 focus:outline-none"
+                className="flex flex-wrap items-baseline gap-x-2.5 text-lg font-semibold text-slate-900 focus:outline-none"
               >
                 {section.title}
+                <span className="font-mono text-xs font-medium text-indigo-600">
+                  <span className="sr-only">Section </span>
+                  {section.number}
+                  <span aria-hidden="true"> / </span>
+                  <span className="sr-only"> of </span>
+                  {TOTAL}
+                </span>
               </h2>
-              <p className="mt-1 text-sm text-slate-500">{section.description}</p>
+              <p className="mt-0.5 text-[13px] leading-5 text-slate-500">
+                {section.description}{" "}
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-slate-500">
+                  <Lock size={12} aria-hidden="true" className="text-slate-400" />
+                  {RESTRICTED_NOTE}
+                </span>
+              </p>
             </div>
 
             {!SELF_SAVING.has(section.key) && (
-            <div className="flex gap-2">
-              <button type="button" className="btn-secondary h-10" onClick={cancel} disabled={!dirty || saving}>
-                Cancel
-              </button>
-              <button type="button" className="btn-primary h-10" onClick={save} disabled={!canSave}>
-                {saving ? "Saving…" : "Save section"}
-              </button>
-            </div>
+              <div className="flex shrink-0 gap-2">
+                <button type="button" className="btn-secondary" onClick={cancel} disabled={!dirty || saving}>
+                  Cancel
+                </button>
+                <button type="button" className="btn-primary" onClick={save} disabled={!canSave}>
+                  {saving ? "Saving…" : "Save section"}
+                </button>
+              </div>
             )}
           </div>
 
@@ -263,7 +274,7 @@ export default function CompanyProfile() {
             <SectionPlaceholder section={section} summary={company.profile?.sections?.[section.key]} />
           )}
 
-          <nav aria-label="Section pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
+          <nav aria-label="Section pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
             {previous ? (
               <Link to={companySectionPath(companyId, previous.key)} onClick={guardLink} className="btn-secondary h-10">
                 <ArrowLeft size={16} aria-hidden="true" />

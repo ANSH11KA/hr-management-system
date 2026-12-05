@@ -28,8 +28,8 @@ export default function ProfileHeader({ company, companies = [], onSwitch, onBac
     : [company, ...companies];
 
   return (
-    <header className="-mx-4 -mt-4 mb-6 border-b border-slate-200 bg-white px-4 py-5 md:-mx-6 md:-mt-6 md:px-6">
-      <div className="mx-auto max-w-[1360px] space-y-4">
+    <header className="-mx-4 -mt-4 border-b border-slate-200 bg-white px-4 py-3 md:-mx-6 md:-mt-6 md:px-6">
+      <div className="mx-auto max-w-[1360px] space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/organization/company"
@@ -46,7 +46,7 @@ export default function ProfileHeader({ company, companies = [], onSwitch, onBac
             </label>
             <select
               id="company-switcher"
-              className="h-10 max-w-[260px]"
+              className="h-9 max-w-[260px] py-0"
               value={company._id}
               onChange={(event) => onSwitch(event.target.value)}
             >
@@ -57,20 +57,20 @@ export default function ProfileHeader({ company, companies = [], onSwitch, onBac
               ))}
             </select>
 
-            <button type="button" className="btn-secondary h-10" onClick={onAuditClick} disabled={!onAuditClick}>
+            <button type="button" className="btn-secondary h-9 py-0" onClick={onAuditClick} disabled={!onAuditClick}>
               <History size={16} aria-hidden="true" />
               Audit log
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-          <div className="flex min-w-0 flex-1 basis-[420px] items-start gap-4">
-            <CompanyLogo name={company.name} logo={logoUrl || company.logo} />
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
+          <div className="flex min-w-0 flex-1 basis-[420px] items-center gap-3">
+            <CompanyLogo name={company.name} logo={logoUrl || company.logo} size="header" />
 
-            <div className="min-w-0 space-y-1.5">
+            <div className="min-w-0 space-y-0.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-xl font-bold tracking-tight text-slate-900 md:text-2xl">
+                <h1 className="truncate text-xl font-bold tracking-tight text-slate-900">
                   {company.name}
                 </h1>
                 {company.entityType ? (
@@ -86,18 +86,18 @@ export default function ProfileHeader({ company, companies = [], onSwitch, onBac
               <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-slate-500">
                 <span>{regLabel}</span>
                 <span className="font-mono text-slate-800">{company.registrationNumber || "—"}</span>
+                {updatedOn && (
+                  <span className="text-xs">
+                    <span aria-hidden="true">· </span>
+                    Updated {updatedOn}
+                    {updatedBy ? ` by ${updatedBy}` : ""}
+                  </span>
+                )}
               </p>
-
-              {updatedOn && (
-                <p className="text-xs text-slate-500">
-                  Updated {updatedOn}
-                  {updatedBy ? ` by ${updatedBy}` : ""}
-                </p>
-              )}
             </div>
           </div>
 
-          <div className="w-full max-w-[320px] flex-none pt-1">
+          <div className="w-full max-w-[320px] flex-none">
             <CompletenessBar value={company.profile?.completeness ?? 0} />
           </div>
         </div>

@@ -315,7 +315,7 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
       </aside>
 
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-10 flex items-center gap-4 border-b border-slate-200 bg-white/90 px-4 py-2.5 backdrop-blur md:px-6">
+        <header data-app-header className="sticky top-0 z-10 flex items-center gap-4 border-b border-slate-200 bg-white/90 px-4 py-2.5 backdrop-blur md:px-6">
           <div className="flex shrink-0 items-center gap-3">
             <button className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><Menu size={21} /></button>
             <UserBadge user={user} />

@@ -398,7 +398,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
         )}
         <FileDrop
           id="documents-drop"
-          large
+          compact
           multiple
           value={[]}
           prompt="Drop documents here"
