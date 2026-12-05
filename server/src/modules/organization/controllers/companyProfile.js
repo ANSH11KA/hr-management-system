@@ -67,6 +67,11 @@ export const updateBankAccount = wrap(async (req, res) => {
   res.json({ message: "Change submitted for approval.", account, company: await getCompanyResponse(req.params.id) });
 });
 
+export const closeBankAccount = wrap(async (req, res) => {
+  const account = await bankService.requestCloseBankAccount(req.params.id, req.params.accountId, req.user._id, req.body);
+  res.json({ message: "Close request submitted for approval.", account, company: await getCompanyResponse(req.params.id) });
+});
+
 export const approveBankAccount = wrap(async (req, res) => {
   const account = await bankService.approveBankAccount(req.params.id, req.params.accountId, req.user._id);
   res.json({ message: "Account approved.", account, company: await getCompanyResponse(req.params.id) });

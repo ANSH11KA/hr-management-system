@@ -255,7 +255,7 @@ export const loadProfileRelated = async (companies) => {
     CompanyTan.aggregate([{ $match: { company: { $in: ids } } }, { $group: { _id: "$company", count: { $sum: 1 } } }]),
     CompanyRegistration.find({ company: { $in: ids } }).select("company type number validTill status").lean(),
     CompanyBankAccount.find({ company: { $in: ids } })
-      .select("company approvalStatus verificationStatus isPrimary accountNumberLast4 approvedAt")
+      .select("company approvalStatus verificationStatus isPrimary accountNumberLast4 approvedAt status pendingChange.action")
       .lean(),
     CompanyPortal.find({ company: { $in: ids } }).select("company portal label status").lean(),
     CompanySignatory.find({ company: { $in: ids } }).select("company name dscValidTill").lean(),
@@ -314,7 +314,12 @@ export const loadProfileRelated = async (companies) => {
     const label = `Account •••• ${account.accountNumberLast4}`;
     entry.bankAccountCount += 1;
 
-    if (account.approvalStatus === "pending_approval") {
+    // Closed accounts need nothing more.
+    if (account.status === "closed") continue;
+
+    if (account.approvalStatus === "pending_approval" && account.pendingChange?.action === "close") {
+      entry.attention.bank.push(`${label} has a close request waiting for approval.`);
+    } else if (account.approvalStatus === "pending_approval") {
       entry.attention.bank.push(`${label} has a change waiting for approval.`);
     } else if (account.approvalStatus === "rejected") {
       entry.attention.bank.push(`${label} was rejected. Edit and resubmit it, or ignore it.`);

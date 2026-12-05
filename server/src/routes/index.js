@@ -856,6 +856,14 @@ r.put(
   manageCompany,
   companyProfile.updateBankAccount
 );
+// Close = a request like any edit; approving it marks the account closed.
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/close",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.closeBankAccount
+);
 r.post(
   "/organization/companies/:id/bank-accounts/:accountId/approve",
   protect,

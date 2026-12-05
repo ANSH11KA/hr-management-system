@@ -85,6 +85,8 @@ const publicDetails = (details) => {
     result.accountNumberLast4 = details.accountNumberLast4;
     result.accountNumberMasked = maskTail(details.accountNumberLast4);
   }
+  if (details.action) result.action = details.action;
+  if (details.closeReason) result.closeReason = details.closeReason;
   return result;
 };
 
@@ -109,6 +111,11 @@ export const publicAccount = (account) => ({
   rejectionReason: account.rejectionReason,
   // A new account that has never been approved.
   isNew: !account.approvedAt,
+  status: account.status || "active",
+  closeReason: account.closeReason || "",
+  closeRequestedBy: account.closeRequestedBy || null,
+  closedBy: account.closedBy || null,
+  closedAt: account.closedAt || null,
 });
 
 export const listBankAccounts = async (companyId) => {
@@ -121,6 +128,8 @@ export const listBankAccounts = async (companyId) => {
     .populate("approvedBy", USER_FIELDS)
     .populate("rejectedBy", USER_FIELDS)
     .populate("verifiedBy", USER_FIELDS)
+    .populate("closedBy", USER_FIELDS)
+    .populate("closeRequestedBy", USER_FIELDS)
     .lean();
   return accounts.map(publicAccount);
 };
@@ -147,10 +156,32 @@ export const assertCanReview = (account, userId) => {
   assertNotRequester(account, userId);
 };
 
+const isClosed = (account) => account.status === "closed";
+
 // Manual penny-drop result (pure checks, tested).
 export const assertCanVerify = (account, userId) => {
+  if (isClosed(account)) throw httpError(409, "This account is closed.");
   if (!account.approvedAt) throw httpError(409, "Approve the account before verifying it.");
   assertNotRequester(account, userId);
+};
+
+export const assertCanEdit = (account) => {
+  if (isClosed(account)) throw httpError(409, "Closed accounts can't be edited. Add the account again if it is reopened.");
+};
+
+// Closing (pure checks, tested). There is at most one primary account
+// (unique index), so a primary account is always the only one.
+export const assertCanRequestClose = (account) => {
+  if (isClosed(account)) throw httpError(409, "This account is already closed.");
+  if (!account.approvedAt) {
+    throw httpError(409, "Only approved accounts can be closed. An approver can reject a new account that isn't needed.");
+  }
+  if (account.approvalStatus === "pending_approval") {
+    throw httpError(409, "This account has a change waiting for approval. Approve or reject it before closing the account.");
+  }
+  if (account.isPrimary) {
+    throw httpError(409, "This is the primary account. Make another account primary before closing this one.");
+  }
 };
 
 // --------------------------------------------------
@@ -211,7 +242,12 @@ const validateRequest = async (company, body, { existing } = {}) => {
       $or: [{ accountNumberHash: details.accountNumberHash }, { "pendingChange.accountNumberHash": details.accountNumberHash }],
     }).lean();
     if (duplicate) {
-      throw fieldErrors({ accountNumber: "This account number is already listed for the company." });
+      throw fieldErrors({
+        accountNumber:
+          duplicate.status === "closed"
+            ? "This account number belongs to a closed account of this company."
+            : "This account number is already listed for the company.",
+      });
     }
   }
 
@@ -294,6 +330,7 @@ export const updateBankAccount = async (companyId, accountId, body, userId) => {
   if (!isId(accountId)) throw httpError(400, "Invalid account ID.");
   const account = await CompanyBankAccount.findOne({ _id: accountId, company: company._id });
   if (!account) throw httpError(404, "Bank account not found.");
+  assertCanEdit(account);
 
   const details = await validateRequest(company, body, { existing: account });
   const isNew = !account.approvedAt;
@@ -314,7 +351,8 @@ export const updateBankAccount = async (companyId, accountId, body, userId) => {
       isPrimary: details.isPrimary,
     };
   } else {
-    account.pendingChange = changes;
+    // Replaces any waiting request, including a close request.
+    account.pendingChange = { ...changes, action: "update" };
   }
 
   Object.assign(account, {
@@ -367,9 +405,68 @@ const loadForReview = async (companyId, accountId) => {
   return { company, account };
 };
 
+// --------------------------------------------------
+// Close (maker-checker, never deletes)
+// --------------------------------------------------
+
+export const requestCloseBankAccount = async (companyId, accountId, userId, body = {}) => {
+  const { company, account } = await loadForReview(companyId, accountId);
+  assertCanRequestClose(account);
+
+  const reason = text(body.reason).slice(0, 300);
+  if (!reason) throw fieldErrors({ reason: "Say why the account is being closed." });
+
+  Object.assign(account, {
+    pendingChange: { action: "close", closeReason: reason },
+    approvalStatus: "pending_approval",
+    requestedBy: userId,
+    requestedAt: new Date(),
+    rejectedBy: null,
+    rejectedAt: null,
+    rejectionReason: "",
+    updatedBy: userId,
+  });
+  await account.save();
+
+  await writeAudit(company._id, userId, [
+    { entity: "bank_account", entityId: account._id, entityLabel: accountLabel(account), action: "submit", field: "status", oldValue: "active", newValue: "closed" },
+    { entity: "bank_account", entityId: account._id, entityLabel: accountLabel(account), action: "submit", field: "closeReason", oldValue: "", newValue: reason },
+  ]);
+
+  return getPublicAccount(company._id, account._id);
+};
+
+const approveClose = async (company, account, userId) => {
+  // Re-check: the account may have become primary since the request.
+  if (account.isPrimary) {
+    throw httpError(409, "This is the primary account. Make another account primary before closing this one.");
+  }
+
+  const reason = account.pendingChange.closeReason || "";
+  Object.assign(account, {
+    status: "closed",
+    closeReason: reason,
+    closeRequestedBy: account.requestedBy,
+    closedBy: userId,
+    closedAt: new Date(),
+    approvalStatus: "approved",
+    pendingChange: null,
+    updatedBy: userId,
+  });
+  await account.save();
+
+  await writeAudit(company._id, userId, [
+    { entity: "bank_account", entityId: account._id, entityLabel: accountLabel(account), action: "approve", field: "status", oldValue: "active", newValue: "closed" },
+  ]);
+
+  return getPublicAccount(company._id, account._id);
+};
+
 export const approveBankAccount = async (companyId, accountId, userId) => {
   const { company, account } = await loadForReview(companyId, accountId);
   assertCanReview(account, userId);
+
+  if (account.pendingChange.action === "close") return approveClose(company, account, userId);
 
   const request = account.pendingChange.toObject();
   const before = account.toObject();
@@ -378,6 +475,10 @@ export const approveBankAccount = async (companyId, accountId, userId) => {
 
   for (const field of DETAIL_FIELDS) {
     if (request[field] !== undefined && request[field] !== null && field !== "isPrimary") account.set(field, request[field]);
+  }
+
+  if (request.isPrimary === true && isClosed(account)) {
+    throw httpError(409, "A closed account can't be made primary.");
   }
 
   if (request.isPrimary === true) {
@@ -467,6 +568,8 @@ export const rejectBankAccount = async (companyId, accountId, userId, reason) =>
 
   const note = text(reason).slice(0, 300);
   const wasApproved = Boolean(account.approvedAt);
+  // Rejecting a close request leaves the account active.
+  const wasRequestToClose = account.pendingChange?.action === "close";
 
   Object.assign(account, {
     // An approved account keeps its live details; a new one is rejected.
@@ -487,7 +590,7 @@ export const rejectBankAccount = async (companyId, accountId, userId, reason) =>
       action: "reject",
       field: "approvalStatus",
       oldValue: "pending_approval",
-      newValue: wasApproved ? "change rejected" : "rejected",
+      newValue: wasRequestToClose ? "close request rejected" : wasApproved ? "change rejected" : "rejected",
     },
     ...(note
       ? [{ entity: "bank_account", entityId: account._id, entityLabel: accountLabel(account), action: "reject", field: "reason", oldValue: "", newValue: note }]

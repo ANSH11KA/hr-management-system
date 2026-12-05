@@ -107,6 +107,15 @@ function PendingChange({ account }) {
   const change = account.pendingChange;
   if (!change) return null;
 
+  if (change.action === "close") {
+    return (
+      <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs">
+        <p className="font-semibold text-amber-900">Requested: close this account</p>
+        {change.closeReason && <p className="mt-1 text-slate-700">Reason: {change.closeReason}</p>}
+      </div>
+    );
+  }
+
   const rows = REVIEW_FIELDS.filter(([key]) => change[key] !== undefined)
     .map(([key, label, format = (value) => value ?? ""]) => {
       const before = account.isNew ? "" : String(format(account[key]) ?? "");
@@ -137,6 +146,7 @@ function PendingChange({ account }) {
 }
 
 function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEdit, onReview, onError }) {
+  const closeable = canManage && !account.isNew && account.status !== "closed";
   const verification = BANK_VERIFICATION[account.verificationStatus] || BANK_VERIFICATION.pending;
   const approval = BANK_APPROVAL[account.approvalStatus] || BANK_APPROVAL.pending_approval;
   const pending = account.approvalStatus === "pending_approval";
@@ -223,6 +233,17 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
           onError={onError}
         />
         <span className="flex-1" />
+        {closeable && !pending && (
+          <button
+            type="button"
+            className="h-9 px-2 text-sm font-medium text-slate-500 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-slate-500"
+            disabled={busy || account.isPrimary}
+            title={account.isPrimary ? "Make another account primary before closing this one." : undefined}
+            onClick={() => onReview(account, "close")}
+          >
+            Close account
+          </button>
+        )}
         {canManage && (
           <button type="button" className="btn-secondary h-9 px-3 text-sm" disabled={busy} onClick={() => onEdit(account)}>
             Edit
@@ -430,7 +451,27 @@ export default function BankSection({ company, setDirty, registerActions, onComp
       if (reason === null) return;
       payload = { reason };
     }
-    if (action === "approve" && !window.confirm("Approve this bank account change?")) return;
+    if (action === "close") {
+      const reason = window.prompt(
+        `Close ${account.bankName || "this account"} ${account.accountNumberMasked}? It is kept as a closed account, never deleted, and a second person has to approve.
+
+Reason:`,
+        ""
+      );
+      if (reason === null) return;
+      if (!reason.trim()) {
+        setNotice({ type: "error", text: "Give a reason to close the account." });
+        return;
+      }
+      payload = { reason: reason.trim() };
+    }
+    const closing = account.pendingChange?.action === "close";
+    if (
+      action === "approve" &&
+      !window.confirm(closing ? "Approve closing this account? It will be kept as a closed account." : "Approve this bank account change?")
+    ) {
+      return;
+    }
 
     setBusyId(account._id);
     setNotice(null);
@@ -448,11 +489,16 @@ export default function BankSection({ company, setDirty, registerActions, onComp
 
   if (loadError) return <Alert msg={{ type: "error", text: loadError }} />;
 
+  // Closed accounts are kept (never deleted) and listed separately.
+  const openAccounts = (accounts || []).filter((account) => account.status !== "closed");
+  const closedAccounts = (accounts || []).filter((account) => account.status === "closed");
+
   return (
     <div className="space-y-6">
       <InfoBanner variant="warning" title="Maker-checker">
         New or changed accounts stay <strong>Pending approval</strong> until a second user approves them, and are used for
-        payments only after verification (penny drop, or marked verified by an approver).
+        payments only after verification (penny drop, or marked verified by an approver). Closing an account needs the
+        same approval; closed accounts are kept, never deleted.
         {!canApprove && " You can submit changes; someone with approval rights has to approve them."}
       </InfoBanner>
 
@@ -464,7 +510,7 @@ export default function BankSection({ company, setDirty, registerActions, onComp
         </p>
       ) : (
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">
-          {accounts.map((account) => (
+          {openAccounts.map((account) => (
             <AccountCard
               key={account._id}
               account={account}
@@ -490,6 +536,37 @@ export default function BankSection({ company, setDirty, registerActions, onComp
             </button>
           )}
         </div>
+      )}
+
+      {closedAccounts.length > 0 && (
+        <details className="card group p-0">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-6 py-4 text-sm font-semibold text-slate-800 [&::-webkit-details-marker]:hidden">
+            <span>Closed accounts ({closedAccounts.length})</span>
+            <span aria-hidden="true" className="text-slate-400 transition-transform group-open:rotate-180">
+              ▾
+            </span>
+          </summary>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+            {closedAccounts.map((account) => (
+              <li key={account._id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-6 py-3 text-sm">
+                <span className="min-w-[160px] font-medium text-slate-800">{account.bankName || account.ifsc}</span>
+                <span className="font-mono text-slate-600">•••• {account.accountNumberLast4}</span>
+                <span className="font-mono text-xs text-slate-500">{account.ifsc}</span>
+                <span className="flex-1 text-xs text-slate-500">
+                  Closed {formatDateTime(account.closedAt)}
+                  {account.closedBy?.name && ` · approved by ${account.closedBy.name}`}
+                  {account.closeReason && ` · ${account.closeReason}`}
+                </span>
+                <DocumentButton
+                  companyId={company._id}
+                  document={account.proofDocument}
+                  label="Proof"
+                  onError={(text) => setNotice({ type: "error", text })}
+                />
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {editor && (

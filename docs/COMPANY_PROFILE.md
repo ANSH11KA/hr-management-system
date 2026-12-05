@@ -42,6 +42,7 @@ Setup:
 **Two-person rules (enforced by the server):**
 - The person who submitted a bank account change can't approve it, reject it, or mark the account verified or failed.
 - The person who uploaded a document can't verify or reject it.
+- Closing a bank account is a request like any change and needs the same approval. Closed accounts are kept, never deleted, and listed under "Closed accounts". The primary account can't be closed; make another account primary first.
 
 ## Expiry reminders (Render Cron Job)
 

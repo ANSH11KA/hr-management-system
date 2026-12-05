@@ -33,7 +33,16 @@ const accountDetailsFields = {
   proofDocument: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyDocument" },
 };
 
-const pendingChangeSchema = new mongoose.Schema(accountDetailsFields, { _id: false });
+const pendingChangeSchema = new mongoose.Schema(
+  {
+    ...accountDetailsFields,
+    // "update" (or missing, for older requests): apply the detail fields.
+    // "close": mark the account closed; no detail fields.
+    action: { type: String, enum: ["update", "close"] },
+    closeReason: { type: String, trim: true },
+  },
+  { _id: false }
+);
 
 const companyBankAccountSchema = new mongoose.Schema(
   {
@@ -69,6 +78,14 @@ const companyBankAccountSchema = new mongoose.Schema(
     rejectedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     rejectedAt: { type: Date, default: null },
     rejectionReason: { type: String, trim: true, default: "" },
+
+    // Closing never deletes the record (payroll history may point to it).
+    // A closed account can't be edited, verified or made primary.
+    status: { type: String, enum: ["active", "closed"], default: "active" },
+    closeReason: { type: String, trim: true, default: "" },
+    closeRequestedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    closedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    closedAt: { type: Date, default: null },
 
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
