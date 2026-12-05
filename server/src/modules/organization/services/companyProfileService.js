@@ -321,6 +321,8 @@ export const loadProfileRelated = async (companies) => {
       entry.attention.bank.push(`${label} has a close request waiting for approval.`);
     } else if (account.approvalStatus === "pending_approval") {
       entry.attention.bank.push(`${label} has a change waiting for approval.`);
+    } else if (account.approvalStatus === "withdrawn") {
+      entry.attention.bank.push(`${label} was withdrawn before approval. Edit and resubmit it, or ignore it.`);
     } else if (account.approvalStatus === "rejected") {
       entry.attention.bank.push(`${label} was rejected. Edit and resubmit it, or ignore it.`);
     }

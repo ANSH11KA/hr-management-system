@@ -29,6 +29,7 @@ const ACTION_LABELS = {
   approve: "Approved",
   reject: "Rejected",
   verify: "Verified",
+  withdraw: "Withdrew",
 };
 
 const FILTERS = [

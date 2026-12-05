@@ -40,6 +40,10 @@ const pendingChangeSchema = new mongoose.Schema(
     // "close": mark the account closed; no detail fields.
     action: { type: String, enum: ["update", "close"] },
     closeReason: { type: String, trim: true },
+    // Who submitted the change in effect before this request; restored if
+    // the request is withdrawn (verification maker-checker uses requestedBy).
+    previousRequestedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    previousRequestedAt: { type: Date },
   },
   { _id: false }
 );

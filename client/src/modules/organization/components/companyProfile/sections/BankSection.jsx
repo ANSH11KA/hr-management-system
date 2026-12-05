@@ -220,6 +220,7 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
           </p>
         )}
         {pending && ownRequest && canApprove && <p>Another approver has to review your request.</p>}
+        {pending && !ownRequest && <p>Locked until this request is approved, rejected or withdrawn by its submitter.</p>}
         {!pending && ownRequest && canApprove && !account.isNew && account.verificationStatus !== "verified" && (
           <p>You submitted the last change, so another approver has to verify this account.</p>
         )}
@@ -244,7 +245,12 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
             Close account
           </button>
         )}
-        {canManage && (
+        {canManage && pending && ownRequest && (
+          <button type="button" className="btn-secondary h-9 px-3 text-sm" disabled={busy} onClick={() => onReview(account, "withdraw")}>
+            Withdraw request
+          </button>
+        )}
+        {canManage && !pending && (
           <button type="button" className="btn-secondary h-9 px-3 text-sm" disabled={busy} onClick={() => onEdit(account)}>
             Edit
           </button>
@@ -465,6 +471,10 @@ Reason:`,
       }
       payload = { reason: reason.trim() };
     }
+    if (action === "withdraw") {
+      const what = account.pendingChange?.action === "close" ? "close request" : account.isNew ? "new account request" : "change";
+      if (!window.confirm(`Withdraw your ${what}? It will no longer wait for approval.`)) return;
+    }
     const closing = account.pendingChange?.action === "close";
     if (
       action === "approve" &&
@@ -498,7 +508,8 @@ Reason:`,
       <InfoBanner variant="warning" title="Maker-checker">
         New or changed accounts stay <strong>Pending approval</strong> until a second user approves them, and are used for
         payments only after verification (penny drop, or marked verified by an approver). Closing an account needs the
-        same approval; closed accounts are kept, never deleted.
+        same approval; closed accounts are kept, never deleted. While a request is waiting, the account is locked; the
+        person who submitted it can withdraw it.
         {!canApprove && " You can submit changes; someone with approval rights has to approve them."}
       </InfoBanner>
 
@@ -578,9 +589,6 @@ Reason:`,
             </h3>
           </div>
 
-          {editingAccount?.approvalStatus === "pending_approval" && (
-            <InfoBanner>Submitting replaces the change that is waiting for approval.</InfoBanner>
-          )}
 
           <FieldGrid>
             <FormField

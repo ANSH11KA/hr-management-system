@@ -171,14 +171,28 @@ export const assertCanEdit = (account) => {
 
 // Closing (pure checks, tested). There is at most one primary account
 // (unique index), so a primary account is always the only one.
+export const PENDING_CHANGE_MESSAGE = "A change is already waiting for approval.";
+
+// Pending requests are never replaced: approve, reject or withdraw first.
+export const assertNoPendingChange = (account) => {
+  if (account.approvalStatus === "pending_approval") throw httpError(409, PENDING_CHANGE_MESSAGE);
+};
+
+export const WITHDRAW_OTHERS_MESSAGE = "Only the person who submitted this request can withdraw it.";
+
+export const assertCanWithdraw = (account, userId) => {
+  if (account.approvalStatus !== "pending_approval" || !account.pendingChange) {
+    throw httpError(409, "There is no request waiting for approval on this account.");
+  }
+  if (!sameId(account.requestedBy, userId)) throw httpError(403, WITHDRAW_OTHERS_MESSAGE);
+};
+
 export const assertCanRequestClose = (account) => {
   if (isClosed(account)) throw httpError(409, "This account is already closed.");
   if (!account.approvedAt) {
     throw httpError(409, "Only approved accounts can be closed. An approver can reject a new account that isn't needed.");
   }
-  if (account.approvalStatus === "pending_approval") {
-    throw httpError(409, "This account has a change waiting for approval. Approve or reject it before closing the account.");
-  }
+  assertNoPendingChange(account);
   if (account.isPrimary) {
     throw httpError(409, "This is the primary account. Make another account primary before closing this one.");
   }
@@ -331,6 +345,7 @@ export const updateBankAccount = async (companyId, accountId, body, userId) => {
   const account = await CompanyBankAccount.findOne({ _id: accountId, company: company._id });
   if (!account) throw httpError(404, "Bank account not found.");
   assertCanEdit(account);
+  assertNoPendingChange(account);
 
   const details = await validateRequest(company, body, { existing: account });
   const isNew = !account.approvedAt;
@@ -352,7 +367,12 @@ export const updateBankAccount = async (companyId, accountId, body, userId) => {
     };
   } else {
     // Replaces any waiting request, including a close request.
-    account.pendingChange = { ...changes, action: "update" };
+    account.pendingChange = {
+      ...changes,
+      action: "update",
+      previousRequestedBy: account.requestedBy || undefined,
+      previousRequestedAt: account.requestedAt || undefined,
+    };
   }
 
   Object.assign(account, {
@@ -417,7 +437,12 @@ export const requestCloseBankAccount = async (companyId, accountId, userId, body
   if (!reason) throw fieldErrors({ reason: "Say why the account is being closed." });
 
   Object.assign(account, {
-    pendingChange: { action: "close", closeReason: reason },
+    pendingChange: {
+      action: "close",
+      closeReason: reason,
+      previousRequestedBy: account.requestedBy || undefined,
+      previousRequestedAt: account.requestedAt || undefined,
+    },
     approvalStatus: "pending_approval",
     requestedBy: userId,
     requestedAt: new Date(),
@@ -557,6 +582,44 @@ export const approveBankAccount = async (companyId, accountId, userId) => {
         newValue: String(get(after) ?? ""),
       }))
       .filter((entry) => entry.oldValue !== entry.newValue),
+  ]);
+
+  return getPublicAccount(company._id, account._id);
+};
+
+// The requester takes their own request back. Approved accounts return to
+// their live details; a never-approved account becomes "withdrawn" and can be
+// edited and resubmitted (nothing is deleted).
+export const withdrawBankRequest = async (companyId, accountId, userId) => {
+  const { company, account } = await loadForReview(companyId, accountId);
+  assertCanWithdraw(account, userId);
+
+  const request = account.pendingChange.toObject();
+  const kind = request.action === "close" ? "close request" : account.approvedAt ? "change" : "new account";
+
+  if (account.approvedAt) {
+    Object.assign(account, {
+      approvalStatus: "approved",
+      pendingChange: null,
+      requestedBy: request.previousRequestedBy || null,
+      requestedAt: request.previousRequestedAt || null,
+      updatedBy: userId,
+    });
+  } else {
+    Object.assign(account, { approvalStatus: "withdrawn", updatedBy: userId });
+  }
+  await account.save();
+
+  await writeAudit(company._id, userId, [
+    {
+      entity: "bank_account",
+      entityId: account._id,
+      entityLabel: accountLabel(account),
+      action: "withdraw",
+      field: "approvalStatus",
+      oldValue: "pending_approval",
+      newValue: `${kind} withdrawn`,
+    },
   ]);
 
   return getPublicAccount(company._id, account._id);

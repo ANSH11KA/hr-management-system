@@ -104,7 +104,8 @@ export const ACCOUNT_PURPOSES = ["salary", "operations", "tax", "vendor", "other
 // Penny-drop / manual verification of the account.
 export const BANK_VERIFICATION_STATUSES = ["pending", "verified", "rejected"];
 // Maker-checker state of the account record.
-export const APPROVAL_STATUSES = ["pending_approval", "approved", "rejected"];
+// "withdrawn": a never-approved account whose request the requester withdrew.
+export const APPROVAL_STATUSES = ["pending_approval", "approved", "rejected", "withdrawn"];
 
 // 05 Portal credentials. No password field exists anywhere.
 export const PORTAL_TYPES = [
@@ -149,4 +150,4 @@ export const AUDIT_ENTITIES = [
   "signatory",
   "document",
 ];
-export const AUDIT_ACTIONS = ["create", "update", "delete", "view", "submit", "approve", "reject", "verify"];
+export const AUDIT_ACTIONS = ["create", "update", "delete", "view", "submit", "approve", "reject", "verify", "withdraw"];

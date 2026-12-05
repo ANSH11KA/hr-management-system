@@ -166,6 +166,7 @@ export const BANK_APPROVAL = {
   pending_approval: { label: "Pending approval", tone: "warn" },
   approved: { label: "Approved", tone: "ok" },
   rejected: { label: "Rejected", tone: "danger" },
+  withdrawn: { label: "Withdrawn", tone: "neutral" },
 };
 
 // --- 05 Portal credentials ----------------------------------------------

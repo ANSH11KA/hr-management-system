@@ -856,6 +856,15 @@ r.put(
   manageCompany,
   companyProfile.updateBankAccount
 );
+// Only the requester can withdraw their pending request (checked in the service).
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/withdraw",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.withdrawBankRequest
+);
+
 // Close = a request like any edit; approving it marks the account closed.
 r.post(
   "/organization/companies/:id/bank-accounts/:accountId/close",
