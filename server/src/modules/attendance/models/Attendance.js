@@ -1,6 +1,20 @@
 
 import mongoose from "mongoose";
 
+const shiftSnapshotSchema = new mongoose.Schema(
+  {
+    name: String,
+    startTime: String,
+    endTime: String,
+    graceMinutes: Number,
+    halfDayMinutes: Number,
+    fullDayMinutes: Number,
+    maxBreakMinutes: Number,
+    isNightShift: Boolean,
+  },
+  { _id: false }
+);
+
 const attendanceSchema = new mongoose.Schema(
   {
     employee: {
@@ -83,6 +97,20 @@ const attendanceSchema = new mongoose.Schema(
     isLate: {
       type: Boolean,
       default: false,
+    },
+
+    // Shift in force at check-in, and a copy of its rules, so editing the
+    // shift later doesn't change how this day was judged. Records from
+    // before shifts existed have neither (the built-in default applies).
+    shift: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Shift",
+      default: null,
+    },
+
+    shiftSnapshot: {
+      type: shiftSnapshotSchema,
+      default: null,
     },
 
     status: {

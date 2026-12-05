@@ -10,6 +10,7 @@ import * as auth from "../modules/auth/controllers/auth.js";
 import * as emp from "../modules/employees/controllers/employee.js";
 import * as att from "../modules/attendance/controllers/attendance.js";
 import * as holiday from "../modules/attendance/controllers/holiday.js";
+import * as shift from "../modules/attendance/controllers/shift.js";
 import * as rep from "../modules/reports/controllers/report.js";
 import * as lv from "../modules/leave/controllers/leave.js";
 import * as task from "../modules/tasks/controllers/task.js";
@@ -202,6 +203,19 @@ const manageHolidays = requirePermission("holiday.manage");
 r.post("/holidays", protect, manageHolidays, holiday.create);
 r.put("/holidays/:id", protect, manageHolidays, holiday.update);
 r.delete("/holidays/:id", protect, manageHolidays, holiday.remove);
+
+// =====================================
+// SHIFTS (shift.manage)
+// =====================================
+
+const manageShifts = requirePermission("shift.manage");
+r.get("/shifts", protect, manageShifts, shift.list);
+r.post("/shifts", protect, manageShifts, shift.create);
+r.put("/shifts/:id", protect, manageShifts, shift.update);
+r.delete("/shifts/:id", protect, manageShifts, shift.remove);
+r.get("/shifts/:id/assignments", protect, manageShifts, shift.assignments);
+r.put("/shifts/:id/assignments", protect, manageShifts, shift.assign);
+r.get("/shifts/:id/candidates", protect, manageShifts, shift.candidates);
 
 // =====================================
 // TASK TEMPLATES

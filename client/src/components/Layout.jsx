@@ -28,6 +28,7 @@ const adminLinks = [
   ["/reports", "Daily Reports", FileText, ["dar.review"]],
   ["/leaves", "Leave Requests", CalendarDays, ["leave.org.read", "leave.review"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.manage", "holiday.read"]],
+  ["/shifts", "Shifts", Clock, ["shift.manage"]],
   ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "payroll.org.read"]],
   ["/announcements", "Announcements", Megaphone, ["announcement.manage"]],
   ["/policies", "Company Policies", FileText, ["policy.manage"]],

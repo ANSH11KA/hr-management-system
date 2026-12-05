@@ -13,16 +13,21 @@ import {
 } from "../../../shared/utils/time.js";
 import { RULES } from "../../../shared/utils/rules.js";
 import { loadEmployeeCalendars } from "./workCalendar.js";
+import {
+  DEFAULT_SHIFT,
+  isLateCheckIn,
+  loadShiftForEmployee,
+  maxBreakOf,
+  shiftSnapshot,
+  statusForMinutes,
+} from "./shiftRules.js";
 
 // =====================================
-// ATTENDANCE POLICY (shared/utils/rules.js is the single source)
+// ATTENDANCE POLICY
+// Lateness, break limit and day status come from the employee's shift
+// (services/shiftRules.js; the built-in default equals RULES). The monthly
+// late allowance is company-wide (shared/utils/rules.js).
 // =====================================
-
-const LATE_AFTER = RULES.LATE_AFTER_MINUTES;
-const MAX_LUNCH_MINUTES = RULES.MAX_LUNCH_MINUTES;
-
-const HALF_DAY_MINUTES = RULES.HALF_DAY_MINUTES;
-const FULL_DAY_MINUTES = RULES.FULL_DAY_MINUTES;
 
 const MONTHLY_LATE_ALLOWANCE = RULES.LATE_ALLOWANCE_PER_MONTH;
 const INDIA_OFFSET_MINUTES = 330;
@@ -96,18 +101,9 @@ const getWorkingMinutes = (record, checkOutAt) => {
   return Math.max(totalMinutes - lunchMinutes, 0);
 };
 
-// Determine attendance status from working duration.
-const getAttendanceStatus = (workingMinutes) => {
-  if (workingMinutes >= FULL_DAY_MINUTES) {
-    return "Present";
-  }
-
-  if (workingMinutes >= HALF_DAY_MINUTES) {
-    return "Half Day";
-  }
-
-  return "Absent";
-};
+// Rules a record was judged by: its shift snapshot, or the built-in
+// default for records from before shifts existed.
+const shiftOf = (record) => record?.shiftSnapshot || DEFAULT_SHIFT;
 
 // =====================================
 // MONTHLY LATE ARRIVAL HELPER
@@ -185,8 +181,9 @@ export const checkInService = async (employee) => {
   const date = todayStr();
   const now = new Date();
 
-  // Late only after 09:45 AM IST.
-  const late = minutesOfDay(now) > LATE_AFTER;
+  // Late after the shift's start time plus grace (09:45 IST by default).
+  const shift = await loadShiftForEmployee(employee);
+  const late = isLateCheckIn(minutesOfDay(now), shift);
 
   try {
     // Create attendance first.
@@ -194,6 +191,8 @@ export const checkInService = async (employee) => {
       employee: employee._id,
       date,
       checkInAt: now,
+      shift: shift._id || null,
+      shiftSnapshot: shiftSnapshot(shift),
       status: "Present",
       isLate: late,
       totalMinutes: 0,
@@ -464,9 +463,10 @@ export const lunchInService = async (employeeId) => {
   record.lunchMinutes = lunchMinutes;
 
   // Preserve actual duration.
-  // Do not prevent the employee from returning after 60 minutes.
+  // Do not prevent the employee from returning after the shift's limit.
+  const maxBreak = maxBreakOf(shiftOf(record));
   record.lunchOverLimit =
-    lunchMinutes > MAX_LUNCH_MINUTES;
+    lunchMinutes > maxBreak;
 
   await record.save();
 
@@ -474,7 +474,7 @@ export const lunchInService = async (employeeId) => {
     statusCode: 200,
     data: {
       message: record.lunchOverLimit
-        ? `Lunch completed in ${lunchMinutes} minutes. The permitted lunch duration is 60 minutes.`
+        ? `Lunch completed in ${lunchMinutes} minutes. The permitted lunch duration is ${maxBreak} minutes.`
         : "Lunch completed successfully.",
       record,
       lunchOverLimit: record.lunchOverLimit,
@@ -542,8 +542,9 @@ export const checkOutService = async (employeeId) => {
   );
 
   // Determine attendance from actual working duration.
-  record.status = getAttendanceStatus(
-    record.workingMinutes
+  record.status = statusForMinutes(
+    record.workingMinutes,
+    shiftOf(record)
   );
 
   await record.save();

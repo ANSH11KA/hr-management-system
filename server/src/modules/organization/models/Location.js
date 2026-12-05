@@ -72,6 +72,14 @@ const locationSchema = new mongoose.Schema(
       },
     },
 
+    // Shift for employees at this location who have no shift of their own
+    // (attendance/services/shiftRules.js). Set from the Shifts page.
+    shift: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Shift",
+      default: null,
+    },
+
     contactPerson: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Employee",

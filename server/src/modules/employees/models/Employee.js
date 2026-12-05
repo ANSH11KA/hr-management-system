@@ -261,6 +261,14 @@ const employeeSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Individual shift; overrides the location's and the company default
+    // (attendance/services/shiftRules.js). Set from the Shifts page.
+    shift: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Shift",
+      default: null,
+    },
+
     probationMonths: {
       type: Number,
       min: 0,

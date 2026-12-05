@@ -525,11 +525,14 @@ export default function Attendance() {
   const [actionLoading, setActionLoading] = useState("");
   const [todayRecord, setTodayRecord] = useState(null);
 
+  // The employee's shift today (from /attendance/me).
+  const [currentShift, setCurrentShift] = useState(null);
+
   // Stores late arrival information returned by the backend.
   const [lateWarning, setLateWarning] = useState(null);
 
   // Refresh the live attendance timer every 30 seconds.
-  const [liveTime, setLiveTime] = useState(Date.now());
+  const [liveTime, setLiveTime] = useState(() => Date.now());
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -603,6 +606,7 @@ export default function Attendance() {
             );
 
             setTodayRecord(record || null);
+            setCurrentShift(todayData?.shift || null);
           }
         } else {
           if (!ignore) {
@@ -805,14 +809,21 @@ export default function Attendance() {
   const workingMinutes = liveAttendance.workingMinutes;
   const lunchMinutes = liveAttendance.lunchMinutes;
 
+  // Targets: the rules today's record was judged by, else today's shift,
+  // else the built-in defaults.
+  const shiftRules = todayRecord?.shiftSnapshot || currentShift || {};
+  const fullDayMinutes = shiftRules.fullDayMinutes || 480;
+  const halfDayMinutes = shiftRules.halfDayMinutes ?? 240;
+  const maxBreakMinutes = shiftRules.maxBreakMinutes ?? 60;
+
   const workingProgress = Math.min(
     100,
-    Math.round((workingMinutes / 480) * 100)
+    Math.round((workingMinutes / fullDayMinutes) * 100)
   );
 
   const remainingMinutes = Math.max(
     0,
-    480 - workingMinutes
+    fullDayMinutes - workingMinutes
   );
 
   const attendanceStage = !hasCheckedIn
@@ -927,6 +938,13 @@ export default function Attendance() {
                 <p className="mt-1 text-sm text-slate-500">
                   {fmtDate(todayIST())} · Indian Standard Time
                 </p>
+
+                {currentShift && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {currentShift.name}: {currentShift.startTime}–{currentShift.endTime}
+                    {currentShift.lateAfter ? ` · late after ${currentShift.lateAfter}` : ""}
+                  </p>
+                )}
               </div>
 
               {hasCheckedIn && (
@@ -972,7 +990,7 @@ export default function Attendance() {
                   </p>
 
                   <p className="mt-1 text-xs text-indigo-600">
-                    Target: 8 hours
+                    Target: {dur(fullDayMinutes)}
                   </p>
                 </div>
 
@@ -990,7 +1008,7 @@ export default function Attendance() {
                   </p>
 
                   <p className="mt-1 text-xs text-sky-600">
-                    Permitted duration: 1 hour
+                    Permitted duration: {dur(maxBreakMinutes)}
                   </p>
                 </div>
 
@@ -1008,7 +1026,7 @@ export default function Attendance() {
                   </p>
 
                   <p className="mt-1 text-xs text-emerald-600">
-                    To reach 8 working hours
+                    To reach {dur(fullDayMinutes)} of work
                   </p>
                 </div>
 
@@ -1038,8 +1056,8 @@ export default function Attendance() {
 
                 <div className="mt-2 flex justify-between text-xs text-slate-400">
                   <span>0 hours</span>
-                  <span>4 hours - Half Day</span>
-                  <span>8 hours - Full Day</span>
+                  <span>{dur(halfDayMinutes)} - Half Day</span>
+                  <span>{dur(fullDayMinutes)} - Full Day</span>
                 </div>
               </div>
 

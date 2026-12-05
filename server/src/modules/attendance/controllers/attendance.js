@@ -6,6 +6,7 @@ import {
   myHistoryService,
   listAllService,
 } from "../services/attendanceService.js";
+import { loadShiftForEmployee, publicShift } from "../services/shiftRules.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
 // =====================================
@@ -97,7 +98,13 @@ export const myHistory = wrap(async (req, res) => {
     req.query.month
   );
 
-  return res.status(result.statusCode).json(result.data);
+  if (result.statusCode !== 200) {
+    return res.status(result.statusCode).json(result.data);
+  }
+
+  // The shift that applies today, for the page's targets.
+  const shift = publicShift(await loadShiftForEmployee(req.employee));
+  return res.json({ ...result.data, shift });
 });
 
 // =====================================

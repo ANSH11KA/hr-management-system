@@ -33,6 +33,7 @@ const permissionDefinitions = [
   // menu item.
   ["View holidays", "holiday.read", "holidays", "read"],
   ["Manage holidays", "holiday.manage", "holidays", "manage"],
+  ["Manage shifts", "shift.manage", "shifts", "manage"],
 
   // Tasks
   ["View tasks", "task.read", "tasks", "read"],
