@@ -138,3 +138,52 @@ export const proofCategoryFor = (entityType) => {
   if (entityType === "partnership") return "partnership_deed";
   return "other";
 };
+
+// --- 04 Bank accounts ---------------------------------------------------
+export const ACCOUNT_TYPES = [
+  { value: "current", label: "Current" },
+  { value: "savings", label: "Savings" },
+  { value: "cash_credit", label: "Cash credit" },
+  { value: "overdraft", label: "Overdraft" },
+  { value: "other", label: "Other" },
+];
+
+export const ACCOUNT_PURPOSES = [
+  { value: "salary", label: "Salary disbursement" },
+  { value: "operations", label: "Business operations" },
+  { value: "tax", label: "Tax payments" },
+  { value: "vendor", label: "Vendor payments" },
+  { value: "other", label: "Other" },
+];
+
+export const BANK_VERIFICATION = {
+  pending: { label: "Pending verification", tone: "warn" },
+  verified: { label: "Verified", tone: "ok" },
+  rejected: { label: "Verification failed", tone: "danger" },
+};
+
+export const BANK_APPROVAL = {
+  pending_approval: { label: "Pending approval", tone: "warn" },
+  approved: { label: "Approved", tone: "ok" },
+  rejected: { label: "Rejected", tone: "danger" },
+};
+
+// --- 05 Portal credentials ----------------------------------------------
+export const PORTALS = [
+  { value: "gst", label: "GST", url: "https://services.gst.gov.in" },
+  { value: "epfo", label: "EPFO", url: "https://unifiedportal-emp.epfindia.gov.in" },
+  { value: "esic", label: "ESIC", url: "https://www.esic.gov.in" },
+  { value: "income_tax", label: "Income Tax", url: "https://www.incometax.gov.in" },
+  { value: "mca", label: "MCA V3", url: "https://www.mca.gov.in" },
+  { value: "pt", label: "Professional Tax (state)", url: "" },
+  { value: "udyam", label: "Udyam", url: "https://udyamregistration.gov.in" },
+  { value: "shram_suvidha", label: "Shram Suvidha", url: "https://shramsuvidha.gov.in" },
+  { value: "other", label: "Other", url: "" },
+];
+
+export const PORTAL_STATUSES = [
+  { value: "active", label: "Active" },
+  { value: "pending_verification", label: "Pending verification" },
+  { value: "needs_update", label: "Needs update" },
+  { value: "inactive", label: "Inactive" },
+];

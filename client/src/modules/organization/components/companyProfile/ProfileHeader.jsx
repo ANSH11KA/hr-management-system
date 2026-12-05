@@ -18,7 +18,7 @@ const formatDate = (value) =>
     ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(value))
     : "";
 
-export default function ProfileHeader({ company, companies = [], onSwitch, onBackClick }) {
+export default function ProfileHeader({ company, companies = [], onSwitch, onBackClick, onAuditClick }) {
   const logoUrl = useCompanyDocumentUrl(company._id, company.logoDocument?._id);
   const regLabel = registrationLabel(company.entityType);
   const updatedOn = formatDate(company.updatedAt);
@@ -57,12 +57,7 @@ export default function ProfileHeader({ company, companies = [], onSwitch, onBac
               ))}
             </select>
 
-            <button
-              type="button"
-              className="btn-secondary h-10"
-              disabled
-              title="The audit log arrives with section saving (step 3)."
-            >
+            <button type="button" className="btn-secondary h-10" onClick={onAuditClick} disabled={!onAuditClick}>
               <History size={16} aria-hidden="true" />
               Audit log
             </button>

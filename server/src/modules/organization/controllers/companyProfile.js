@@ -7,6 +7,7 @@ import { isValidDateStr } from "../../../shared/utils/time.js";
 import { DOCUMENT_CATEGORIES } from "../utils/companyProfileConstants.js";
 import {
   findCompanyOr404,
+  getCompanyResponse,
   getLegalSection,
   getTaxSection,
   saveBasicSection,
@@ -17,6 +18,61 @@ import {
   removeUploadedFile,
   resolveUploadPath,
 } from "../../../middleware/uploadFactory.js";
+import * as bankService from "../services/companyBankService.js";
+import { getPortalSection, savePortalSection } from "../services/companyPortalService.js";
+import { listAudit, writeAudit } from "../services/companyAuditService.js";
+import { lookupIfsc } from "../services/ifscLookup.js";
+
+// --------------------------------------------------
+// 04 Bank accounts, 05 Portals, audit log, IFSC
+// --------------------------------------------------
+
+export const getBankAccounts = wrap(async (req, res) => {
+  res.json({ accounts: await bankService.listBankAccounts(req.params.id) });
+});
+
+export const createBankAccount = wrap(async (req, res) => {
+  const account = await bankService.createBankAccount(req.params.id, req.body, req.user._id);
+  res.status(201).json({ message: "Account submitted for approval.", account, company: await getCompanyResponse(req.params.id) });
+});
+
+export const updateBankAccount = wrap(async (req, res) => {
+  const account = await bankService.updateBankAccount(req.params.id, req.params.accountId, req.body, req.user._id);
+  res.json({ message: "Change submitted for approval.", account, company: await getCompanyResponse(req.params.id) });
+});
+
+export const approveBankAccount = wrap(async (req, res) => {
+  const account = await bankService.approveBankAccount(req.params.id, req.params.accountId, req.user._id);
+  res.json({ message: "Account approved.", account, company: await getCompanyResponse(req.params.id) });
+});
+
+export const rejectBankAccount = wrap(async (req, res) => {
+  const account = await bankService.rejectBankAccount(req.params.id, req.params.accountId, req.user._id, req.body?.reason);
+  res.json({ message: "Change rejected.", account, company: await getCompanyResponse(req.params.id) });
+});
+
+export const verifyBankAccount = wrap(async (req, res) => {
+  const account = await bankService.verifyBankAccountManually(req.params.id, req.params.accountId, req.user._id, req.body);
+  res.json({ message: account.verificationStatus === "verified" ? "Account marked verified." : "Verification marked failed.", account, company: await getCompanyResponse(req.params.id) });
+});
+
+export const getPortals = wrap(async (req, res) => {
+  res.json(await getPortalSection(req.params.id, req.user._id));
+});
+
+export const savePortals = wrap(async (req, res) => {
+  const result = await savePortalSection(req.params.id, req.body, req.user._id);
+  res.json({ message: "Portal credentials saved.", ...result, company: await getCompanyResponse(req.params.id) });
+});
+
+export const getAuditLog = wrap(async (req, res) => {
+  const company = await findCompanyOr404(req.params.id);
+  res.json(await listAudit(company._id, { before: req.query.before, limit: req.query.limit }));
+});
+
+export const ifscLookup = wrap(async (req, res) => {
+  res.json(await lookupIfsc(req.params.ifsc));
+});
 
 // Company Profile section endpoints (sections 01-03) and the company
 // document store. Routes: routes/index.js, "ORGANIZATION — COMPANY PROFILE".
@@ -113,6 +169,18 @@ export const uploadDocument = wrap(async (req, res) => {
       createdBy: req.user._id,
       updatedBy: req.user._id,
     });
+
+    await writeAudit(company._id, req.user._id, [
+      {
+        entity: "document",
+        entityId: document._id,
+        entityLabel: document.file.originalName,
+        action: "create",
+        field: "category",
+        oldValue: "",
+        newValue: category,
+      },
+    ]);
 
     res.status(201).json({ message: "File uploaded.", document: publicDocument(document) });
   } catch (error) {

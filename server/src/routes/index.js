@@ -48,6 +48,7 @@ const managerOrEmployee = authorize("manager", "employee");
 const adminOrManager = authorize("hr", "manager");
 // Company Profile: HR role AND the RBAC permission (spec §7).
 const manageCompany = requirePermission("organization.company.manage");
+const approveCompany = requirePermission("organization.company.approve");
 const companyDocumentUpload = createUpload({ subdir: companyProfile.COMPANY_DOCUMENT_DIR }).single("file");
 // Require employee profile for managers.
 // Admin accounts do not require an employee profile.
@@ -840,6 +841,49 @@ r.get(
   manageCompany,
   companyProfile.downloadDocument
 );
+
+// 04 Bank accounts: maker-checker. Submitting needs manage; approving,
+// rejecting and verifying need organization.company.approve, and the
+// service refuses a reviewer who submitted the change.
+r.get("/organization/ifsc/:ifsc", protect, hrOnly, manageCompany, companyProfile.ifscLookup);
+
+r.get("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.getBankAccounts);
+r.post("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.createBankAccount);
+r.put(
+  "/organization/companies/:id/bank-accounts/:accountId",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.updateBankAccount
+);
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/approve",
+  protect,
+  hrOnly,
+  approveCompany,
+  companyProfile.approveBankAccount
+);
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/reject",
+  protect,
+  hrOnly,
+  approveCompany,
+  companyProfile.rejectBankAccount
+);
+r.post(
+  "/organization/companies/:id/bank-accounts/:accountId/verify",
+  protect,
+  hrOnly,
+  approveCompany,
+  companyProfile.verifyBankAccount
+);
+
+// 05 Portal credentials (no passwords). Every GET is audit-logged.
+r.get("/organization/companies/:id/portals", protect, hrOnly, manageCompany, companyProfile.getPortals);
+r.put("/organization/companies/:id/portals", protect, hrOnly, manageCompany, companyProfile.savePortals);
+
+// Audit log.
+r.get("/organization/companies/:id/audit", protect, hrOnly, manageCompany, companyProfile.getAuditLog);
 // =====================================
 // ORGANIZATION — BUSINESS UNIT MANAGEMENT
 // HR ONLY

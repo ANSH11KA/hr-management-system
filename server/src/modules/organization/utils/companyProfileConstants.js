@@ -94,3 +94,59 @@ export const DOCUMENT_STATUSES = ["pending", "verified", "rejected"];
 
 // Days before expiry that count as "expiring" (spec §1 needs-attention rule).
 export const EXPIRY_WARNING_DAYS = 30;
+
+// Expiry reminder thresholds in days (spec §7).
+export const EXPIRY_REMINDER_DAYS = [30, 15, 7];
+
+// 04 Bank accounts.
+export const ACCOUNT_TYPES = ["current", "savings", "cash_credit", "overdraft", "other"];
+export const ACCOUNT_PURPOSES = ["salary", "operations", "tax", "vendor", "other"];
+// Penny-drop / manual verification of the account.
+export const BANK_VERIFICATION_STATUSES = ["pending", "verified", "rejected"];
+// Maker-checker state of the account record.
+export const APPROVAL_STATUSES = ["pending_approval", "approved", "rejected"];
+
+// 05 Portal credentials. No password field exists anywhere.
+export const PORTAL_TYPES = [
+  "gst",
+  "epfo",
+  "esic",
+  "income_tax",
+  "mca",
+  "pt",
+  "udyam",
+  "shram_suvidha",
+  "other",
+];
+export const PORTAL_STATUSES = ["active", "pending_verification", "needs_update", "inactive"];
+
+// 06 Signatories & DSC.
+export const SIGNATORY_DESIGNATIONS = [
+  "director",
+  "managing_director",
+  "company_secretary",
+  "partner",
+  "proprietor",
+  "authorized_representative",
+  "other",
+];
+export const DSC_TYPES = ["class3_signing", "class3_encryption", "class3_combo"];
+export const DSC_PORTALS = ["mca", "income_tax", "gst", "epfo"];
+
+// 09 Settings.
+export const DATE_FORMATS = ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"];
+export const LANGUAGES = ["en", "hi"];
+
+// Audit log entity names.
+export const AUDIT_ENTITIES = [
+  "company",
+  "address",
+  "tan",
+  "registration",
+  "bank_account",
+  "portal",
+  "portal_section",
+  "signatory",
+  "document",
+];
+export const AUDIT_ACTIONS = ["create", "update", "delete", "view", "submit", "approve", "reject", "verify"];

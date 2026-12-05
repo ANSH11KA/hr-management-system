@@ -4,28 +4,38 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import Alert from "../../../components/shared/Alert";
 import InfoBanner from "../../../components/form/InfoBanner";
+import AuditLogDialog from "../components/companyProfile/AuditLogDialog";
 import ProfileHeader from "../components/companyProfile/ProfileHeader";
 import SectionNav from "../components/companyProfile/SectionNav";
 import SectionPlaceholder from "../components/companyProfile/SectionPlaceholder";
 import BasicInfoSection from "../components/companyProfile/sections/BasicInfoSection";
 import LegalSection from "../components/companyProfile/sections/LegalSection";
 import TaxSection from "../components/companyProfile/sections/TaxSection";
+import BankSection from "../components/companyProfile/sections/BankSection";
+import PortalSection from "../components/companyProfile/sections/PortalSection";
 import { COMPANY_SECTIONS, companySectionPath, findSection } from "../config/companySections";
 import { getCompany, listCompanies } from "../services/organizationService";
 import { errMsg } from "../../../api";
 
-// Sections 04-09 arrive in step 4 (placeholders until then). Each receives:
+// Each section receives:
 //   company                       the loaded company (with .profile)
 //   setDirty(bool)                tells the shell the form has unsaved edits
 //   registerActions({ save, cancel })
 //       save():   validates and saves; resolves to the updated company,
 //                 or throws to keep the section dirty
 //       cancel(): restores the last saved values
+//   onCompanyChange(company)      for sections that save per item (bank
+//                                 accounts): refreshes header and status icons
 const SECTION_COMPONENTS = {
   basic: BasicInfoSection,
   legal: LegalSection,
   tax: TaxSection,
+  bank: BankSection,
+  portals: PortalSection,
 };
+
+// Sections with their own per-item actions instead of "Save section".
+const SELF_SAVING = new Set(["bank"]);
 
 const UNSAVED_PROMPT = "You have unsaved changes in this section. Leave without saving?";
 const TOTAL = String(COMPANY_SECTIONS.length).padStart(2, "0");
@@ -43,6 +53,7 @@ export default function CompanyProfile() {
   const [dirtyKey, setDirtyKey] = useState(null);
   const [notice, setNotice] = useState({ key: null, msg: null });
   const [saving, setSaving] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
   const actionsRef = useRef({});
   const headingRef = useRef(null);
   const firstRender = useRef(true);
@@ -112,6 +123,12 @@ export default function CompanyProfile() {
   const registerActions = useCallback((actions) => {
     actionsRef.current = actions || {};
   }, []);
+  const onCompanyChange = useCallback(
+    (updated) => {
+      if (updated) setLoaded({ id: companyId, company: updated, error: "" });
+    },
+    [companyId]
+  );
 
   const save = async () => {
     const handler = actionsRef.current.save;
@@ -172,7 +189,10 @@ export default function CompanyProfile() {
         companies={companies}
         onSwitch={(id) => goTo(companySectionPath(id, section.key))}
         onBackClick={guardLink}
+        onAuditClick={() => setAuditOpen(true)}
       />
+
+      {auditOpen && <AuditLogDialog companyId={companyId} onClose={() => setAuditOpen(false)} />}
 
       <div className="mx-auto flex max-w-[1360px] flex-col gap-6 md:flex-row md:items-start">
         <SectionNav
@@ -199,6 +219,7 @@ export default function CompanyProfile() {
               <p className="mt-1 text-sm text-slate-500">{section.description}</p>
             </div>
 
+            {!SELF_SAVING.has(section.key) && (
             <div className="flex gap-2">
               <button type="button" className="btn-secondary h-10" onClick={cancel} disabled={!dirty || saving}>
                 Cancel
@@ -207,6 +228,7 @@ export default function CompanyProfile() {
                 {saving ? "Saving…" : "Save section"}
               </button>
             </div>
+            )}
           </div>
 
           <Alert msg={notice.key === viewKey ? notice.msg : null} />
@@ -222,7 +244,13 @@ export default function CompanyProfile() {
           )}
 
           {SectionBody ? (
-            <SectionBody key={viewKey} company={company} setDirty={setDirty} registerActions={registerActions} />
+            <SectionBody
+              key={viewKey}
+              company={company}
+              setDirty={setDirty}
+              registerActions={registerActions}
+              onCompanyChange={onCompanyChange}
+            />
           ) : (
             <SectionPlaceholder section={section} summary={company.profile?.sections?.[section.key]} />
           )}

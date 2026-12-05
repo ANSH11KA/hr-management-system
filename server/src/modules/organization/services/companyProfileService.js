@@ -5,6 +5,8 @@ import CompanyAddress from "../models/CompanyAddress.js";
 import CompanyTan from "../models/CompanyTan.js";
 import CompanyRegistration from "../models/CompanyRegistration.js";
 import CompanyDocument from "../models/CompanyDocument.js";
+import CompanyBankAccount from "../models/CompanyBankAccount.js";
+import CompanyPortal from "../models/CompanyPortal.js";
 import Location from "../models/Location.js";
 import { withProfile } from "./companyProfileStatus.js";
 import {
@@ -28,6 +30,7 @@ import {
   validateUdyam,
 } from "../utils/companyValidators.js";
 import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
+import { diffEntries, recordEntries, writeAudit } from "./companyAuditService.js";
 
 // Company Profile sections 01-03: loading, validation and saving.
 // Each section saves on its own; required fields do not block a save (the
@@ -119,9 +122,12 @@ const checkRefs = async (Model, companyId, refs, filter = {}) => {
 // Replaces a company's rows in a child collection with `rows`.
 // Rows with _id update that record, rows without are inserted, and records
 // missing from `rows` are deleted. Undefined values are $unset.
-const syncChildren = async (Model, companyId, rows, userId, { updateOrder } = {}) => {
-  const existing = await Model.find({ company: companyId }).select("_id").lean();
-  const existingIds = new Set(existing.map((doc) => String(doc._id)));
+// Returns { created, updated: [{ before, after }], deleted } for the audit log.
+export const syncChildren = async (Model, companyId, rows, userId, { updateOrder } = {}) => {
+  const existing = await Model.find({ company: companyId }).lean();
+  const existingById = new Map(existing.map((doc) => [String(doc._id), doc]));
+  const existingIds = new Set(existingById.keys());
+  const changes = { created: [], updated: [], deleted: [] };
 
   for (const row of rows) {
     if (row._id && !existingIds.has(String(row._id))) {
@@ -135,6 +141,7 @@ const syncChildren = async (Model, companyId, rows, userId, { updateOrder } = {}
   try {
     if (toDelete.length) {
       await Model.deleteMany({ company: companyId, _id: { $in: toDelete } });
+      changes.deleted = toDelete.map((id) => existingById.get(id));
     }
 
     const updates = rows.filter((row) => row._id);
@@ -152,20 +159,41 @@ const syncChildren = async (Model, companyId, rows, userId, { updateOrder } = {}
         Object.keys($unset).length ? { $set, $unset } : { $set },
         { runValidators: true }
       );
+
+      const before = existingById.get(String(_id));
+      const after = { ...before, ...$set };
+      for (const key of Object.keys($unset)) delete after[key];
+      changes.updated.push({ before, after });
     }
 
     const inserts = rows
       .filter((row) => !row._id)
       .map(({ _id, ...data }) => ({ ...data, company: companyId, createdBy: userId, updatedBy: userId }));
 
-    if (inserts.length) await Model.insertMany(inserts);
+    if (inserts.length) {
+      const created = await Model.insertMany(inserts);
+      changes.created = created.map((doc) => doc.toObject());
+    }
   } catch (error) {
     if (error.code === 11000) {
       throw httpError(409, "Two rows have the same number. Remove the duplicate and save again.");
     }
     throw error;
   }
+
+  return changes;
 };
+
+// Audit entries for the result of syncChildren.
+export const childAuditEntries = (entity, changes, fields, label) => [
+  ...changes.created.flatMap((after) => recordEntries({ entity, before: null, after, fields, label })),
+  ...changes.updated.flatMap(({ before, after }) => recordEntries({ entity, before, after, fields, label })),
+  ...changes.deleted.flatMap((before) => recordEntries({ entity, before, after: null, fields, label })),
+];
+
+// Snapshot of plain values before a company save (for the audit diff).
+const snapshot = (company, fields) =>
+  Object.fromEntries(fields.map((field) => [field, company.get ? company.get(field) : company[field]]));
 
 // --------------------------------------------------
 // Profile status inputs (counts and issues per company)
@@ -176,17 +204,64 @@ export const loadProfileRelated = async (companies) => {
   const related = new Map(
     companies.map((company) => [
       String(company._id),
-      { addressCount: 0, tanCount: 0, registrationCount: 0, attention: { basic: [], legal: [], tax: [] } },
+      {
+        addressCount: 0,
+        tanCount: 0,
+        registrationCount: 0,
+        bankAccountCount: 0,
+        portalCount: 0,
+        attention: { basic: [], legal: [], tax: [], bank: [], portals: [] },
+      },
     ])
   );
 
   if (ids.length === 0) return related;
 
-  const [addresses, tans, registrations] = await Promise.all([
+  const [addresses, tans, registrations, bankAccounts, portals] = await Promise.all([
     CompanyAddress.find({ company: { $in: ids } }).select("company type line1 pin country").lean(),
     CompanyTan.aggregate([{ $match: { company: { $in: ids } } }, { $group: { _id: "$company", count: { $sum: 1 } } }]),
     CompanyRegistration.find({ company: { $in: ids } }).select("company type number validTill status").lean(),
+    CompanyBankAccount.find({ company: { $in: ids } })
+      .select("company approvalStatus verificationStatus isPrimary accountNumberLast4 approvedAt")
+      .lean(),
+    CompanyPortal.find({ company: { $in: ids } }).select("company portal label status").lean(),
   ]);
+
+  // 04 Bank accounts: pending approvals, unverified or failed verification,
+  // and no primary account.
+  const approvedCount = new Map();
+  for (const account of bankAccounts) {
+    const key = String(account.company);
+    const entry = related.get(key);
+    const label = `Account •••• ${account.accountNumberLast4}`;
+    entry.bankAccountCount += 1;
+
+    if (account.approvalStatus === "pending_approval") {
+      entry.attention.bank.push(`${label} has a change waiting for approval.`);
+    } else if (account.approvalStatus === "rejected") {
+      entry.attention.bank.push(`${label} was rejected. Edit and resubmit it, or ignore it.`);
+    }
+    if (account.approvedAt && account.verificationStatus === "pending") {
+      entry.attention.bank.push(`${label} is not verified yet.`);
+    } else if (account.approvedAt && account.verificationStatus === "rejected") {
+      entry.attention.bank.push(`${label} failed verification.`);
+    }
+    if (account.approvedAt) {
+      approvedCount.set(key, (approvedCount.get(key) || 0) + (account.isPrimary ? 1000 : 1));
+    }
+  }
+  for (const [key, score] of approvedCount) {
+    if (score < 1000) related.get(key).attention.bank.push("No approved account is marked as primary.");
+  }
+
+  // 05 Portals.
+  for (const portal of portals) {
+    const entry = related.get(String(portal.company));
+    entry.portalCount += 1;
+    const name = portal.label || portal.portal.toUpperCase();
+    if (portal.status === "needs_update") entry.attention.portals.push(`${name} login needs an update.`);
+    if (portal.status === "pending_verification") entry.attention.portals.push(`${name} login is waiting for verification.`);
+  }
 
   for (const address of addresses) {
     const entry = related.get(String(address.company));
@@ -362,6 +437,8 @@ export const saveBasicSection = async (companyId, body = {}, userId) => {
 
   if (Object.keys(errors).length) throw fieldErrors(errors);
 
+  const before = snapshot(company, BASIC_AUDIT_FIELDS);
+
   Object.assign(company, {
     name,
     entityType,
@@ -375,8 +452,29 @@ export const saveBasicSection = async (companyId, body = {}, userId) => {
   });
 
   await company.save();
+  await writeAudit(
+    company._id,
+    userId,
+    diffEntries({
+      entity: "company",
+      entityId: company._id,
+      entityLabel: "Basic info",
+      before,
+      after: snapshot(company, BASIC_AUDIT_FIELDS),
+      fields: BASIC_AUDIT_FIELDS,
+    })
+  );
   return getCompanyResponse(company._id);
 };
+
+const BASIC_AUDIT_FIELDS = [
+  "name",
+  "entityType",
+  "registrationNumber",
+  "companyStatus",
+  "registrationProofDocument",
+  "logoDocument",
+];
 
 // --------------------------------------------------
 // 02 Legal & addresses
@@ -384,6 +482,10 @@ export const saveBasicSection = async (companyId, body = {}, userId) => {
 
 const ADDRESS_LIMITS = { line1: 200, line2: 200, country: 100, state: 100, district: 100, city: 100 };
 const ADDRESS_COPY_FIELDS = ["line1", "line2", "country", "state", "district", "city", "pin"];
+const LEGAL_AUDIT_FIELDS = ["legalName", "tradeName", "incorporationDate"];
+const TAX_AUDIT_FIELDS = ["pan", "lin", "udyam"];
+const TAN_AUDIT_FIELDS = ["tan", "deductionPoint", "location", "status", "document"];
+const REGISTRATION_AUDIT_FIELDS = ["type", "number", "state", "location", "gstType", "validFrom", "validTill", "status", "document"];
 
 export const getLegalSection = async (companyId, userId) => {
   const company = await findCompanyOr404(companyId);
@@ -468,6 +570,7 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
 
   if (Object.keys(errors).length) throw fieldErrors(errors);
 
+  const before = snapshot(company, LEGAL_AUDIT_FIELDS);
   company.legalName = legalName;
   company.tradeName = tradeName;
   company.incorporationDate = incorporationDate;
@@ -475,9 +578,21 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
   await company.save();
 
   // Move "registered" away from an old row before giving it to another.
-  await syncChildren(CompanyAddress, company._id, rows, userId, {
+  const changes = await syncChildren(CompanyAddress, company._id, rows, userId, {
     updateOrder: (a, b) => (a.type === "registered") - (b.type === "registered"),
   });
+
+  await writeAudit(company._id, userId, [
+    ...diffEntries({
+      entity: "company",
+      entityId: company._id,
+      entityLabel: "Legal & addresses",
+      before,
+      after: snapshot(company, LEGAL_AUDIT_FIELDS),
+      fields: LEGAL_AUDIT_FIELDS,
+    }),
+    ...childAuditEntries("address", changes, [...ADDRESS_COPY_FIELDS, "type", "sameAsRegistered"], (a) => a.type),
+  ]);
 
   return {
     company: await getCompanyResponse(company._id),
@@ -640,14 +755,33 @@ export const saveTaxSection = async (companyId, body = {}, userId) => {
 
   if (Object.keys(errors).length) throw fieldErrors(errors);
 
+  const before = snapshot(company, TAX_AUDIT_FIELDS);
   company.pan = pan.value;
   company.lin = lin;
   company.udyam = udyam.value;
   company.updatedBy = userId;
   await company.save();
 
-  await syncChildren(CompanyTan, company._id, tans, userId);
-  await syncChildren(CompanyRegistration, company._id, registrations, userId);
+  const tanChanges = await syncChildren(CompanyTan, company._id, tans, userId);
+  const registrationChanges = await syncChildren(CompanyRegistration, company._id, registrations, userId);
+
+  await writeAudit(company._id, userId, [
+    ...diffEntries({
+      entity: "company",
+      entityId: company._id,
+      entityLabel: "Tax & registrations",
+      before,
+      after: snapshot(company, TAX_AUDIT_FIELDS),
+      fields: TAX_AUDIT_FIELDS,
+    }),
+    ...childAuditEntries("tan", tanChanges, TAN_AUDIT_FIELDS, (t) => t.tan),
+    ...childAuditEntries(
+      "registration",
+      registrationChanges,
+      REGISTRATION_AUDIT_FIELDS,
+      (r) => `${REGISTRATION_LABELS[r.type] || "Registration"} ${r.number}`
+    ),
+  ]);
 
   return {
     company: await getCompanyResponse(company._id),
