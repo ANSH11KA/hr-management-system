@@ -142,7 +142,7 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
   const pending = account.approvalStatus === "pending_approval";
   const ownRequest = sameUser(account.requestedBy, me);
   const canReview = canApprove && pending && !ownRequest;
-  const canVerify = canApprove && !account.isNew && account.verificationStatus !== "verified" && !pending;
+  const canVerify = canApprove && !ownRequest && !account.isNew && account.verificationStatus !== "verified" && !pending;
 
   return (
     <article className="card flex flex-col gap-4 p-5" aria-label={`${account.bankName || account.ifsc} ${account.accountNumberMasked}`}>
@@ -210,6 +210,9 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
           </p>
         )}
         {pending && ownRequest && canApprove && <p>Another approver has to review your request.</p>}
+        {!pending && ownRequest && canApprove && !account.isNew && account.verificationStatus !== "verified" && (
+          <p>You submitted the last change, so another approver has to verify this account.</p>
+        )}
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">

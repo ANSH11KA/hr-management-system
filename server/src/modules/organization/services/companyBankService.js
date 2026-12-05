@@ -132,13 +132,25 @@ const getPublicAccount = async (companyId, accountId) =>
 // Maker-checker rule (pure, tested)
 // --------------------------------------------------
 
+export const MAKER_CHECKER_MESSAGE = "You submitted this change, so someone else has to approve or reject it.";
+
+// The person who submitted the latest change can't approve, reject or
+// verify it. requestedBy stays on the account after approval.
+export const assertNotRequester = (account, userId) => {
+  if (sameId(account.requestedBy, userId)) throw httpError(403, MAKER_CHECKER_MESSAGE);
+};
+
 export const assertCanReview = (account, userId) => {
   if (account.approvalStatus !== "pending_approval" || !account.pendingChange) {
     throw httpError(409, "There is no change waiting for approval on this account.");
   }
-  if (sameId(account.requestedBy, userId)) {
-    throw httpError(403, "You submitted this change, so someone else has to approve or reject it.");
-  }
+  assertNotRequester(account, userId);
+};
+
+// Manual penny-drop result (pure checks, tested).
+export const assertCanVerify = (account, userId) => {
+  if (!account.approvedAt) throw httpError(409, "Approve the account before verifying it.");
+  assertNotRequester(account, userId);
 };
 
 // --------------------------------------------------
@@ -489,7 +501,7 @@ export const rejectBankAccount = async (companyId, accountId, userId, reason) =>
 export const verifyBankAccountManually = async (companyId, accountId, userId, body = {}) => {
   const { company, account } = await loadForReview(companyId, accountId);
 
-  if (!account.approvedAt) throw httpError(409, "Approve the account before verifying it.");
+  assertCanVerify(account, userId);
   if (!["verified", "rejected"].includes(body.status)) throw httpError(400, "Choose verified or failed.");
 
   const before = account.verificationStatus;

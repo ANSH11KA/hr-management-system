@@ -10,7 +10,7 @@ const SOURCE_LABELS = {
 
 // Shows OCR progress, errors and the review table.
 // ocr: the useOcr() object. rows: review rows, or null before reading.
-export default function OcrPanel({ ocr, rows, onApply, onDiscard }) {
+export default function OcrPanel({ ocr, rows, onApply, onDiscard, note }) {
   if (ocr.status === "reading") {
     return (
       <div role="status" className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
@@ -42,6 +42,7 @@ export default function OcrPanel({ ocr, rows, onApply, onDiscard }) {
         sourceLabel={SOURCE_LABELS[ocr.source]}
         onApply={onApply}
         onDiscard={onDiscard}
+        note={note}
       />
     );
   }

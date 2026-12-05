@@ -104,10 +104,11 @@ export const findLegalName = (text) => {
 // Numeric (25/06/2019), named month (25 June 2019, June 25, 2019) and the
 // MCA certificate wording ("this Twenty fifth day of June Two thousand
 // nineteen"). Prefers a date close after "incorporat".
-export const findIncorporationDate = (text) => {
-  const source = upper(String(text || "").replace(/\s+/g, " "));
-  const monthNames = Object.keys(MONTHS).join("|");
+const MONTH_NAMES = Object.keys(MONTHS).join("|");
 
+// Every date found in `source` (upper case, single spaces), first one first.
+export const datesIn = (source) => {
+  const monthNames = MONTH_NAMES;
   const finders = [
     (s) => {
       const m = s.match(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/);
@@ -132,17 +133,40 @@ export const findIncorporationDate = (text) => {
     },
   ];
 
+  return finders
+    .map((find) => find(source))
+    .filter((result) => result?.date)
+    .sort((a, b) => a.index - b.index);
+};
+
+const normaliseText = (text) => upper(String(text || "").replace(/\s+/g, " "));
+
+export const findIncorporationDate = (text) => {
+  const source = normaliseText(text);
   const keywordAt = source.indexOf("INCORPORAT");
   const windows = keywordAt >= 0 ? [source.slice(keywordAt), source] : [source];
 
   for (const window of windows) {
-    const found = finders
-      .map((find) => find(window))
-      .filter((result) => result?.date)
-      .sort((a, b) => a.index - b.index);
+    const found = datesIn(window);
     if (found.length) return found[0].date;
   }
 
+  return "";
+};
+
+// First date within `range` characters after any keyword (in keyword
+// order), or "".
+export const findDateNear = (text, keywords, range = 80) => {
+  const source = normaliseText(text);
+  for (const keyword of keywords) {
+    let at = source.indexOf(keyword);
+    while (at !== -1) {
+      const start = at + keyword.length;
+      const found = datesIn(source.slice(start, start + range));
+      if (found.length) return found[0].date;
+      at = source.indexOf(keyword, start);
+    }
+  }
   return "";
 };
 

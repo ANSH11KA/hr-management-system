@@ -119,8 +119,17 @@ export const updateDocument = async (companyId, documentId, body = {}, userId) =
   return document;
 };
 
+export const UPLOADER_REVIEW_MESSAGE = "You uploaded this document, so someone else has to verify or reject it.";
+
+// Pure, tested: the uploader can't review their own document.
+export const assertCanReviewDocument = (document, userId) => {
+  const uploader = document.uploadedBy?._id || document.uploadedBy;
+  if (uploader && userId && String(uploader) === String(userId)) throw httpError(403, UPLOADER_REVIEW_MESSAGE);
+};
+
 export const reviewDocument = async (companyId, documentId, body = {}, userId) => {
   const { company, document } = await loadDocument(companyId, documentId);
+  assertCanReviewDocument(document, userId);
   const status = body.status;
   if (!["verified", "rejected", "pending"].includes(status)) throw httpError(400, "Choose verified, rejected or pending.");
 

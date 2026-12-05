@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { FileText, Search, Trash2, X } from "lucide-react";
+import { FileText, ScanText, Search, Trash2, X } from "lucide-react";
+
+import { useAuth } from "../../../../../hooks/useAuth";
+import useOcr from "../../../../../hooks/useOcr";
 
 import ChipFilter from "../../../../../components/form/ChipFilter";
 import DataTable from "../../../../../components/form/DataTable";
@@ -10,6 +13,7 @@ import StatusBadge from "../../../../../components/shared/StatusBadge";
 import Alert from "../../../../../components/shared/Alert";
 import { errMsg } from "../../../../../api";
 import DocumentButton from "./DocumentButton";
+import OcrPanel from "./OcrPanel";
 import useSectionBridge from "../../../hooks/useSectionBridge";
 import {
   deleteCompanyDocument,
@@ -21,6 +25,8 @@ import {
 } from "../../../services/companyProfileService";
 import { getCompany } from "../../../services/organizationService";
 import { DOCUMENT_CATEGORIES, DOCUMENT_STATUSES, labelOf } from "../../../config/companyOptions";
+import { extractDocumentFields } from "../../../utils/companyDocumentOcr.js";
+import { validateGstin, validatePan, validateTan } from "../../../utils/companyValidators.js";
 
 // 08 Documents (spec §4/08): the single file store. Uploads, metadata,
 // verify/reject and deleting files nothing uses. Each action saves at once.
@@ -48,6 +54,36 @@ const newKey = () => crypto.randomUUID();
 
 const toQueued = (file) => ({ key: newKey(), file, category: "other", number: "", issuedOn: "", expiresOn: "" });
 
+// Values read from a queued file, as OcrReviewTable rows. Only fields that
+// were found are listed; numbers with a known format are validated.
+const NUMBER_CHECKS = { gst_certificate: validateGstin, pan_card: (value) => validatePan(value), tan_certificate: validateTan };
+
+const documentOcrRows = (fields, item) => {
+  const rows = [];
+  if (fields.category) {
+    rows.push({
+      field: "category",
+      label: "Category",
+      extracted: fields.category,
+      extractedLabel: labelOf(DOCUMENT_CATEGORIES, fields.category),
+      current: item.category === "other" ? "" : item.category,
+      currentLabel: item.category === "other" ? "" : labelOf(DOCUMENT_CATEGORIES, item.category),
+    });
+  }
+  if (fields.number) {
+    const check = NUMBER_CHECKS[fields.category || item.category];
+    const result = check ? check(fields.number) : { ok: true };
+    rows.push({ field: "number", label: "Number", extracted: fields.number, current: item.number, error: result.ok ? undefined : result.error });
+  }
+  if (fields.issuedOn) {
+    rows.push({ field: "issuedOn", label: "Issued", extracted: fields.issuedOn, extractedLabel: formatDate(fields.issuedOn), current: item.issuedOn, currentLabel: item.issuedOn && formatDate(item.issuedOn) });
+  }
+  if (fields.expiresOn) {
+    rows.push({ field: "expiresOn", label: "Expires", extracted: fields.expiresOn, extractedLabel: formatDate(fields.expiresOn), current: item.expiresOn, currentLabel: item.expiresOn && formatDate(item.expiresOn) });
+  }
+  return rows;
+};
+
 const matchesStatus = (filter, document) => {
   if (filter === "all") return true;
   if (filter === "not_linked") return document.notLinked;
@@ -65,6 +101,14 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
   const [busyId, setBusyId] = useState(null);
   const [editing, setEditing] = useState(null);
   const [editErrors, setEditErrors] = useState({});
+  const ocr = useOcr();
+  // Queue item being read, and its review rows.
+  const [ocrTarget, setOcrTarget] = useState(null);
+  const [ocrRows, setOcrRows] = useState(null);
+  const { user } = useAuth();
+  const me = String(user?.id || user?._id || "");
+  // The uploader cannot verify or reject their own document.
+  const uploadedByMe = (document) => Boolean(me) && String(document.uploadedBy?._id || document.uploadedBy || "") === me;
 
   const reload = () =>
     listCompanyDocuments(company._id)
@@ -85,6 +129,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
   const dirty = queue.length > 0 || Boolean(editing);
 
   const clearPending = () => {
+    closeOcr();
     setQueue([]);
     setEditing(null);
     setEditErrors({});
@@ -252,6 +297,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
       align: "right",
       render: (document) => {
         const busy = busyId === document._id;
+        const ownUpload = uploadedByMe(document);
         return (
           <div className="flex justify-end gap-1.5">
             <button
@@ -265,12 +311,17 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
             >
               Edit
             </button>
-            {document.status !== "verified" && (
+            {ownUpload && document.status === "pending" && (
+              <span className="self-center text-xs text-slate-400" title="You uploaded this document, so someone else has to verify or reject it.">
+                Awaiting another reviewer
+              </span>
+            )}
+            {!ownUpload && document.status !== "verified" && (
               <button type="button" className="btn-secondary h-8 px-2.5 text-xs" disabled={busy} onClick={() => act(document, "verified")}>
                 Verify
               </button>
             )}
-            {document.status !== "rejected" && (
+            {!ownUpload && document.status !== "rejected" && (
               <button type="button" className="btn-secondary h-8 px-2.5 text-xs" disabled={busy} onClick={() => act(document, "rejected")}>
                 Reject
               </button>
@@ -293,9 +344,36 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
     },
   ];
 
-  if (loadError) return <Alert msg={{ type: "error", text: loadError }} />;
-
   const updateQueued = (key, patch) => setQueue((current) => current.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+
+  const closeOcr = () => {
+    ocr.reset();
+    setOcrTarget(null);
+    setOcrRows(null);
+  };
+
+  // Reads one queued file. Suggestions only fill that file's fields after Apply.
+  const readQueued = async (item) => {
+    setOcrTarget(item.key);
+    setOcrRows(null);
+    const text = await ocr.run(item.file);
+    if (text === null) return;
+    setOcrRows(documentOcrRows(extractDocumentFields(text), item));
+  };
+
+  const addFiles = (files) => {
+    const items = files.map(toQueued);
+    setQueue((current) => [...current, ...items]);
+    // One file at a time is read straight away; with several, pick one.
+    if (items.length === 1 && ocr.status !== "reading") readQueued(items[0]);
+  };
+
+  const removeQueued = (key) => {
+    if (key === ocrTarget) closeOcr();
+    setQueue((current) => current.filter((entry) => entry.key !== key));
+  };
+
+  if (loadError) return <Alert msg={{ type: "error", text: loadError }} />;
 
   return (
     <div className="space-y-6">
@@ -311,7 +389,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
           multiple
           value={[]}
           prompt="Drop documents here"
-          onChange={(files) => setQueue((current) => [...current, ...files.map(toQueued)])}
+          onChange={addFiles}
           onError={(text) => setNotice({ type: "error", text })}
         />
 
@@ -327,12 +405,35 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
                     type="button"
                     aria-label={`Remove ${item.file.name}`}
                     className="rounded p-1 text-slate-400 hover:bg-slate-100"
-                    onClick={() => setQueue((current) => current.filter((entry) => entry.key !== item.key))}
+                    onClick={() => removeQueued(item.key)}
                   >
                     <X size={16} aria-hidden="true" />
                   </button>
                 </div>
                 {item.error && <p className="mb-2 text-xs text-red-700">{item.error}</p>}
+                {ocrTarget === item.key ? (
+                  <div className="mb-4">
+                    <OcrPanel
+                      ocr={ocr}
+                      rows={ocrRows}
+                      note="Nothing is uploaded until you apply and then upload the file."
+                      onApply={(values) => {
+                        updateQueued(item.key, values);
+                        closeOcr();
+                      }}
+                      onDiscard={closeOcr}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-indigo-700 hover:underline disabled:opacity-50"
+                    disabled={ocr.status === "reading" || uploading}
+                    onClick={() => readQueued(item)}
+                  >
+                    <ScanText size={15} aria-hidden="true" /> Read details from the document
+                  </button>
+                )}
                 <FieldGrid>
                   <FormField
                     id={`${item.key}-category`}
@@ -362,7 +463,15 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
               </div>
             ))}
             <div className="flex justify-end gap-2">
-              <button type="button" className="btn-secondary h-10" disabled={uploading} onClick={() => setQueue([])}>
+              <button
+                type="button"
+                className="btn-secondary h-10"
+                disabled={uploading}
+                onClick={() => {
+                  closeOcr();
+                  setQueue([]);
+                }}
+              >
                 Clear
               </button>
               <button type="button" className="btn-primary h-10" disabled={uploading} onClick={uploadQueue}>

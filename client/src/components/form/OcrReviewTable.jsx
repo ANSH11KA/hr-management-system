@@ -3,7 +3,9 @@ import { useState } from "react";
 import StatusBadge from "../shared/StatusBadge";
 
 // Review values read from a document before they touch the form (spec §3).
-// rows: [{ field, label, extracted, current, error? }]
+// rows: [{ field, label, extracted, current, error?, extractedLabel?, currentLabel? }]
+//   extractedLabel / currentLabel: optional display text (e.g. an option label
+//   for a select value); comparison and onApply use the raw values.
 //   error: the extracted value failed validation; it cannot be applied.
 // onApply({ field: extracted, ... }) gets only the ticked rows.
 // Nothing is saved: applying fills the form, and the section's Save does the rest.
@@ -18,7 +20,13 @@ const resultOf = (row) => {
   return { value: "differs", label: "Differs", tone: "warn" };
 };
 
-export default function OcrReviewTable({ rows, onApply, onDiscard, sourceLabel }) {
+export default function OcrReviewTable({
+  rows,
+  onApply,
+  onDiscard,
+  sourceLabel,
+  note = "Nothing is saved until you apply and then save the section.",
+}) {
   const applicable = (row) => !row.error && !same(row.current, row.extracted);
 
   // New values are ticked by default; values that differ from what is
@@ -49,7 +57,7 @@ export default function OcrReviewTable({ rows, onApply, onDiscard, sourceLabel }
           Values found in the document
           {sourceLabel && <span className="ml-2 text-xs font-normal text-slate-500">{sourceLabel}</span>}
         </p>
-        <p className="text-xs text-slate-500">Nothing is saved until you apply and then save the section.</p>
+        <p className="text-xs text-slate-500">{note}</p>
       </div>
 
       <div className="overflow-x-auto">
@@ -86,10 +94,10 @@ export default function OcrReviewTable({ rows, onApply, onDiscard, sourceLabel }
                     </label>
                   </td>
                   <td className="px-4 py-2.5">
-                    <span className="font-mono text-[13px] text-slate-900">{row.extracted}</span>
+                    <span className="font-mono text-[13px] text-slate-900">{row.extractedLabel ?? row.extracted}</span>
                     {row.error && <p className="mt-0.5 max-w-xs text-xs text-red-700">{row.error}</p>}
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-[13px] text-slate-600">{row.current || "—"}</td>
+                  <td className="px-4 py-2.5 font-mono text-[13px] text-slate-600">{row.currentLabel || row.current || "—"}</td>
                   <td className="px-4 py-2.5">
                     <StatusBadge value={result.value} label={result.label} tone={result.tone} />
                   </td>
