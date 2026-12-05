@@ -78,14 +78,11 @@ const SECTION_RULES = {
     ],
   },
   documents: { required: {}, optional: [(c, r) => r.documentCount] },
+  // Every Settings field has a default, so the section only counts as
+  // started once someone has saved it.
   settings: {
     required: {},
-    optional: [
-      (c) => c.currency,
-      (c) => c.timezone,
-      (c) => c.workingDays,
-      (c) => c.description,
-    ],
+    optional: [(c) => c.settingsSavedAt],
   },
 };
 

@@ -13,6 +13,10 @@ import LegalSection from "../components/companyProfile/sections/LegalSection";
 import TaxSection from "../components/companyProfile/sections/TaxSection";
 import BankSection from "../components/companyProfile/sections/BankSection";
 import PortalSection from "../components/companyProfile/sections/PortalSection";
+import SignatorySection from "../components/companyProfile/sections/SignatorySection";
+import ContactSection from "../components/companyProfile/sections/ContactSection";
+import DocumentsSection from "../components/companyProfile/sections/DocumentsSection";
+import SettingsSection from "../components/companyProfile/sections/SettingsSection";
 import { COMPANY_SECTIONS, companySectionPath, findSection } from "../config/companySections";
 import { getCompany, listCompanies } from "../services/organizationService";
 import { errMsg } from "../../../api";
@@ -32,10 +36,14 @@ const SECTION_COMPONENTS = {
   tax: TaxSection,
   bank: BankSection,
   portals: PortalSection,
+  signatories: SignatorySection,
+  contact: ContactSection,
+  documents: DocumentsSection,
+  settings: SettingsSection,
 };
 
 // Sections with their own per-item actions instead of "Save section".
-const SELF_SAVING = new Set(["bank"]);
+const SELF_SAVING = new Set(["bank", "documents"]);
 
 const UNSAVED_PROMPT = "You have unsaved changes in this section. Leave without saving?";
 const TOTAL = String(COMPANY_SECTIONS.length).padStart(2, "0");

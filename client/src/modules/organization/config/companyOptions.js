@@ -187,3 +187,83 @@ export const PORTAL_STATUSES = [
   { value: "needs_update", label: "Needs update" },
   { value: "inactive", label: "Inactive" },
 ];
+
+// --- 06 Signatories & DSC -------------------------------------------------
+export const SIGNATORY_DESIGNATIONS = [
+  { value: "director", label: "Director" },
+  { value: "managing_director", label: "Managing Director" },
+  { value: "company_secretary", label: "Company Secretary" },
+  { value: "partner", label: "Partner" },
+  { value: "proprietor", label: "Proprietor" },
+  { value: "authorized_representative", label: "Authorized Representative" },
+  { value: "other", label: "Other" },
+];
+
+export const DSC_TYPES = [
+  { value: "class3_signing", label: "Class 3 – Signing" },
+  { value: "class3_encryption", label: "Class 3 – Encryption" },
+  { value: "class3_combo", label: "Class 3 – Combo" },
+];
+
+export const DSC_PORTALS = [
+  { value: "mca", label: "MCA" },
+  { value: "income_tax", label: "Income Tax" },
+  { value: "gst", label: "GST" },
+  { value: "epfo", label: "EPFO" },
+];
+
+// --- 08 Documents --------------------------------------------------------
+export const DOCUMENT_CATEGORIES = [
+  { value: "certificate_of_incorporation", label: "Certificate of Incorporation" },
+  { value: "pan_card", label: "PAN card" },
+  { value: "tan_certificate", label: "TAN certificate" },
+  { value: "gst_certificate", label: "GST certificate" },
+  { value: "moa", label: "MOA" },
+  { value: "aoa", label: "AOA" },
+  { value: "llp_agreement", label: "LLP Agreement" },
+  { value: "partnership_deed", label: "Partnership Deed" },
+  { value: "udyam_certificate", label: "Udyam certificate" },
+  { value: "pf_certificate", label: "PF certificate" },
+  { value: "esic_certificate", label: "ESIC certificate" },
+  { value: "pt_certificate", label: "PT certificate" },
+  { value: "shops_establishment", label: "Shops & Establishment" },
+  { value: "cancelled_cheque", label: "Cancelled cheque" },
+  { value: "board_resolution", label: "Board resolution" },
+  { value: "dsc", label: "DSC" },
+  { value: "other", label: "Other" },
+];
+
+export const DOCUMENT_STATUSES = [
+  { value: "all", label: "All" },
+  { value: "pending", label: "Pending" },
+  { value: "verified", label: "Verified" },
+  { value: "rejected", label: "Rejected" },
+  { value: "expiring", label: "Expiring" },
+  { value: "expired", label: "Expired" },
+  { value: "not_linked", label: "Not linked" },
+];
+
+// --- 09 Settings ---------------------------------------------------------
+export const COUNTRIES = ["India", "United States", "United Kingdom", "Singapore", "United Arab Emirates", "Australia", "Canada", "Germany"];
+export const CURRENCIES = ["INR", "USD", "GBP", "EUR", "SGD", "AED", "AUD", "CAD"];
+export const TIME_ZONES = [
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Asia/Singapore",
+  "Europe/London",
+  "Europe/Berlin",
+  "America/New_York",
+  "America/Chicago",
+  "America/Los_Angeles",
+  "Australia/Sydney",
+  "UTC",
+];
+export const DATE_FORMATS = ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"];
+export const LANGUAGES = [
+  { value: "en", label: "English" },
+  { value: "hi", label: "Hindi" },
+];
+export const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+].map((label, index) => ({ value: index + 1, label }));

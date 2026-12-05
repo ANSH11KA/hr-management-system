@@ -223,3 +223,49 @@ export const validateRegistrationNumber = (input, entityType) => {
   if (value.length > 60) return fail("Registration number must not exceed 60 characters.");
   return ok(value);
 };
+
+// --------------------------------------------------
+// Contact details (07 Contact info, 06 Signatories, 05 Portals)
+// --------------------------------------------------
+
+export const validateEmail = (input) => {
+  const value = String(input ?? "").trim().toLowerCase();
+  if (!value) return ok("");
+  if (value.length > 160) return fail("Email must not exceed 160 characters.");
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? ok(value) : fail("Enter a valid email address.");
+};
+
+// Indian mobile: 10 digits starting 6-9, optional +91 / 91 / 0 prefix.
+// Returned as the 10 digits.
+export const validateMobile = (input) => {
+  const value = String(input ?? "").replace(/[\s()-]/g, "");
+  if (!value) return ok("");
+  const match = value.match(/^(?:\+?91|0)?([6-9]\d{9})$/);
+  return match ? ok(match[1]) : fail("Enter a 10-digit mobile number starting with 6, 7, 8 or 9.");
+};
+
+// Landline, mobile or fax: digits with an optional leading +, 8 to 15 digits.
+export const validatePhone = (input) => {
+  const raw = String(input ?? "").trim();
+  if (!raw) return ok("");
+  const value = raw.replace(/[\s()-]/g, "");
+  return /^\+?\d{8,15}$/.test(value) ? ok(raw.replace(/\s+/g, " ")) : fail("Enter a valid phone number (8 to 15 digits).");
+};
+
+// Website: http(s) URL; "example.com" becomes "https://example.com".
+export const validateWebsite = (input) => {
+  const raw = String(input ?? "").trim();
+  if (!raw) return ok("");
+  const value = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+  if (value.length > 200) return fail("Website must not exceed 200 characters.");
+  return /^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/\S*)?$/i.test(value)
+    ? ok(value)
+    : fail("Enter a website such as https://example.com.");
+};
+
+// Signatory PAN. Directors, managing directors, company secretaries and
+// proprietors are individuals, so the 4th character must be "P".
+const INDIVIDUAL_DESIGNATIONS = ["director", "managing_director", "company_secretary", "proprietor"];
+
+export const validateSignatoryPan = (input, designation) =>
+  validatePan(input, INDIVIDUAL_DESIGNATIONS.includes(designation) ? "proprietorship" : undefined);

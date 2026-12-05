@@ -22,6 +22,32 @@ import * as bankService from "../services/companyBankService.js";
 import { getPortalSection, savePortalSection } from "../services/companyPortalService.js";
 import { listAudit, writeAudit } from "../services/companyAuditService.js";
 import { lookupIfsc } from "../services/ifscLookup.js";
+import * as documentService from "../services/companyDocumentService.js";
+import { COMPANY_DOCUMENT_DIR } from "../services/companyDocumentService.js";
+import * as sectionsService from "../services/companySectionsService.js";
+
+// --------------------------------------------------
+// 06 Signatories, 07 Contact, 09 Settings
+// --------------------------------------------------
+
+export const getSignatories = wrap(async (req, res) => {
+  res.json(await sectionsService.getSignatorySection(req.params.id));
+});
+
+export const saveSignatories = wrap(async (req, res) => {
+  const result = await sectionsService.saveSignatorySection(req.params.id, req.body, req.user._id);
+  res.json({ message: "Signatories saved.", ...result });
+});
+
+export const saveContact = wrap(async (req, res) => {
+  const company = await sectionsService.saveContactSection(req.params.id, req.body, req.user._id);
+  res.json({ message: "Contact info saved.", company });
+});
+
+export const saveSettings = wrap(async (req, res) => {
+  const company = await sectionsService.saveSettingsSection(req.params.id, req.body, req.user._id);
+  res.json({ message: "Settings saved.", company });
+});
 
 // --------------------------------------------------
 // 04 Bank accounts, 05 Portals, audit log, IFSC
@@ -77,7 +103,7 @@ export const ifscLookup = wrap(async (req, res) => {
 // Company Profile section endpoints (sections 01-03) and the company
 // document store. Routes: routes/index.js, "ORGANIZATION — COMPANY PROFILE".
 
-export const COMPANY_DOCUMENT_DIR = "company-documents";
+export { COMPANY_DOCUMENT_DIR };
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -114,19 +140,27 @@ export const saveTax = wrap(async (req, res) => {
 // Documents (single file store for the company profile)
 // --------------------------------------------------
 
-const publicDocument = (doc) => ({
-  _id: doc._id,
-  category: doc.category,
-  number: doc.number,
-  issuedOn: doc.issuedOn,
-  expiresOn: doc.expiresOn,
-  status: doc.status,
-  createdAt: doc.createdAt,
-  file: {
-    originalName: doc.file.originalName,
-    mimeType: doc.file.mimeType,
-    size: doc.file.size,
-  },
+export const getDocuments = wrap(async (req, res) => {
+  res.json({ documents: await documentService.listDocuments(req.params.id) });
+});
+
+export const updateDocument = wrap(async (req, res) => {
+  const document = await documentService.updateDocument(req.params.id, req.params.documentId, req.body, req.user._id);
+  res.json({ message: "Document updated.", document: documentService.publicDocument(document), company: await getCompanyResponse(req.params.id) });
+});
+
+export const reviewDocument = wrap(async (req, res) => {
+  const document = await documentService.reviewDocument(req.params.id, req.params.documentId, req.body, req.user._id);
+  res.json({
+    message: document.status === "verified" ? "Document verified." : document.status === "rejected" ? "Document rejected." : "Review cleared.",
+    document: documentService.publicDocument(document),
+    company: await getCompanyResponse(req.params.id),
+  });
+});
+
+export const deleteDocument = wrap(async (req, res) => {
+  const company = await documentService.deleteDocument(req.params.id, req.params.documentId, req.user._id);
+  res.json({ message: "Document deleted.", company });
 });
 
 export const uploadDocument = wrap(async (req, res) => {
@@ -153,11 +187,18 @@ export const uploadDocument = wrap(async (req, res) => {
       dates[field] = value;
     }
 
+    if (dates.issuedOn && dates.expiresOn && dates.expiresOn <= dates.issuedOn) {
+      throw badRequest("The expiry date must be after the issue date.");
+    }
+
     const document = await CompanyDocument.create({
       company: company._id,
       category,
       number,
       ...dates,
+      // 08 Documents uploads are kept for their own sake; everything else is
+      // an attachment of another section.
+      source: req.body.source === "library" ? "library" : "section",
       file: {
         storedName: file.filename,
         // Multer decodes the name as latin1; restore UTF-8.
@@ -182,7 +223,10 @@ export const uploadDocument = wrap(async (req, res) => {
       },
     ]);
 
-    res.status(201).json({ message: "File uploaded.", document: publicDocument(document) });
+    res.status(201).json({
+      message: "File uploaded.",
+      document: documentService.publicDocument(document, { linked: false }),
+    });
   } catch (error) {
     await removeUploadedFile(file);
     throw error;

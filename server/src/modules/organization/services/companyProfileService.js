@@ -7,6 +7,7 @@ import CompanyRegistration from "../models/CompanyRegistration.js";
 import CompanyDocument from "../models/CompanyDocument.js";
 import CompanyBankAccount from "../models/CompanyBankAccount.js";
 import CompanyPortal from "../models/CompanyPortal.js";
+import CompanySignatory from "../models/CompanySignatory.js";
 import Location from "../models/Location.js";
 import { withProfile } from "./companyProfileStatus.js";
 import {
@@ -31,6 +32,7 @@ import {
 } from "../utils/companyValidators.js";
 import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
 import { diffEntries, recordEntries, writeAudit } from "./companyAuditService.js";
+import { daysUntil, documentDisplayStatus, formatDisplayDate } from "../utils/companyExpiry.js";
 
 // Company Profile sections 01-03: loading, validation and saving.
 // Each section saves on its own; required fields do not block a save (the
@@ -42,7 +44,7 @@ const USER_FIELDS = "name email";
 export const DOCUMENT_PUBLIC_FIELDS =
   "category number issuedOn expiresOn status file.originalName file.mimeType file.size createdAt";
 
-const REGISTRATION_LABELS = {
+export const REGISTRATION_LABELS = {
   gstin: "GSTIN",
   pf_establishment: "PF establishment",
   pf_subcode: "PF sub-code",
@@ -75,18 +77,8 @@ const isId = (value) => mongoose.Types.ObjectId.isValid(value) && String(value).
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 
-const daysBetween = (from, to) => {
-  const toUtc = (value) => {
-    const [y, m, d] = value.split("-").map(Number);
-    return Date.UTC(y, m - 1, d);
-  };
-  return Math.round((toUtc(to) - toUtc(from)) / 86400000);
-};
-
-const formatDate = (value) => {
-  const [y, m, d] = value.split("-");
-  return `${d}/${m}/${y}`;
-};
+const daysBetween = (from, to) => daysUntil(to, from);
+const formatDate = formatDisplayDate;
 
 export const findCompanyOr404 = async (companyId) => {
   if (!isId(companyId)) throw httpError(400, "Invalid company ID.");
@@ -96,7 +88,7 @@ export const findCompanyOr404 = async (companyId) => {
 };
 
 // Checks optional ObjectId references; returns { errors } keyed by path.
-const checkRefs = async (Model, companyId, refs, filter = {}) => {
+export const checkRefs = async (Model, companyId, refs, filter = {}) => {
   const ids = [...new Set(refs.filter(({ id }) => id).map(({ id }) => String(id)))];
   const errors = {};
 
@@ -192,8 +184,47 @@ export const childAuditEntries = (entity, changes, fields, label) => [
 ];
 
 // Snapshot of plain values before a company save (for the audit diff).
-const snapshot = (company, fields) =>
+export const snapshot = (company, fields) =>
   Object.fromEntries(fields.map((field) => [field, company.get ? company.get(field) : company[field]]));
+
+// --------------------------------------------------
+// Document references
+// --------------------------------------------------
+
+// Ids of every CompanyDocument referenced by a Company Profile record.
+// CompanyDocument is the only file store (spec §4/08), so these are the
+// places that point into it.
+export const collectLinkedDocumentIds = async (companies) => {
+  const ids = companies.map((company) => company._id);
+  const linked = new Set();
+  const add = (value) => value && linked.add(String(value._id || value));
+
+  for (const company of companies) {
+    add(company.registrationProofDocument);
+    add(company.logoDocument);
+  }
+
+  if (ids.length === 0) return linked;
+
+  const [tans, registrations, accounts, signatories] = await Promise.all([
+    CompanyTan.find({ company: { $in: ids }, document: { $ne: null } }).select("document").lean(),
+    CompanyRegistration.find({ company: { $in: ids }, document: { $ne: null } }).select("document").lean(),
+    CompanyBankAccount.find({ company: { $in: ids } }).select("proofDocument pendingChange.proofDocument").lean(),
+    CompanySignatory.find({ company: { $in: ids }, authorisationDocument: { $ne: null } })
+      .select("authorisationDocument")
+      .lean(),
+  ]);
+
+  for (const tan of tans) add(tan.document);
+  for (const registration of registrations) add(registration.document);
+  for (const account of accounts) {
+    add(account.proofDocument);
+    add(account.pendingChange?.proofDocument);
+  }
+  for (const signatory of signatories) add(signatory.authorisationDocument);
+
+  return linked;
+};
 
 // --------------------------------------------------
 // Profile status inputs (counts and issues per company)
@@ -210,14 +241,16 @@ export const loadProfileRelated = async (companies) => {
         registrationCount: 0,
         bankAccountCount: 0,
         portalCount: 0,
-        attention: { basic: [], legal: [], tax: [], bank: [], portals: [] },
+        signatoryCount: 0,
+        documentCount: 0,
+        attention: { basic: [], legal: [], tax: [], bank: [], portals: [], signatories: [], documents: [] },
       },
     ])
   );
 
   if (ids.length === 0) return related;
 
-  const [addresses, tans, registrations, bankAccounts, portals] = await Promise.all([
+  const [addresses, tans, registrations, bankAccounts, portals, signatories, documents, linked] = await Promise.all([
     CompanyAddress.find({ company: { $in: ids } }).select("company type line1 pin country").lean(),
     CompanyTan.aggregate([{ $match: { company: { $in: ids } } }, { $group: { _id: "$company", count: { $sum: 1 } } }]),
     CompanyRegistration.find({ company: { $in: ids } }).select("company type number validTill status").lean(),
@@ -225,7 +258,52 @@ export const loadProfileRelated = async (companies) => {
       .select("company approvalStatus verificationStatus isPrimary accountNumberLast4 approvedAt")
       .lean(),
     CompanyPortal.find({ company: { $in: ids } }).select("company portal label status").lean(),
+    CompanySignatory.find({ company: { $in: ids } }).select("company name dscValidTill").lean(),
+    CompanyDocument.find({ company: { $in: ids }, category: { $ne: "logo" } })
+      .select("company category status expiresOn source file.originalName")
+      .lean(),
+    collectLinkedDocumentIds(companies),
   ]);
+
+  const today = todayStr();
+
+  // 06 Signatories: DSC expiring within 30 days or expired.
+  for (const signatory of signatories) {
+    const entry = related.get(String(signatory.company));
+    entry.signatoryCount += 1;
+    const days = daysUntil(signatory.dscValidTill, today);
+    if (days === null) continue;
+    if (days < 0) entry.attention.signatories.push(`${signatory.name}'s DSC expired on ${formatDate(signatory.dscValidTill)}.`);
+    else if (days <= EXPIRY_WARNING_DAYS) {
+      entry.attention.signatories.push(`${signatory.name}'s DSC expires in ${days} day${days === 1 ? "" : "s"}.`);
+    }
+  }
+
+  // 08 Documents: expired, expiring, rejected and unlinked section uploads.
+  const unlinked = new Map();
+  for (const document of documents) {
+    const key = String(document.company);
+    const entry = related.get(key);
+    entry.documentCount += 1;
+    const name = document.file?.originalName || "A document";
+    const status = documentDisplayStatus(document, today);
+    if (status === "expired") entry.attention.documents.push(`${name} expired on ${formatDate(document.expiresOn)}.`);
+    else if (status === "expiring") {
+      const days = daysUntil(document.expiresOn, today);
+      entry.attention.documents.push(`${name} expires in ${days} day${days === 1 ? "" : "s"}.`);
+    } else if (status === "rejected") entry.attention.documents.push(`${name} was rejected. Replace or delete it.`);
+
+    if (document.source !== "library" && !linked.has(String(document._id))) {
+      unlinked.set(key, (unlinked.get(key) || 0) + 1);
+    }
+  }
+  for (const [key, count] of unlinked) {
+    related
+      .get(key)
+      .attention.documents.push(
+        `${count} uploaded file${count === 1 ? " is" : "s are"} not linked to any record. Delete ${count === 1 ? "it" : "them"} or keep as needed.`
+      );
+  }
 
   // 04 Bank accounts: pending approvals, unverified or failed verification,
   // and no primary account.
@@ -281,7 +359,6 @@ export const loadProfileRelated = async (companies) => {
 
   for (const { _id, count } of tans) related.get(String(_id)).tanCount = count;
 
-  const today = todayStr();
   const companyById = new Map(companies.map((company) => [String(company._id), company]));
 
   for (const registration of registrations) {

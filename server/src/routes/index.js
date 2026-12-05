@@ -882,6 +882,36 @@ r.post(
 r.get("/organization/companies/:id/portals", protect, hrOnly, manageCompany, companyProfile.getPortals);
 r.put("/organization/companies/:id/portals", protect, hrOnly, manageCompany, companyProfile.savePortals);
 
+// 06 Signatories, 07 Contact, 09 Settings.
+r.get("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.getSignatories);
+r.put("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.saveSignatories);
+r.put("/organization/companies/:id/contact", protect, hrOnly, manageCompany, companyProfile.saveContact);
+r.put("/organization/companies/:id/settings", protect, hrOnly, manageCompany, companyProfile.saveSettings);
+
+// 08 Documents (upload and file download are above).
+r.get("/organization/companies/:id/documents", protect, hrOnly, manageCompany, companyProfile.getDocuments);
+r.put(
+  "/organization/companies/:id/documents/:documentId",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.updateDocument
+);
+r.post(
+  "/organization/companies/:id/documents/:documentId/review",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.reviewDocument
+);
+r.delete(
+  "/organization/companies/:id/documents/:documentId",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.deleteDocument
+);
+
 // Audit log.
 r.get("/organization/companies/:id/audit", protect, hrOnly, manageCompany, companyProfile.getAuditLog);
 // =====================================

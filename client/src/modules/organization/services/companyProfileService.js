@@ -79,3 +79,39 @@ export const savePortalSection = async (companyId, payload) =>
 // --- Audit log -------------------------------------------------------------
 export const getAuditLog = async (companyId, { before } = {}) =>
   (await api.get(`${companyUrl(companyId)}/audit`, { params: before ? { before } : {} })).data;
+
+// --- 06 Signatories, 07 Contact, 09 Settings --------------------------------
+export const getSignatorySection = async (companyId) => (await api.get(`${companyUrl(companyId)}/signatories`)).data;
+
+export const saveSignatorySection = async (companyId, payload) =>
+  (await api.put(`${companyUrl(companyId)}/signatories`, payload)).data;
+
+export const saveContactSection = async (companyId, payload) =>
+  (await api.put(`${companyUrl(companyId)}/contact`, payload)).data.company;
+
+export const saveSettingsSection = async (companyId, payload) =>
+  (await api.put(`${companyUrl(companyId)}/settings`, payload)).data.company;
+
+// --- 08 Documents ------------------------------------------------------------
+export const listCompanyDocuments = async (companyId) => (await api.get(`${companyUrl(companyId)}/documents`)).data.documents;
+
+// Upload into the document library (08), with optional metadata.
+export const uploadLibraryDocument = async (companyId, file, { category, number, issuedOn, expiresOn } = {}) => {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("category", category || "other");
+  form.append("source", "library");
+  if (number) form.append("number", number);
+  if (issuedOn) form.append("issuedOn", issuedOn);
+  if (expiresOn) form.append("expiresOn", expiresOn);
+  return (await api.post(`${companyUrl(companyId)}/documents`, form)).data.document;
+};
+
+export const updateCompanyDocument = async (companyId, documentId, payload) =>
+  (await api.put(`${companyUrl(companyId)}/documents/${documentId}`, payload)).data;
+
+export const reviewCompanyDocument = async (companyId, documentId, payload) =>
+  (await api.post(`${companyUrl(companyId)}/documents/${documentId}/review`, payload)).data;
+
+export const deleteCompanyDocument = async (companyId, documentId) =>
+  (await api.delete(`${companyUrl(companyId)}/documents/${documentId}`)).data;

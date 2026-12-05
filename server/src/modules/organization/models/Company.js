@@ -145,6 +145,29 @@ const companySchema = new mongoose.Schema(
     lin: { type: String, trim: true, uppercase: true, default: "" },
     udyam: { type: String, trim: true, uppercase: true, default: "" },
 
+    // 07 Contact info. contactEmail (official email), phone and website
+    // above are the existing fields.
+    hrEmail: { type: String, trim: true, lowercase: true, default: "" },
+    financeEmail: { type: String, trim: true, lowercase: true, default: "" },
+    payrollEmail: { type: String, trim: true, lowercase: true, default: "" },
+    alternatePhone: { type: String, trim: true, default: "" },
+    fax: { type: String, trim: true, default: "" },
+    primaryContact: {
+      name: { type: String, trim: true, default: "" },
+      designation: { type: String, trim: true, default: "" },
+    },
+
+    // 09 Settings. timezone, currency and workingDays are above.
+    country: { type: String, trim: true, default: "India" },
+    // 1 = January … 12 = December. Locked to 4 (April) for Indian entities.
+    financialYearStartMonth: { type: Number, min: 1, max: 12, default: 4 },
+    dateFormat: { type: String, enum: ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"], default: "DD/MM/YYYY" },
+    language: { type: String, trim: true, default: "en" },
+    description: { type: String, trim: true, default: "" },
+    // Set on the first Settings save; until then the section is "not started"
+    // even though its fields have defaults.
+    settingsSavedAt: { type: Date, default: null },
+
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

@@ -35,6 +35,14 @@ const companyDocumentSchema = new mongoose.Schema(
       enum: DOCUMENT_STATUSES,
       default: "pending",
     },
+    reviewNote: { type: String, trim: true, default: "" },
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    reviewedAt: { type: Date, default: null },
+
+    // "library": uploaded in 08 Documents and kept for its own sake.
+    // "section" (or missing, for step 3 uploads): uploaded as an attachment
+    // of another section; "Not linked" once nothing references it.
+    source: { type: String, enum: ["library", "section"], default: "section" },
 
     file: {
       storedName: { type: String, required: true },
@@ -65,6 +73,7 @@ const companyDocumentSchema = new mongoose.Schema(
 );
 
 companyDocumentSchema.index({ company: 1, category: 1, createdAt: -1 });
+companyDocumentSchema.index({ expiresOn: 1 }, { name: "company_document_expiry" });
 
 const CompanyDocument =
   mongoose.models.CompanyDocument ||
