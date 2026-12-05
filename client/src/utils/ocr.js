@@ -81,28 +81,54 @@ const renderPage = async (page) => {
   return canvas;
 };
 
-export const extractPdfText = async (file, { onProgress } = {}) => {
-  const pdfjs = await loadPdfjs();
-  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+// Runs a pdf.js cleanup call if it exists, never throwing: a failed
+// cleanup must not throw away text that was already read.
+const safely = async (target, method, ...args) => {
+  try {
+    if (typeof target?.[method] === "function") await target[method](...args);
+  } catch (error) {
+    console.warn(`pdf.js ${method}() failed:`, error);
+  }
+};
+
+// pdf.js 6 (pdfjs-dist 6.5): getDocument() returns a PDFDocumentLoadingTask
+// ({ promise, destroy() }); the PDFDocumentProxy it resolves to has no
+// destroy(), so the document is released through the loading task.
+// Per page: getViewport(), getTextContent() -> { items: [{ str, hasEOL }] },
+// render({ canvas, viewport }).promise and cleanup().
+//
+// options (tests): pdfjs (the module), renderPage(page) -> image,
+// recognize(image, { onProgress }) -> text.
+export const extractPdfText = async (
+  file,
+  { onProgress, pdfjs, renderPage: render = renderPage, recognize = recognizeImage } = {}
+) => {
+  const lib = pdfjs || (await loadPdfjs());
+  const loadingTask = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
 
   try {
+    const pdf = await loadingTask.promise;
     const pageCount = Math.min(pdf.numPages, MAX_PDF_PAGES);
     const parts = [];
     let ocrPages = 0;
 
     for (let number = 1; number <= pageCount; number += 1) {
       const page = await pdf.getPage(number);
-      let text = await pageText(page);
+      try {
+        let text = await pageText(page);
 
-      if (text.replace(/\s/g, "").length < MIN_TEXT_CHARS) {
-        ocrPages += 1;
-        const canvas = await renderPage(page);
-        text = await recognizeImage(canvas, {
-          onProgress: (pct) => onProgress?.(Math.round(((number - 1 + pct / 100) / pageCount) * 100)),
-        });
+        if (text.replace(/\s/g, "").length < MIN_TEXT_CHARS) {
+          ocrPages += 1;
+          const image = await render(page);
+          text = await recognize(image, {
+            onProgress: (pct) => onProgress?.(Math.round(((number - 1 + pct / 100) / pageCount) * 100)),
+          });
+        }
+
+        parts.push(text);
+      } finally {
+        await safely(page, "cleanup");
       }
-
-      parts.push(text);
       onProgress?.(Math.round((number / pageCount) * 100));
     }
 
@@ -114,7 +140,7 @@ export const extractPdfText = async (file, { onProgress } = {}) => {
       ocrPages,
     };
   } finally {
-    await pdf.destroy();
+    await safely(loadingTask, "destroy");
   }
 };
 
