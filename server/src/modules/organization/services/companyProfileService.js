@@ -24,11 +24,11 @@ import {
 } from "../utils/companyProfileConstants.js";
 import {
   normaliseId,
-  validateEsic,
-  validateGstin,
+  validateLin,
   validatePan,
   validatePin,
   validateProofNumber,
+  validateStatutoryRegistration,
   validateTan,
   validateUdyam,
 } from "../utils/companyValidators.js";
@@ -255,7 +255,7 @@ export const loadProfileRelated = async (companies) => {
   const [addresses, tans, registrations, bankAccounts, portals, signatories, documents, linked] = await Promise.all([
     CompanyAddress.find({ company: { $in: ids } }).select("company type line1 pin country").lean(),
     CompanyTan.aggregate([{ $match: { company: { $in: ids } } }, { $group: { _id: "$company", count: { $sum: 1 } } }]),
-    CompanyRegistration.find({ company: { $in: ids } }).select("company type number validTill status").lean(),
+    CompanyRegistration.find({ company: { $in: ids } }).select("company type number state validTill status").lean(),
     CompanyBankAccount.find({ company: { $in: ids } })
       .select("company approvalStatus verificationStatus isPrimary accountNumberLast4 approvedAt status pendingChange.action")
       .lean(),
@@ -391,6 +391,12 @@ export const loadProfileRelated = async (companies) => {
     if (registration.type === "gstin" && company.pan && registration.number.slice(2, 12) !== company.pan) {
       entry.attention.tax.push(`GSTIN ${registration.number} does not match the company PAN.`);
     }
+
+    // Numbers saved before formats were checked per type.
+    if (registration.type !== "gstin" && registration.number) {
+      const format = validateStatutoryRegistration(registration.type, registration.number, { state: registration.state });
+      if (!format.ok) entry.attention.tax.push(`${label}: ${format.error}`);
+    }
   }
 
   // Values that were valid when saved but no longer fit after the entity
@@ -417,6 +423,11 @@ export const loadProfileRelated = async (companies) => {
 
     if (company.pan && company.entityType) {
       const result = validatePan(company.pan, company.entityType);
+      if (!result.ok) entry.attention.tax.push(result.error);
+    }
+
+    if (company.lin) {
+      const result = validateLin(company.lin);
       if (!result.ok) entry.attention.tax.push(result.error);
     }
   }
@@ -758,8 +769,9 @@ export const saveTaxSection = async (companyId, body = {}, userId) => {
   const pan = validatePan(body.pan, company.entityType);
   if (!pan.ok) errors.pan = pan.error;
 
-  const lin = normaliseId(body.lin);
-  if (lin && !/^[A-Z0-9/-]{1,30}$/.test(lin)) errors.lin = "LIN can contain letters, digits, / and - (up to 30).";
+  const linCheck = validateLin(body.lin);
+  if (!linCheck.ok) errors.lin = linCheck.error;
+  const lin = linCheck.ok ? linCheck.value : normaliseId(body.lin);
 
   const udyam = validateUdyam(body.udyam);
   if (!udyam.ok) errors.udyam = udyam.error;
@@ -809,20 +821,15 @@ export const saveTaxSection = async (companyId, body = {}, userId) => {
 
     if (!number) {
       errors[path("number")] = "Enter the registration number.";
-    } else if (type === "gstin") {
-      const result = validateGstin(number, { pan: pan.ok ? pan.value : "" });
+    } else {
+      // Format per type (shared companyValidators.validateStatutoryRegistration).
+      const result = validateStatutoryRegistration(type, number, { state, pan: pan.ok ? pan.value : "" });
       if (result.ok) {
         number = result.value;
-        state = result.stateName;
+        if (type === "gstin") state = result.stateName;
       } else {
         errors[path("number")] = result.error;
       }
-    } else if (type === "esic_employer" || type === "esic_subcode") {
-      const result = validateEsic(number);
-      if (result.ok) number = result.value;
-      else errors[path("number")] = result.error;
-    } else if (number.length > 60) {
-      errors[path("number")] = "Must not exceed 60 characters.";
     }
 
     const key = `${type}:${number}`;

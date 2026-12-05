@@ -121,7 +121,7 @@ const EXPECTED = {
     category: "trust_deed",
     label: "Trust registration no.",
     numberRequired: true,
-    valid: "E-12345 (MUM)",
+    valid: "E-12345/MUM",
     invalid: "x".repeat(61),
     supporting: ["registration_12a", "registration_80g"],
   },
