@@ -76,6 +76,13 @@ const companySchema = new mongoose.Schema(
       country: { type: String, trim: true, default: "India" },
     },
 
+    // Set once the embedded address has been checked and copied (or found
+    // already present). migrateEmbeddedAddress does nothing after that.
+    addressMigratedAt: {
+      type: Date,
+      default: null,
+    },
+
     timezone: {
       type: String,
       trim: true,

@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import User from "../modules/users/models/User.js";
 import Employee from "../modules/employees/models/Employee.js";
 import { getUserPermissionCodes } from "../modules/users/services/permissionService.js";
+import { profileStep } from "../shared/utils/dbProfiler.js";
 
 
 // Authenticate user using JWT
@@ -47,11 +48,18 @@ export const protect = async (req, res, next) => {
       });
     }
 
-    // Find authenticated user
-  const user = await User.findById(decoded.id).populate({
-  path: "roles",
-  select: "code isActive",
-});
+    // The user and the linked employee profile, in parallel (one round
+    // trip fewer). The employee is used only if the user is valid.
+    // Sensitive employee fields remain excluded by the Employee schema.
+    const [user, employee] = await profileStep("auth", () =>
+      Promise.all([
+        User.findById(decoded.id).populate({
+          path: "roles",
+          select: "code isActive",
+        }),
+        Employee.findOne({ user: decoded.id }),
+      ])
+    );
 
     if (!user || user.isActive === false) {
       return res.status(401).json({
@@ -60,12 +68,7 @@ export const protect = async (req, res, next) => {
     }
 
     req.user = user;
-
-    // Get employee profile linked to authenticated user
-    // Sensitive fields remain excluded by the Employee schema.
-    req.employee = await Employee.findOne({
-      user: user._id,
-    });
+    req.employee = employee;
 
     next();
   } catch (error) {

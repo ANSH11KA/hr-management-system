@@ -10,6 +10,7 @@ import CompanyPortal from "../models/CompanyPortal.js";
 import CompanySignatory from "../models/CompanySignatory.js";
 import Location from "../models/Location.js";
 import { withProfile } from "./companyProfileStatus.js";
+import { profileStep } from "../../../shared/utils/dbProfiler.js";
 import {
   ADDRESS_TYPES,
   COMPANY_STATUSES,
@@ -446,14 +447,25 @@ const EMBEDDED_FIELDS = ["addressLine1", "addressLine2", "city", "state", "posta
 // parallel requests: the write is an upsert keyed on { company, type:
 // "registered" } with $setOnInsert, backed by the unique_registered_address
 // partial index, so at most one registered address can ever be created.
-// The embedded field is left in place.
+// The embedded field is left in place. Once done, Company.addressMigratedAt
+// is set and later calls return without a query, so a company whose
+// addresses were all removed later doesn't get the old address back.
+// Works on a mongoose document or a lean object.
+export const needsAddressMigration = (company) =>
+  !company.addressMigratedAt && EMBEDDED_FIELDS.some((field) => text(company.address?.[field]));
+
+const markAddressMigrated = (company) =>
+  Company.updateOne({ _id: company._id, addressMigratedAt: null }, { $set: { addressMigratedAt: new Date() } });
+
 export const migrateEmbeddedAddress = async (company, userId = null) => {
+  if (!needsAddressMigration(company)) return false;
   const embedded = company.address || {};
-  const hasContent = EMBEDDED_FIELDS.some((field) => text(embedded[field]));
-  if (!hasContent) return false;
 
   // Already has addresses (migrated earlier, or entered in the Legal section).
-  if (await CompanyAddress.exists({ company: company._id })) return false;
+  if (await CompanyAddress.exists({ company: company._id })) {
+    await markAddressMigrated(company);
+    return false;
+  }
 
   try {
     const result = await CompanyAddress.findOneAndUpdate(
@@ -475,10 +487,14 @@ export const migrateEmbeddedAddress = async (company, userId = null) => {
       },
       { upsert: true, includeResultMetadata: true, returnDocument: "after" }
     );
+    await markAddressMigrated(company);
     return Boolean(result.lastErrorObject?.upserted);
   } catch (error) {
     // Two upserts raced on the unique index; the other one inserted it.
-    if (error.code === 11000) return false;
+    if (error.code === 11000) {
+      await markAddressMigrated(company);
+      return false;
+    }
     throw error;
   }
 };
@@ -487,18 +503,32 @@ export const migrateEmbeddedAddress = async (company, userId = null) => {
 // Company responses
 // --------------------------------------------------
 
-export const getCompanyResponse = async (companyId) => {
+const COMPANY_POPULATE = [
+  { path: "updatedBy", select: USER_FIELDS, options: { lean: true } },
+  { path: "registrationProofDocument", select: DOCUMENT_PUBLIC_FIELDS, options: { lean: true } },
+  { path: "logoDocument", select: DOCUMENT_PUBLIC_FIELDS, options: { lean: true } },
+];
+
+// The company with its profile status. Round trips: the company, then the
+// populated references and every profile input together (all by company
+// id, all indexed). options.migrateFor: a user id; copies the old embedded
+// address first when the company still needs it (GET company).
+export const getCompanyResponse = async (companyId, { migrateFor } = {}) => {
   if (!isId(companyId)) throw httpError(400, "Invalid company ID.");
 
-  const company = await Company.findById(companyId)
-    .populate("updatedBy", USER_FIELDS)
-    .populate("registrationProofDocument", DOCUMENT_PUBLIC_FIELDS)
-    .populate("logoDocument", DOCUMENT_PUBLIC_FIELDS)
-    .lean();
-
+  const company = await profileStep("company", () => Company.findById(companyId).lean());
   if (!company) throw httpError(404, "Company not found.");
 
-  const related = await loadProfileRelated([company]);
+  if (migrateFor !== undefined && needsAddressMigration(company)) {
+    await profileStep("migrateEmbeddedAddress", () => migrateEmbeddedAddress(company, migrateFor));
+  }
+
+  // loadProfileRelated gets a copy: populate replaces the ids on `company`
+  // while it runs.
+  const [, related] = await Promise.all([
+    profileStep("populate", () => Company.populate(company, COMPANY_POPULATE)),
+    profileStep("loadProfileRelated", () => loadProfileRelated([{ ...company }])),
+  ]);
   return withProfile(company, related.get(String(company._id)));
 };
 

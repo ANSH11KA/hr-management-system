@@ -2,11 +2,11 @@
 
 import Company from "../models/Company.js";
 import { wrap } from "../../../shared/utils/wrap.js";
+import { profileStep } from "../../../shared/utils/dbProfiler.js";
 import { ENTITY_TYPES } from "../utils/companyProfileConstants.js";
 import {
   getCompanyResponse,
   listCompaniesWithProfile,
-  migrateEmbeddedAddress,
 } from "../services/companyProfileService.js";
 
 const validateCompanyData = (body = {}, isUpdate = false) => {
@@ -238,18 +238,10 @@ export const getCompany = wrap(async (req, res) => {
     });
   }
 
-  const company = await Company.findById(id);
-
-  if (!company) {
-    return res.status(404).json({
-      message: "Company not found.",
-    });
-  }
-
-  // Older companies: copy the embedded address into CompanyAddress once.
-  await migrateEmbeddedAddress(company, req.user._id);
-
-  return res.json({ company: await getCompanyResponse(id) });
+  // 404 when missing. Older companies: the embedded address is copied into
+  // CompanyAddress once (skipped for companies already migrated).
+  const company = await profileStep("getCompanyResponse", () => getCompanyResponse(id, { migrateFor: req.user._id }));
+  return res.json({ company });
 });
 
 // =====================================
