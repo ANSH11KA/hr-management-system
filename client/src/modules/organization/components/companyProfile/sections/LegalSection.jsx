@@ -310,6 +310,8 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         </InfoBanner>
       )}
 
+      {/* Legal identity and Addresses side by side on wide screens. */}
+      <div className="grid items-start gap-[14px] xl:grid-cols-[minmax(320px,2fr)_3fr]">
       <section aria-labelledby="legal-identity" className="card space-y-5 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 id="legal-identity" className="text-base font-semibold text-slate-900">
@@ -436,6 +438,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
           );
         })}
       </section>
+      </div>
     </div>
   );
 }

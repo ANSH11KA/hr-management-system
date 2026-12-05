@@ -7,6 +7,7 @@ import InfoBanner from "../../../components/form/InfoBanner";
 import AuditLogDialog from "../components/companyProfile/AuditLogDialog";
 import ProfileHeader from "../components/companyProfile/ProfileHeader";
 import SectionTabs from "../components/companyProfile/SectionTabs";
+import useAppHeaderHeight from "../../../hooks/useAppHeaderHeight";
 import SectionPlaceholder from "../components/companyProfile/SectionPlaceholder";
 import BasicInfoSection from "../components/companyProfile/sections/BasicInfoSection";
 import LegalSection from "../components/companyProfile/sections/LegalSection";
@@ -66,6 +67,28 @@ export default function CompanyProfile() {
   const actionsRef = useRef({});
   const headingRef = useRef(null);
   const firstRender = useRef(true);
+
+  // Sticky tabs + section header: their height, so that scrolling to a
+  // field (scrollIntoView, focus) stops below them, not underneath.
+  const appHeaderHeight = useAppHeaderHeight();
+  const [stickyNode, setStickyNode] = useState(null);
+  const [stickyHeight, setStickyHeight] = useState(0);
+
+  useEffect(() => {
+    if (!stickyNode) return undefined;
+    const observer = new ResizeObserver(() => setStickyHeight(stickyNode.getBoundingClientRect().height));
+    observer.observe(stickyNode);
+    return () => observer.disconnect();
+  }, [stickyNode]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.scrollPaddingTop;
+    root.style.scrollPaddingTop = `${Math.round(appHeaderHeight + stickyHeight + 12)}px`;
+    return () => {
+      root.style.scrollPaddingTop = previous;
+    };
+  }, [appHeaderHeight, stickyHeight]);
 
   const dirty = dirtyKey === viewKey;
   const loading = loaded.id !== companyId;
@@ -203,16 +226,20 @@ export default function CompanyProfile() {
 
       {auditOpen && <AuditLogDialog companyId={companyId} onClose={() => setAuditOpen(false)} />}
 
-      <SectionTabs
-        companyId={companyId}
-        activeKey={section.key}
-        statuses={company.profile?.sections}
-        onNavigate={guardLink}
-      />
+      {/* Tabs and the section header stick together below the app bar, so
+          Save/Cancel stay visible while scrolling. */}
+      <div ref={setStickyNode} style={{ top: appHeaderHeight }} className="cp-compact sticky z-[9] -mx-4 mb-4 md:-mx-6">
+        <SectionTabs
+          companyId={companyId}
+          activeKey={section.key}
+          statuses={company.profile?.sections}
+          onNavigate={guardLink}
+          sticky={false}
+          className=""
+        />
 
-      <div className="cp-compact mx-auto max-w-[1360px]">
-        <section aria-labelledby="company-section-title" className="min-w-0 space-y-6">
-          <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="border-b border-slate-200 bg-slate-50/95 backdrop-blur">
+          <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 md:px-6">
             <div className="min-w-0 flex-1 basis-[320px]">
               <h2
                 id="company-section-title"
@@ -229,7 +256,7 @@ export default function CompanyProfile() {
                   {TOTAL}
                 </span>
               </h2>
-              <p className="mt-0.5 text-[13px] leading-5 text-slate-500">
+              <p className="text-[13px] leading-5 text-slate-500">
                 {section.description}{" "}
                 <span className="inline-flex items-center gap-1 whitespace-nowrap text-slate-500">
                   <Lock size={12} aria-hidden="true" className="text-slate-400" />
@@ -250,7 +277,17 @@ export default function CompanyProfile() {
             )}
           </div>
 
-          <Alert msg={notice.key === viewKey ? notice.msg : null} />
+          {/* Save result next to the Save button, visible at any scroll position. */}
+          {notice.key === viewKey && notice.msg?.text && (
+            <div className="mx-auto max-w-[1360px] px-4 pb-2 md:px-6">
+              <Alert msg={notice.msg} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="cp-compact mx-auto max-w-[1360px]">
+        <section aria-labelledby="company-section-title" className="min-w-0 space-y-6">
 
           {SectionBody && sectionIssues.length > 0 && (
             <InfoBanner variant="warning" title="Needs attention">

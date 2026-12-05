@@ -89,7 +89,7 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
     <div className="space-y-6">
       <section aria-labelledby="settings-regional" className="card space-y-5 p-6">
         <h3 id="settings-regional" className="text-base font-semibold text-slate-900">
-          Regional
+          Regional, working week and description
         </h3>
         <FieldGrid>
           <FormField
@@ -141,42 +141,30 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             error={errors.language}
             onChange={setField}
           />
-        </FieldGrid>
-      </section>
-
-      <section aria-labelledby="settings-week" className="card space-y-5 p-6">
-        <h3 id="settings-week" className="text-base font-semibold text-slate-900">
-          Working week
-        </h3>
-        <FieldGrid>
-          <FormField
-            field={{
-              name: "workingDays",
-              label: "Working days",
-              kind: "chips",
-              required: true,
-              fullWidth: true,
-              options: WEEKDAYS,
-              hint: `${offDays.length ? `Weekly off: ${offDays.join(", ")}.` : "No weekly off."} Alternate-Saturday rules belong to Attendance › Shift policy.`,
-            }}
-            value={values.workingDays}
-            error={errors.workingDays}
-            onChange={setField}
-          />
-        </FieldGrid>
-      </section>
-
-      <section aria-labelledby="settings-about" className="card space-y-5 p-6">
-        <h3 id="settings-about" className="text-base font-semibold text-slate-900">
-          About the company
-        </h3>
-        <FieldGrid>
-          <FormField
-            field={{ name: "description", label: "Company description", kind: "textarea", fullWidth: true, maxLength: 2000, rows: 5 }}
-            value={values.description}
-            error={errors.description}
-            onChange={setField}
-          />
+          {/* Two columns wide where the grid has room, full width otherwise. */}
+          <div className="col-span-full lg:col-span-2">
+            <FormField
+              field={{
+                name: "workingDays",
+                label: "Working days",
+                kind: "chips",
+                required: true,
+                options: WEEKDAYS,
+                hint: `${offDays.length ? `Weekly off: ${offDays.join(", ")}.` : "No weekly off."} Alternate-Saturday rules belong to Attendance › Shift policy.`,
+              }}
+              value={values.workingDays}
+              error={errors.workingDays}
+              onChange={setField}
+            />
+          </div>
+          <div className="col-span-full lg:col-span-2">
+            <FormField
+              field={{ name: "description", label: "Company description", kind: "textarea", maxLength: 2000, rows: 3 }}
+              value={values.description}
+              error={errors.description}
+              onChange={setField}
+            />
+          </div>
         </FieldGrid>
       </section>
     </div>

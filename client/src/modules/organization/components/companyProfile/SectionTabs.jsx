@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 
 import SectionStatusIcon from "./SectionStatusIcon";
+import useAppHeaderHeight from "../../../../hooks/useAppHeaderHeight";
 import { COMPANY_SECTIONS, companySectionPath } from "../../config/companySections";
 
 // Horizontal section tabs under the profile header: short labels (the full
@@ -12,20 +13,6 @@ import { COMPANY_SECTIONS, companySectionPath } from "../../config/companySectio
 // fade and a chevron at the right edge show there is more.
 // Tabs are links (each section has its own URL), so the active one is
 // marked with aria-current="page".
-
-const useAppHeaderHeight = () => {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const header = document.querySelector("[data-app-header]");
-    if (!header) return undefined;
-    const update = () => setHeight(header.getBoundingClientRect().height);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(header);
-    return () => observer.disconnect();
-  }, []);
-  return height;
-};
 
 // sticky: false when a parent sticks the tabs together with other content.
 // className: outer spacing (default: bleed to the page edges).
