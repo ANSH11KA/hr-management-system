@@ -60,7 +60,8 @@ const formatDate = (value) => {
 };
 
 // Calculate calendar days for legacy requests and preview only.
-// The backend's requestedDays is authoritative because it excludes Sundays and holidays.
+// The backend's requestedDays is authoritative: it excludes the company's
+// weekly offs and holidays.
 const calculateDays = (start, end) => {
   if (!start || !end) return 0;
 
@@ -260,7 +261,11 @@ export default function Leaves() {
   const { user } = useAuth();
 
   const admin = user?.role === "hr";
-  const manager = user?.role === "manager";
+  const isManagerRole = user?.role === "manager";
+  // Managers switch between their team's requests and their own leave
+  // (applied like any employee; approved by their own manager or HR).
+  const [managerView, setManagerView] = useState("team");
+  const manager = isManagerRole && managerView === "team";
   const reviewer = admin || manager;
 
   const [rows, setRows] = useState([]);
@@ -271,7 +276,8 @@ export default function Leaves() {
 
   const [form, setForm] = useState(emptyForm);
 
-  const [loading, setLoading] = useState(true);
+  // The request that last finished; loading while it isn't the current one.
+  const [loadedKey, setLoadedKey] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState(null);
 
@@ -282,12 +288,12 @@ export default function Leaves() {
 
   const [reloadKey, setReloadKey] = useState(0);
   const [expandedRows, setExpandedRows] = useState({});
+  const loading = loadedKey !== `${reviewer}|${status}|${reloadKey}`;
 
   // Fetch leave requests according to the logged-in role.
   useEffect(() => {
     let ignore = false;
-
-    setLoading(true);
+    const key = `${reviewer}|${status}|${reloadKey}`;
 
     const request = reviewer
       ? api.get("/leaves", {
@@ -312,7 +318,7 @@ export default function Leaves() {
         }
       })
       .finally(() => {
-        if (!ignore) setLoading(false);
+        if (!ignore) setLoadedKey(key);
       });
 
     return () => {
@@ -678,7 +684,9 @@ export default function Leaves() {
     ? "Manage employee leave applications and monitor leave decisions across the organization."
     : manager
       ? "Monitor leave requests submitted by employees in your reporting hierarchy."
-      : "Apply for leave, review your application history and track request status.";
+      : isManagerRole
+        ? "Apply for your own leave. It is approved by your manager, or by HR if you don't report to anyone."
+        : "Apply for leave, review your application history and track request status.";
 
   const today = new Date().toLocaleDateString("en-CA", {
     timeZone: "Asia/Kolkata",
@@ -708,18 +716,47 @@ export default function Leaves() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={refresh}
-          disabled={loading}
-          className="inline-flex w-fit items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <RefreshCw
-            size={16}
-            className={loading ? "animate-spin" : ""}
-          />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isManagerRole && (
+            <div role="group" aria-label="Leave view" className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+              {[
+                ["team", "Team requests"],
+                ["mine", "My leave"],
+              ].map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={managerView === value}
+                  onClick={() => {
+                    if (managerView === value) return;
+                    setManagerView(value);
+                    setRows([]);
+                    setStatus("");
+                    setTab("All");
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                    managerView === value ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={loading}
+            className="inline-flex w-fit items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <RefreshCw
+              size={16}
+              className={loading ? "animate-spin" : ""}
+            />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <Alert msg={msg} />

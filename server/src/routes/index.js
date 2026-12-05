@@ -413,11 +413,12 @@ r.patch(
 // LEAVE MANAGEMENT
 // =====================================
 
-// Apply for leave (Employee)
+// Apply for leave (Employee / Manager). A manager's leave is reviewed by
+// their own manager, or HR if they have none (leaveService.assertCanReviewLeave).
 r.post(
   "/leaves",
   protect,
-  employeeOnly,
+  managerOrEmployee,
   requireEmployeeProfile,
   lv.applyLeave
 );
@@ -431,11 +432,11 @@ r.get(
   lv.myLeaves
 );
 
-// Cancel own pending leave (Employee)
+// Cancel own pending leave (Employee / Manager)
 r.patch(
   "/leaves/:id/cancel",
   protect,
-  employeeOnly,
+  managerOrEmployee,
   requireEmployeeProfile,
   lv.cancelLeave
 );
