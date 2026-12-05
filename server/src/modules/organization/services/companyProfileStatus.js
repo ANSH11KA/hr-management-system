@@ -2,10 +2,11 @@ import { OPERATIONAL_STATUSES } from "../utils/companyProfileConstants.js";
 
 // Profile completeness and per-section status (spec §1).
 //
-//   complete         all required fields of the section are filled
-//   needs_attention  started but a required field is missing (and, from
-//                    step 3/4: expiring items, pending approvals,
-//                    validation/verification issues)
+//   complete         all required fields of the section are filled and valid
+//   needs_attention  started, but a required field is missing, or
+//                    related.attention[section] lists an issue (invalid
+//                    value, expiring/expired registration, and from step 4
+//                    pending approvals)
 //   not_started      nothing saved for the section
 //
 // Completeness % = filled required fields / total required fields across
@@ -14,8 +15,8 @@ import { OPERATIONAL_STATUSES } from "../utils/companyProfileConstants.js";
 // affect section status but not the percentage. The one exception is the
 // registered address, which the spec makes mandatory.
 //
-// `related` will carry counts from the Company* collections once they
-// exist (step 3/4). Until then those sections report not_started.
+// This file is pure (no database access). companyProfileService.js loads
+// `related` (counts and issues from the Company* collections).
 
 const filled = (value) => {
   if (value === undefined || value === null) return false;
@@ -32,20 +33,21 @@ const SECTION_RULES = {
       registrationNumber: (c) => c.registrationNumber,
       registrationProof: (c) => c.registrationProofDocument,
     },
-    optional: [(c) => c.logo],
+    optional: [(c) => c.logo, (c) => c.logoDocument],
   },
   legal: {
     required: {
       legalName: (c) => c.legalName,
       incorporationDate: (c) => c.incorporationDate,
-      // Embedded address until it moves to CompanyAddress (step 3).
+      // From CompanyAddress. A company whose old embedded address has not
+      // been migrated yet (it migrates on first open) still counts it.
       registeredAddress: (c, r) =>
         r.registeredAddress ??
         (filled(c.address?.addressLine1) && filled(c.address?.postalCode)
           ? true
           : null),
     },
-    optional: [(c) => c.tradeName],
+    optional: [(c) => c.tradeName, (c, r) => r.addressCount],
   },
   tax: {
     required: { pan: (c) => c.pan },
@@ -144,12 +146,13 @@ export const computeProfileStatus = (company, related = {}) => {
 };
 
 // Shape a company for the API: adds derived status and profile summary.
-export const withProfile = (company) => {
+// `related` comes from companyProfileService.loadProfileRelated().
+export const withProfile = (company, related = {}) => {
   const plain = typeof company.toObject === "function" ? company.toObject() : company;
 
   return {
     ...plain,
     companyStatus: getCompanyStatus(plain),
-    profile: computeProfileStatus(plain),
+    profile: computeProfileStatus(plain, related),
   };
 };

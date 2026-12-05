@@ -20,6 +20,8 @@ import * as policy from "../modules/policies/controllers/policy.js";
 import * as performance from "../modules/performance/controllers/performance.js";
 import * as teamHelpRequest from "../modules/tasks/controllers/teamHelpRequest.js";
 import * as organization from "../modules/organization/controllers/organization.js";
+import * as companyProfile from "../modules/organization/controllers/companyProfile.js";
+import { createUpload } from "../middleware/uploadFactory.js";
 import * as businessUnit from "../modules/organization/controllers/businessUnit.js";
 import * as department from "../modules/organization/controllers/department.js";
 import * as designation from "../modules/organization/controllers/designation.js";
@@ -46,6 +48,7 @@ const managerOrEmployee = authorize("manager", "employee");
 const adminOrManager = authorize("hr", "manager");
 // Company Profile: HR role AND the RBAC permission (spec §7).
 const manageCompany = requirePermission("organization.company.manage");
+const companyDocumentUpload = createUpload({ subdir: companyProfile.COMPANY_DOCUMENT_DIR }).single("file");
 // Require employee profile for managers.
 // Admin accounts do not require an employee profile.
 const requireManagerProfile = (req, res, next) => {
@@ -773,6 +776,69 @@ r.patch(
   hrOnly,
   manageCompany,
   organization.updateCompanyStatus
+);
+
+// =====================================
+// ORGANIZATION — COMPANY PROFILE SECTIONS
+// HR ONLY + organization.company.manage
+// =====================================
+
+r.put(
+  "/organization/companies/:id/basic",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.saveBasic
+);
+
+r.get(
+  "/organization/companies/:id/legal",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.getLegal
+);
+
+r.put(
+  "/organization/companies/:id/legal",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.saveLegal
+);
+
+r.get(
+  "/organization/companies/:id/tax",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.getTax
+);
+
+r.put(
+  "/organization/companies/:id/tax",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.saveTax
+);
+
+// Company documents: the single file store for the company profile.
+r.post(
+  "/organization/companies/:id/documents",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyDocumentUpload,
+  companyProfile.uploadDocument
+);
+
+r.get(
+  "/organization/companies/:id/documents/:documentId/file",
+  protect,
+  hrOnly,
+  manageCompany,
+  companyProfile.downloadDocument
 );
 // =====================================
 // ORGANIZATION — BUSINESS UNIT MANAGEMENT

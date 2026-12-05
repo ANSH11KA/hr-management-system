@@ -64,6 +64,9 @@ const companySchema = new mongoose.Schema(
       default: "",
     },
 
+    // DEPRECATED: replaced by the CompanyAddress collection. Kept read-only so
+    // old data is never lost; companyAddressService copies it into a
+    // Registered office address the first time the company is loaded.
     address: {
       addressLine1: { type: String, trim: true, default: "" },
       addressLine2: { type: String, trim: true, default: "" },
@@ -118,6 +121,29 @@ const companySchema = new mongoose.Schema(
       enum: COMPANY_STATUSES,
       default: undefined,
     },
+
+    // 01 Basic info: proof and logo live in CompanyDocument.
+    registrationProofDocument: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CompanyDocument",
+      default: null,
+    },
+
+    logoDocument: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CompanyDocument",
+      default: null,
+    },
+
+    // 02 Legal.
+    tradeName: { type: String, trim: true, default: "" },
+    // YYYY-MM-DD.
+    incorporationDate: { type: String, default: "" },
+
+    // 03 Tax (company level). CIN is registrationNumber above.
+    pan: { type: String, trim: true, uppercase: true, default: "" },
+    lin: { type: String, trim: true, uppercase: true, default: "" },
+    udyam: { type: String, trim: true, uppercase: true, default: "" },
 
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,

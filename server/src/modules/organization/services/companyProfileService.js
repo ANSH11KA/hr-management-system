@@ -1,0 +1,656 @@
+import mongoose from "mongoose";
+
+import Company from "../models/Company.js";
+import CompanyAddress from "../models/CompanyAddress.js";
+import CompanyTan from "../models/CompanyTan.js";
+import CompanyRegistration from "../models/CompanyRegistration.js";
+import CompanyDocument from "../models/CompanyDocument.js";
+import Location from "../models/Location.js";
+import { withProfile } from "./companyProfileStatus.js";
+import {
+  ADDRESS_TYPES,
+  COMPANY_STATUSES,
+  ENTITY_TYPES,
+  EXPIRY_WARNING_DAYS,
+  GST_TYPES,
+  OPERATIONAL_STATUSES,
+  REGISTRATION_STATUSES,
+  REGISTRATION_TYPES,
+} from "../utils/companyProfileConstants.js";
+import {
+  normaliseId,
+  validateEsic,
+  validateGstin,
+  validatePan,
+  validatePin,
+  validateRegistrationNumber,
+  validateTan,
+  validateUdyam,
+} from "../utils/companyValidators.js";
+import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
+
+// Company Profile sections 01-03: loading, validation and saving.
+// Each section saves on its own; required fields do not block a save (the
+// section then shows "needs attention"), but invalid values do.
+
+const USER_FIELDS = "name email";
+
+// Never expose file.storedName (the on-disk name) to the client.
+export const DOCUMENT_PUBLIC_FIELDS =
+  "category number issuedOn expiresOn status file.originalName file.mimeType file.size createdAt";
+
+const REGISTRATION_LABELS = {
+  gstin: "GSTIN",
+  pf_establishment: "PF establishment",
+  pf_subcode: "PF sub-code",
+  esic_employer: "ESIC employer code",
+  esic_subcode: "ESIC sub-code",
+  pt_ptrc: "PT – PTRC",
+  pt_ptec: "PT – PTEC",
+  shops_establishment: "Shops & Establishment",
+  lwf: "Labour Welfare Fund",
+  factory_licence: "Factory licence",
+  clra_licence: "CLRA licence",
+  other: "Registration",
+};
+
+// --------------------------------------------------
+// Helpers
+// --------------------------------------------------
+
+const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
+
+// 400 with per-field messages ({ "tans.1.tan": "..." }), see middleware/error.js.
+const fieldErrors = (fields) => {
+  const messages = Object.values(fields);
+  const message =
+    messages.length === 1 ? messages[0] : `Please fix ${messages.length} fields before saving.`;
+  return Object.assign(new Error(message), { statusCode: 400, fields });
+};
+
+const isId = (value) => mongoose.Types.ObjectId.isValid(value) && String(value).length === 24;
+
+const text = (value) => (typeof value === "string" ? value.trim() : "");
+
+const daysBetween = (from, to) => {
+  const toUtc = (value) => {
+    const [y, m, d] = value.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((toUtc(to) - toUtc(from)) / 86400000);
+};
+
+const formatDate = (value) => {
+  const [y, m, d] = value.split("-");
+  return `${d}/${m}/${y}`;
+};
+
+export const findCompanyOr404 = async (companyId) => {
+  if (!isId(companyId)) throw httpError(400, "Invalid company ID.");
+  const company = await Company.findById(companyId);
+  if (!company) throw httpError(404, "Company not found.");
+  return company;
+};
+
+// Checks optional ObjectId references; returns { errors } keyed by path.
+const checkRefs = async (Model, companyId, refs, filter = {}) => {
+  const ids = [...new Set(refs.filter(({ id }) => id).map(({ id }) => String(id)))];
+  const errors = {};
+
+  for (const { id, path } of refs) {
+    if (id && !isId(id)) errors[path] = "Invalid reference.";
+  }
+
+  const valid = ids.filter(isId);
+  const found = valid.length
+    ? await Model.find({ _id: { $in: valid }, company: companyId, ...filter }).select("_id").lean()
+    : [];
+  const foundIds = new Set(found.map((doc) => String(doc._id)));
+
+  for (const { id, path, message } of refs) {
+    if (id && isId(id) && !foundIds.has(String(id))) {
+      errors[path] = message || "This item no longer exists. Reload and try again.";
+    }
+  }
+
+  return errors;
+};
+
+// Replaces a company's rows in a child collection with `rows`.
+// Rows with _id update that record, rows without are inserted, and records
+// missing from `rows` are deleted. Undefined values are $unset.
+const syncChildren = async (Model, companyId, rows, userId, { updateOrder } = {}) => {
+  const existing = await Model.find({ company: companyId }).select("_id").lean();
+  const existingIds = new Set(existing.map((doc) => String(doc._id)));
+
+  for (const row of rows) {
+    if (row._id && !existingIds.has(String(row._id))) {
+      throw httpError(409, "Someone else changed this section. Reload it and try again.");
+    }
+  }
+
+  const kept = new Set(rows.filter((row) => row._id).map((row) => String(row._id)));
+  const toDelete = [...existingIds].filter((id) => !kept.has(id));
+
+  try {
+    if (toDelete.length) {
+      await Model.deleteMany({ company: companyId, _id: { $in: toDelete } });
+    }
+
+    const updates = rows.filter((row) => row._id);
+    if (updateOrder) updates.sort(updateOrder);
+
+    for (const { _id, ...data } of updates) {
+      const $set = { updatedBy: userId };
+      const $unset = {};
+      for (const [key, value] of Object.entries(data)) {
+        if (value === undefined) $unset[key] = "";
+        else $set[key] = value;
+      }
+      await Model.updateOne(
+        { _id, company: companyId },
+        Object.keys($unset).length ? { $set, $unset } : { $set },
+        { runValidators: true }
+      );
+    }
+
+    const inserts = rows
+      .filter((row) => !row._id)
+      .map(({ _id, ...data }) => ({ ...data, company: companyId, createdBy: userId, updatedBy: userId }));
+
+    if (inserts.length) await Model.insertMany(inserts);
+  } catch (error) {
+    if (error.code === 11000) {
+      throw httpError(409, "Two rows have the same number. Remove the duplicate and save again.");
+    }
+    throw error;
+  }
+};
+
+// --------------------------------------------------
+// Profile status inputs (counts and issues per company)
+// --------------------------------------------------
+
+export const loadProfileRelated = async (companies) => {
+  const ids = companies.map((company) => company._id);
+  const related = new Map(
+    companies.map((company) => [
+      String(company._id),
+      { addressCount: 0, tanCount: 0, registrationCount: 0, attention: { basic: [], legal: [], tax: [] } },
+    ])
+  );
+
+  if (ids.length === 0) return related;
+
+  const [addresses, tans, registrations] = await Promise.all([
+    CompanyAddress.find({ company: { $in: ids } }).select("company type line1 pin country").lean(),
+    CompanyTan.aggregate([{ $match: { company: { $in: ids } } }, { $group: { _id: "$company", count: { $sum: 1 } } }]),
+    CompanyRegistration.find({ company: { $in: ids } }).select("company type number validTill status").lean(),
+  ]);
+
+  for (const address of addresses) {
+    const entry = related.get(String(address.company));
+    entry.addressCount += 1;
+    if (address.type === "registered") {
+      entry.registeredAddress = true;
+      const india = !address.country || /^india$/i.test(address.country);
+      if (!address.line1 || !address.pin || (india && !validatePin(address.pin).ok)) {
+        entry.attention.legal.push("The registered address is incomplete. Check line 1 and the PIN code.");
+      }
+    }
+  }
+
+  for (const entry of related.values()) {
+    if (entry.addressCount > 0 && !entry.registeredAddress) entry.registeredAddress = false;
+  }
+
+  for (const { _id, count } of tans) related.get(String(_id)).tanCount = count;
+
+  const today = todayStr();
+  const companyById = new Map(companies.map((company) => [String(company._id), company]));
+
+  for (const registration of registrations) {
+    const key = String(registration.company);
+    const entry = related.get(key);
+    const company = companyById.get(key);
+    const label = `${REGISTRATION_LABELS[registration.type] || "Registration"} ${registration.number}`;
+    entry.registrationCount += 1;
+
+    if (registration.status === "active" && registration.validTill) {
+      const days = daysBetween(today, registration.validTill);
+      if (days < 0) {
+        entry.attention.tax.push(`${label} expired on ${formatDate(registration.validTill)}.`);
+      } else if (days <= EXPIRY_WARNING_DAYS) {
+        entry.attention.tax.push(`${label} expires in ${days} day${days === 1 ? "" : "s"}.`);
+      }
+    }
+
+    if (registration.type === "gstin" && company.pan && registration.number.slice(2, 12) !== company.pan) {
+      entry.attention.tax.push(`GSTIN ${registration.number} does not match the company PAN.`);
+    }
+  }
+
+  // Values that were valid when saved but no longer fit after the entity
+  // type changed.
+  for (const company of companies) {
+    const entry = related.get(String(company._id));
+
+    if (company.registrationNumber && company.entityType) {
+      const result = validateRegistrationNumber(company.registrationNumber, company.entityType);
+      if (!result.ok) entry.attention.basic.push(result.error);
+    }
+
+    if (company.pan && company.entityType) {
+      const result = validatePan(company.pan, company.entityType);
+      if (!result.ok) entry.attention.tax.push(result.error);
+    }
+  }
+
+  return related;
+};
+
+// --------------------------------------------------
+// Address migration (old embedded Company.address)
+// --------------------------------------------------
+
+const EMBEDDED_FIELDS = ["addressLine1", "addressLine2", "city", "state", "postalCode"];
+
+// Copies the old embedded address into a Registered office CompanyAddress
+// if the company has no CompanyAddress yet. Idempotent and safe under
+// parallel requests: the write is an upsert keyed on { company, type:
+// "registered" } with $setOnInsert, backed by the unique_registered_address
+// partial index, so at most one registered address can ever be created.
+// The embedded field is left in place.
+export const migrateEmbeddedAddress = async (company, userId = null) => {
+  const embedded = company.address || {};
+  const hasContent = EMBEDDED_FIELDS.some((field) => text(embedded[field]));
+  if (!hasContent) return false;
+
+  // Already has addresses (migrated earlier, or entered in the Legal section).
+  if (await CompanyAddress.exists({ company: company._id })) return false;
+
+  try {
+    const result = await CompanyAddress.findOneAndUpdate(
+      { company: company._id, type: "registered" },
+      {
+        $setOnInsert: {
+          company: company._id,
+          type: "registered",
+          line1: text(embedded.addressLine1),
+          line2: text(embedded.addressLine2),
+          city: text(embedded.city),
+          state: text(embedded.state),
+          pin: text(embedded.postalCode).replace(/\s+/g, ""),
+          country: text(embedded.country) || "India",
+          migratedFromEmbedded: true,
+          createdBy: userId,
+          updatedBy: userId,
+        },
+      },
+      { upsert: true, includeResultMetadata: true, returnDocument: "after" }
+    );
+    return Boolean(result.lastErrorObject?.upserted);
+  } catch (error) {
+    // Two upserts raced on the unique index; the other one inserted it.
+    if (error.code === 11000) return false;
+    throw error;
+  }
+};
+
+// --------------------------------------------------
+// Company responses
+// --------------------------------------------------
+
+export const getCompanyResponse = async (companyId) => {
+  if (!isId(companyId)) throw httpError(400, "Invalid company ID.");
+
+  const company = await Company.findById(companyId)
+    .populate("updatedBy", USER_FIELDS)
+    .populate("registrationProofDocument", DOCUMENT_PUBLIC_FIELDS)
+    .populate("logoDocument", DOCUMENT_PUBLIC_FIELDS)
+    .lean();
+
+  if (!company) throw httpError(404, "Company not found.");
+
+  const related = await loadProfileRelated([company]);
+  return withProfile(company, related.get(String(company._id)));
+};
+
+export const listCompaniesWithProfile = async (filter) => {
+  const companies = await Company.find(filter).sort({ name: 1 }).limit(200).lean();
+  const related = await loadProfileRelated(companies);
+  return companies.map((company) => withProfile(company, related.get(String(company._id))));
+};
+
+// --------------------------------------------------
+// 01 Basic info
+// --------------------------------------------------
+
+export const saveBasicSection = async (companyId, body = {}, userId) => {
+  const company = await findCompanyOr404(companyId);
+  const errors = {};
+
+  const name = text(body.name);
+  if (!name) errors.name = "Enter the display name.";
+  else if (name.length > 180) errors.name = "Display name must not exceed 180 characters.";
+
+  const entityType = body.entityType;
+  if (!ENTITY_TYPES.includes(entityType)) errors.entityType = "Select the type of entity.";
+
+  const registration = validateRegistrationNumber(body.registrationNumber, entityType);
+  if (!registration.ok) errors.registrationNumber = registration.error;
+
+  const companyStatus = body.companyStatus || "active";
+  if (!COMPANY_STATUSES.includes(companyStatus)) errors.companyStatus = "Select a valid company status.";
+
+  Object.assign(
+    errors,
+    await checkRefs(CompanyDocument, company._id, [
+      {
+        id: body.registrationProofDocument,
+        path: "registrationProofDocument",
+        message: "The registration proof was not found. Upload it again.",
+      },
+    ]),
+    await checkRefs(
+      CompanyDocument,
+      company._id,
+      [{ id: body.logoDocument, path: "logoDocument", message: "The logo was not found. Upload it again." }],
+      { category: "logo" }
+    )
+  );
+
+  if (Object.keys(errors).length) throw fieldErrors(errors);
+
+  Object.assign(company, {
+    name,
+    entityType,
+    registrationNumber: registration.value || "",
+    companyStatus,
+    // Other org modules filter on isActive.
+    isActive: OPERATIONAL_STATUSES.includes(companyStatus),
+    registrationProofDocument: body.registrationProofDocument || null,
+    logoDocument: body.logoDocument || null,
+    updatedBy: userId,
+  });
+
+  await company.save();
+  return getCompanyResponse(company._id);
+};
+
+// --------------------------------------------------
+// 02 Legal & addresses
+// --------------------------------------------------
+
+const ADDRESS_LIMITS = { line1: 200, line2: 200, country: 100, state: 100, district: 100, city: 100 };
+const ADDRESS_COPY_FIELDS = ["line1", "line2", "country", "state", "district", "city", "pin"];
+
+export const getLegalSection = async (companyId, userId) => {
+  const company = await findCompanyOr404(companyId);
+  await migrateEmbeddedAddress(company, userId);
+
+  const addresses = await CompanyAddress.find({ company: company._id })
+    .sort({ createdAt: 1 })
+    .lean();
+
+  // Registered office first.
+  addresses.sort((a, b) => (b.type === "registered") - (a.type === "registered"));
+  return { addresses };
+};
+
+export const saveLegalSection = async (companyId, body = {}, userId) => {
+  const company = await findCompanyOr404(companyId);
+  const errors = {};
+
+  const legalName = text(body.legalName);
+  if (legalName.length > 200) errors.legalName = "Legal name must not exceed 200 characters.";
+
+  const tradeName = text(body.tradeName);
+  if (tradeName.length > 200) errors.tradeName = "Trade name must not exceed 200 characters.";
+
+  const incorporationDate = text(body.incorporationDate);
+  if (incorporationDate) {
+    if (!isValidDateStr(incorporationDate)) errors.incorporationDate = "Enter a valid date.";
+    else if (incorporationDate > todayStr()) errors.incorporationDate = "Date of incorporation cannot be in the future.";
+  }
+
+  const input = Array.isArray(body.addresses) ? body.addresses : [];
+  if (input.length > 30) errors.addresses = "A company can have at most 30 addresses.";
+
+  const rows = input.slice(0, 30).map((raw = {}, index) => {
+    const path = (field) => `addresses.${index}.${field}`;
+    const row = { _id: raw._id || undefined };
+
+    row.type = raw.type;
+    if (!ADDRESS_TYPES.includes(row.type)) errors[path("type")] = "Select the address type.";
+
+    for (const [field, max] of Object.entries(ADDRESS_LIMITS)) {
+      row[field] = text(raw[field]);
+      if (row[field].length > max) errors[path(field)] = `Must not exceed ${max} characters.`;
+    }
+    row.country = row.country || "India";
+
+    row.sameAsRegistered = row.type === "corporate" && raw.sameAsRegistered === true;
+
+    if (!row.sameAsRegistered) {
+      if (!row.line1) errors[path("line1")] = "Enter address line 1.";
+
+      const pinInput = text(raw.pin);
+      if (!pinInput) {
+        errors[path("pin")] = "Enter the PIN code.";
+      } else if (/^india$/i.test(row.country)) {
+        const pin = validatePin(pinInput);
+        if (pin.ok) row.pin = pin.value;
+        else errors[path("pin")] = pin.error;
+      } else if (!/^[A-Za-z0-9 -]{3,12}$/.test(pinInput)) {
+        errors[path("pin")] = "Enter a valid postal code.";
+      } else {
+        row.pin = pinInput.toUpperCase();
+      }
+    }
+
+    if (raw._id && !isId(raw._id)) errors[path("type")] = "Invalid address reference.";
+    return row;
+  });
+
+  const registered = rows.filter((row) => row.type === "registered");
+  if (rows.length > 0 && registered.length !== 1) {
+    errors.addresses =
+      registered.length === 0
+        ? "Mark one address as the Registered office."
+        : "Only one address can be the Registered office.";
+  }
+
+  // "Same as registered office": copy the registered address fields.
+  for (const row of rows.filter((item) => item.sameAsRegistered)) {
+    if (registered[0]) for (const field of ADDRESS_COPY_FIELDS) row[field] = registered[0][field];
+  }
+
+  if (Object.keys(errors).length) throw fieldErrors(errors);
+
+  company.legalName = legalName;
+  company.tradeName = tradeName;
+  company.incorporationDate = incorporationDate;
+  company.updatedBy = userId;
+  await company.save();
+
+  // Move "registered" away from an old row before giving it to another.
+  await syncChildren(CompanyAddress, company._id, rows, userId, {
+    updateOrder: (a, b) => (a.type === "registered") - (b.type === "registered"),
+  });
+
+  return {
+    company: await getCompanyResponse(company._id),
+    ...(await getLegalSection(company._id, userId)),
+  };
+};
+
+// --------------------------------------------------
+// 03 Tax & registrations
+// --------------------------------------------------
+
+export const getTaxSection = async (companyId) => {
+  const company = await findCompanyOr404(companyId);
+
+  const [tans, registrations] = await Promise.all([
+    CompanyTan.find({ company: company._id })
+      .sort({ createdAt: 1 })
+      .populate("document", DOCUMENT_PUBLIC_FIELDS)
+      .populate("location", "name code")
+      .lean(),
+    CompanyRegistration.find({ company: company._id })
+      .sort({ type: 1, createdAt: 1 })
+      .populate("document", DOCUMENT_PUBLIC_FIELDS)
+      .populate("location", "name code")
+      .lean(),
+  ]);
+
+  return { tans, registrations };
+};
+
+const optionalDate = (value, path, errors) => {
+  const date = text(value);
+  if (date && !isValidDateStr(date)) errors[path] = "Enter a valid date.";
+  return date;
+};
+
+export const saveTaxSection = async (companyId, body = {}, userId) => {
+  const company = await findCompanyOr404(companyId);
+  const errors = {};
+
+  const pan = validatePan(body.pan, company.entityType);
+  if (!pan.ok) errors.pan = pan.error;
+
+  const lin = normaliseId(body.lin);
+  if (lin && !/^[A-Z0-9/-]{1,30}$/.test(lin)) errors.lin = "LIN can contain letters, digits, / and - (up to 30).";
+
+  const udyam = validateUdyam(body.udyam);
+  if (!udyam.ok) errors.udyam = udyam.error;
+
+  const refs = { locations: [], documents: [] };
+
+  // TANs
+  const tanInput = Array.isArray(body.tans) ? body.tans.slice(0, 50) : [];
+  const seenTans = new Map();
+  const tans = tanInput.map((raw = {}, index) => {
+    const path = (field) => `tans.${index}.${field}`;
+    const result = validateTan(raw.tan);
+    if (!result.ok) errors[path("tan")] = result.error;
+    else if (!result.value) errors[path("tan")] = "Enter the TAN.";
+    else if (seenTans.has(result.value)) errors[path("tan")] = "This TAN is already listed.";
+    else seenTans.set(result.value, index);
+
+    const deductionPoint = text(raw.deductionPoint);
+    if (deductionPoint.length > 120) errors[path("deductionPoint")] = "Must not exceed 120 characters.";
+
+    const status = raw.status || "active";
+    if (!REGISTRATION_STATUSES.includes(status)) errors[path("status")] = "Select a valid status.";
+
+    refs.locations.push({ id: raw.location || null, path: path("location") });
+    refs.documents.push({ id: raw.document || null, path: path("document") });
+
+    return {
+      _id: raw._id || undefined,
+      tan: result.value || "",
+      deductionPoint,
+      location: raw.location || null,
+      status,
+      document: raw.document || null,
+    };
+  });
+
+  // Statutory registrations
+  const registrationInput = Array.isArray(body.registrations) ? body.registrations.slice(0, 200) : [];
+  const seenRegistrations = new Set();
+  const registrations = registrationInput.map((raw = {}, index) => {
+    const path = (field) => `registrations.${index}.${field}`;
+    const type = raw.type;
+    if (!REGISTRATION_TYPES.includes(type)) errors[path("type")] = "Select the registration type.";
+
+    let number = text(raw.number).toUpperCase().replace(/\s+/g, " ");
+    let state = text(raw.state);
+
+    if (!number) {
+      errors[path("number")] = "Enter the registration number.";
+    } else if (type === "gstin") {
+      const result = validateGstin(number, { pan: pan.ok ? pan.value : "" });
+      if (result.ok) {
+        number = result.value;
+        state = result.stateName;
+      } else {
+        errors[path("number")] = result.error;
+      }
+    } else if (type === "esic_employer" || type === "esic_subcode") {
+      const result = validateEsic(number);
+      if (result.ok) number = result.value;
+      else errors[path("number")] = result.error;
+    } else if (number.length > 60) {
+      errors[path("number")] = "Must not exceed 60 characters.";
+    }
+
+    const key = `${type}:${number}`;
+    if (number && seenRegistrations.has(key)) errors[path("number")] = "This registration is already listed.";
+    seenRegistrations.add(key);
+
+    if (state.length > 100) errors[path("state")] = "Must not exceed 100 characters.";
+
+    let gstType;
+    if (type === "gstin") {
+      gstType = raw.gstType || "regular";
+      if (!GST_TYPES.includes(gstType)) errors[path("gstType")] = "Select a valid GST type.";
+    }
+
+    const validFrom = optionalDate(raw.validFrom, path("validFrom"), errors);
+    const validTill = optionalDate(raw.validTill, path("validTill"), errors);
+    if (validFrom && validTill && validTill < validFrom) {
+      errors[path("validTill")] = "Valid till must be on or after valid from.";
+    }
+
+    const status = raw.status || "active";
+    if (!REGISTRATION_STATUSES.includes(status)) errors[path("status")] = "Select a valid status.";
+
+    refs.locations.push({ id: raw.location || null, path: path("location") });
+    refs.documents.push({ id: raw.document || null, path: path("document") });
+
+    return {
+      _id: raw._id || undefined,
+      type,
+      number,
+      state,
+      location: raw.location || null,
+      gstType,
+      validFrom,
+      validTill,
+      status,
+      document: raw.document || null,
+    };
+  });
+
+  Object.assign(
+    errors,
+    await checkRefs(Location, company._id, refs.locations.map((ref) => ({
+      ...ref,
+      message: "This location doesn't belong to the company.",
+    }))),
+    await checkRefs(CompanyDocument, company._id, refs.documents.map((ref) => ({
+      ...ref,
+      message: "This certificate was not found. Upload it again.",
+    })))
+  );
+
+  if (Object.keys(errors).length) throw fieldErrors(errors);
+
+  company.pan = pan.value;
+  company.lin = lin;
+  company.udyam = udyam.value;
+  company.updatedBy = userId;
+  await company.save();
+
+  await syncChildren(CompanyTan, company._id, tans, userId);
+  await syncChildren(CompanyRegistration, company._id, registrations, userId);
+
+  return {
+    company: await getCompanyResponse(company._id),
+    ...(await getTaxSection(company._id)),
+  };
+};

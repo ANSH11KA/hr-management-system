@@ -4,12 +4,13 @@
   "description": "HRMS backend API",
   "main": "src/app.js",
   "type": "module",
-"scripts": {
-  "dev": "nodemon src/app.js",
-  "start": "node src/app.js",
-  "seed": "node src/seed.js",
-  "init:permissions": "node src/scripts/initializePermissions.js"
-},
+  "scripts": {
+    "dev": "nodemon src/app.js",
+    "start": "node src/app.js",
+    "seed": "node src/seed.js",
+    "init:permissions": "node src/scripts/initializePermissions.js",
+    "test": "node --test test/*.test.js"
+  },
   "engines": {
     "node": "22.x"
   },

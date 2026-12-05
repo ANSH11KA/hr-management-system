@@ -1,0 +1,225 @@
+// Company Profile identifier validators (spec §5).
+//
+// SHARED FILE: an identical copy lives at
+//   client/src/modules/organization/utils/companyValidators.js
+// server/test/companyValidators.test.js fails if the two copies differ.
+// Edit one, then copy it over the other. No imports allowed here.
+//
+// Every validator takes the raw input and returns
+//   { ok: true, value }            value is the normalised form to store
+//   { ok: false, error }           error is a user-facing message
+// Empty input is not an error here; "required" is checked by the caller.
+
+export const PATTERNS = Object.freeze({
+  PAN: /^[A-Z]{5}[0-9]{4}[A-Z]$/,
+  TAN: /^[A-Z]{4}[0-9]{5}[A-Z]$/,
+  GSTIN: /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/,
+  CIN: /^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$/,
+  LLPIN: /^[A-Z]{3}-[0-9]{4}$/,
+  IFSC: /^[A-Z]{4}0[A-Z0-9]{6}$/,
+  UDYAM: /^UDYAM-[A-Z]{2}-[0-9]{2}-[0-9]{7}$/,
+  ESIC: /^[0-9]{17}$/,
+  PIN: /^[1-9][0-9]{5}$/,
+});
+
+// GST state codes (first two digits of a GSTIN).
+export const GST_STATE_CODES = Object.freeze({
+  "01": "Jammu and Kashmir",
+  "02": "Himachal Pradesh",
+  "03": "Punjab",
+  "04": "Chandigarh",
+  "05": "Uttarakhand",
+  "06": "Haryana",
+  "07": "Delhi",
+  "08": "Rajasthan",
+  "09": "Uttar Pradesh",
+  "10": "Bihar",
+  "11": "Sikkim",
+  "12": "Arunachal Pradesh",
+  "13": "Nagaland",
+  "14": "Manipur",
+  "15": "Mizoram",
+  "16": "Tripura",
+  "17": "Meghalaya",
+  "18": "Assam",
+  "19": "West Bengal",
+  "20": "Jharkhand",
+  "21": "Odisha",
+  "22": "Chhattisgarh",
+  "23": "Madhya Pradesh",
+  "24": "Gujarat",
+  "26": "Dadra and Nagar Haveli and Daman and Diu",
+  "27": "Maharashtra",
+  "29": "Karnataka",
+  "30": "Goa",
+  "31": "Lakshadweep",
+  "32": "Kerala",
+  "33": "Tamil Nadu",
+  "34": "Puducherry",
+  "35": "Andaman and Nicobar Islands",
+  "36": "Telangana",
+  "37": "Andhra Pradesh",
+  "38": "Ladakh",
+  "97": "Other Territory",
+  "99": "Centre Jurisdiction",
+});
+
+// Entity types whose registration number is a CIN.
+export const CIN_ENTITY_TYPES = Object.freeze([
+  "private_limited",
+  "public_limited",
+  "opc",
+  "section8",
+  "producer",
+]);
+
+// 4th character of the PAN by entity type (spec §5).
+// Types not listed here (foreign, other) accept any valid PAN.
+export const PAN_HOLDER_BY_ENTITY = Object.freeze({
+  private_limited: "C",
+  public_limited: "C",
+  opc: "C",
+  section8: "C",
+  producer: "C",
+  llp: "F",
+  partnership: "F",
+  trust: "T",
+  society: "A",
+  cooperative: "A",
+  proprietorship: "P",
+});
+
+const PAN_HOLDER_NAMES = {
+  C: "a company",
+  F: "a firm or LLP",
+  T: "a trust",
+  A: "an AOP or society",
+  P: "an individual or proprietor",
+};
+
+const ok = (value, extra = {}) => ({ ok: true, value, ...extra });
+const fail = (error) => ({ ok: false, error });
+
+// Upper-case and strip all whitespace. Used for every identifier.
+export const normaliseId = (value) =>
+  String(value ?? "").toUpperCase().replace(/\s+/g, "");
+
+export const isBlank = (value) => normaliseId(value) === "";
+
+const simple = (pattern, message) => (input) => {
+  const value = normaliseId(input);
+  if (!value) return ok("");
+  return pattern.test(value) ? ok(value) : fail(message);
+};
+
+export const validatePan = (input, entityType) => {
+  const value = normaliseId(input);
+  if (!value) return ok("");
+
+  if (!PATTERNS.PAN.test(value)) {
+    return fail("PAN must be 5 letters, 4 digits and a letter, e.g. AAPCA1234F.");
+  }
+
+  const expected = PAN_HOLDER_BY_ENTITY[entityType];
+  if (expected && value[3] !== expected) {
+    return fail(
+      `The 4th character of this PAN is "${value[3]}", but the PAN of ${PAN_HOLDER_NAMES[expected]} has "${expected}" there.`
+    );
+  }
+
+  return ok(value);
+};
+
+export const validateTan = simple(
+  PATTERNS.TAN,
+  "TAN must be 4 letters, 5 digits and a letter, e.g. MUMA12345B."
+);
+
+export const validateCin = simple(
+  PATTERNS.CIN,
+  "CIN must be 21 characters, e.g. U72900MH2019PTC123456."
+);
+
+export const validateLlpin = simple(PATTERNS.LLPIN, "LLPIN must look like AAA-1234.");
+
+export const validateIfsc = simple(
+  PATTERNS.IFSC,
+  "IFSC must be 4 letters, a zero and 6 letters or digits, e.g. HDFC0001234."
+);
+
+export const validateUdyam = simple(
+  PATTERNS.UDYAM,
+  "Udyam number must look like UDYAM-MH-12-1234567."
+);
+
+export const validateEsic = simple(PATTERNS.ESIC, "ESIC code must be exactly 17 digits.");
+
+export const validatePin = (input) => {
+  const value = String(input ?? "").replace(/\s+/g, "");
+  if (!value) return ok("");
+  return PATTERNS.PIN.test(value)
+    ? ok(value)
+    : fail("PIN code must be 6 digits and cannot start with 0.");
+};
+
+const GST_CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+// Check character for the first 14 characters of a GSTIN (mod-36 scheme).
+export const gstinCheckChar = (first14) => {
+  let sum = 0;
+
+  for (let i = 0; i < 14; i += 1) {
+    const code = GST_CHARSET.indexOf(first14[i]);
+    const product = code * (i % 2 === 0 ? 1 : 2);
+    sum += Math.floor(product / 36) + (product % 36);
+  }
+
+  return GST_CHARSET[(36 - (sum % 36)) % 36];
+};
+
+// options.pan: the company PAN; when set, GSTIN characters 3-12 must equal it.
+export const validateGstin = (input, { pan } = {}) => {
+  const value = normaliseId(input);
+  if (!value) return ok("");
+
+  if (!PATTERNS.GSTIN.test(value)) {
+    return fail("GSTIN must be 15 characters, e.g. 27AAPCA1234F1Z5.");
+  }
+
+  const stateCode = value.slice(0, 2);
+  const stateName = GST_STATE_CODES[stateCode];
+  if (!stateName) {
+    return fail(`GSTIN starts with "${stateCode}", which is not a GST state code.`);
+  }
+
+  if (gstinCheckChar(value.slice(0, 14)) !== value[14]) {
+    return fail("This GSTIN's last character doesn't match its check digit. Check for a typo.");
+  }
+
+  const companyPan = normaliseId(pan);
+  if (companyPan && value.slice(2, 12) !== companyPan) {
+    return fail(`Characters 3-12 of the GSTIN (${value.slice(2, 12)}) must match the company PAN (${companyPan}).`);
+  }
+
+  return ok(value, { stateCode, stateName });
+};
+
+export const registrationNumberLabel = (entityType) => {
+  if (CIN_ENTITY_TYPES.includes(entityType)) return "CIN";
+  if (entityType === "llp") return "LLPIN";
+  if (entityType === "partnership") return "Firm Reg. No.";
+  if (["trust", "society", "cooperative"].includes(entityType)) return "Reg. No.";
+  return "Registration No.";
+};
+
+// Registration number in Basic info: CIN or LLPIN where the entity type has
+// one, free text (up to 60 characters) otherwise.
+export const validateRegistrationNumber = (input, entityType) => {
+  if (CIN_ENTITY_TYPES.includes(entityType)) return validateCin(input);
+  if (entityType === "llp") return validateLlpin(input);
+
+  const value = String(input ?? "").trim().toUpperCase();
+  if (!value) return ok("");
+  if (value.length > 60) return fail("Registration number must not exceed 60 characters.");
+  return ok(value);
+};

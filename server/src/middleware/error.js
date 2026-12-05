@@ -54,5 +54,7 @@ export const errorHandler = (err, req, res, next) => {
   const code = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
   res.status(code).json({
     message: code < 500 ? err.message : "Server error",
+    // Optional per-field messages, e.g. { "tans.1.tan": "..." }.
+    ...(code < 500 && err.fields ? { fields: err.fields } : {}),
   });
 };
