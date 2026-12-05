@@ -31,7 +31,7 @@ import * as designation from "../modules/organization/controllers/designation.js
 import * as jobLevel from "../modules/organization/controllers/jobLevel.js";
 import * as location from "../modules/organization/controllers/location.js";
 import * as employeeTransfer from "../modules/organization/controllers/employeeTransfer.js";
-import { requirePermission } from "../middleware/permission.js";
+import { requireAnyPermission, requirePermission } from "../middleware/permission.js";
 
 import { policyUpload } from "../middleware/policyUpload.js";
 import { dashboard } from "../modules/dashboard/controllers/dashboard.js";
@@ -77,66 +77,74 @@ r.get("/auth/me", protect, auth.me);
 // EMPLOYEE MANAGEMENT
 // =====================================
 
-// Create employee (Admin)
+// Permissions, not roles (defaults in modules/users/permissionDefaults.js
+// keep what each role could do before). Data scope stays in the
+// controllers: only HR sees every employee; others see themselves and,
+// as managers, their reports.
+
+// Create employee (HR)
 r.post(
   "/employees",
   protect,
-  admin,
+  requirePermission("employee.create"),
   employeeUpload,
   emp.createEmployee
 );
 
-// Update employee (Admin)
+// Update employee (HR)
 r.put(
   "/employees/:id",
   protect,
-  admin,
+  requirePermission("employee.update"),
   employeeUpload,
   emp.updateEmployee
 );
 
-// List employees (Admin / Manager)
+// List employees (HR: all; managers: their reports)
 r.get(
   "/employees",
   protect,
-  adminOrManager,
+  requirePermission("employee.read"),
   requireManagerProfile,
   emp.listEmployees
 );
 
-// Employee profile picture
+// Employee profile picture (self, reports, HR)
 r.get(
   "/employees/:id/profile-picture",
   protect,
+  requirePermission("employee.profile.read"),
   emp.getEmployeeProfilePicture
 );
 
-// Download employee documents (Admin)
+// Download employee documents (HR)
 r.get(
   "/employees/:id/documents/:documentId",
   protect,
-  admin,
+  requirePermission("employee.documents.read"),
   emp.downloadEmployeeDocument
 );
 
-// Get individual employee
+// Get individual employee (self, reports, HR)
 r.get(
   "/employees/:id",
   protect,
+  requirePermission("employee.profile.read"),
   emp.getEmployee
 );
 
-// Deactivate employee (Admin)
+// Deactivate employee (HR)
 r.patch(
   "/employees/:id/deactivate",
   protect,
-  admin,
+  requirePermission("employee.deactivate"),
   emp.deactivateEmployee
 );
 
-// Employment lifecycle: confirm, extend probation, notice, exit (Admin)
-r.get("/employees/:id/lifecycle", protect, admin, emp.lifecycle);
-r.post("/employees/:id/lifecycle", protect, admin, emp.lifecycleAction);
+// Employment lifecycle: confirm, extend probation, notice, exit (HR)
+const manageLifecycle = requirePermission("employee.lifecycle.manage");
+r.get("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycle);
+r.post("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycleAction);
 
 // =====================================
 // ATTENDANCE MANAGEMENT
@@ -146,7 +154,7 @@ r.post("/employees/:id/lifecycle", protect, admin, emp.lifecycleAction);
 r.post(
   "/attendance/check-in",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.check_in"),
   requireEmployeeProfile,
   att.checkIn
 );
@@ -155,7 +163,7 @@ r.post(
 r.post(
   "/attendance/check-out",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.check_out"),
   requireEmployeeProfile,
   att.checkOut
 );
@@ -164,16 +172,17 @@ r.post(
 r.get(
   "/attendance/me",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.own.read"),
   requireEmployeeProfile,
   att.myHistory
 );
 
-// Organization attendance (Admin / Manager)
+// Organization attendance (attendance.org.read) or team attendance
+// (attendance.team.read: direct and indirect reports)
 r.get(
   "/attendance",
   protect,
-  adminOrManager,
+  requireAnyPermission("attendance.org.read", "attendance.team.read"),
   requireManagerProfile,
   att.listAll
 );
@@ -182,7 +191,7 @@ r.get(
 r.post(
   "/attendance/lunch-out",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.lunch"),
   requireEmployeeProfile,
   att.lunchOut
 );
@@ -191,7 +200,7 @@ r.post(
 r.post(
   "/attendance/lunch-in",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.lunch"),
   requireEmployeeProfile,
   att.lunchIn
 );
@@ -209,8 +218,9 @@ r.patch("/attendance/regularisations/:id/review", protect, reviewRegularisations
 // HOLIDAYS
 // =====================================
 
-// Everyone: managers of holidays see all; others see those that apply to them.
-r.get("/holidays", protect, holiday.list);
+// holiday.read (every default role): managers of holidays see all; others
+// see those that apply to them.
+r.get("/holidays", protect, requirePermission("holiday.read"), holiday.list);
 
 // HR (holiday.manage)
 const manageHolidays = requirePermission("holiday.manage");

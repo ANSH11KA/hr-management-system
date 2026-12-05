@@ -113,9 +113,15 @@ export const myHistory = wrap(async (req, res) => {
 // =====================================
 
 export const listAll = wrap(async (req, res) => {
+  // Scope from permissions (set by requireAnyPermission): everyone with
+  // attendance.org.read, otherwise the user's direct and indirect reports.
+  const scope = (req.permissions || []).includes("attendance.org.read")
+    ? "hr"
+    : "manager";
+
   const result = await listAllService(
     req.query,
-    req.user.role,
+    scope,
     req.employee?._id
   );
 

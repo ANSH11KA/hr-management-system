@@ -2,12 +2,23 @@
 import User from "../models/User.js";
 import Role from "../models/Role.js";
 import Permission from "../models/Permission.js";
+import { DEFAULT_ROLE_PERMISSIONS } from "../permissionDefaults.js";
 
 const idOf = (value) => (value?._id ?? value);
 
+// Default permissions of a legacy role (User.role) that has no Role
+// document yet, e.g. before `npm run init:permissions` has run, so the
+// routes that moved from role checks to permissions keep working. Pure.
+//   existingRoleCodes: codes of the Role documents found (active or not)
+export const legacyRoleDefaults = (legacyRole, existingRoleCodes = []) => {
+  if (!legacyRole || existingRoleCodes.includes(legacyRole)) return [];
+  return DEFAULT_ROLE_PERMISSIONS[legacyRole] || [];
+};
+
 // Permission codes of a user:
 //   active roles in user.roles, plus the active role whose code is the
-//   legacy user.role string, give their active permissions;
+//   legacy user.role string, give their active permissions; a legacy role
+//   with no Role document at all gives its defaults (legacyRoleDefaults);
 //   active directPermissions are added;
 //   active deniedPermissions are removed (denials win over every grant).
 //
@@ -29,10 +40,12 @@ export const getUserPermissionCodes = async (userId, { user: loaded } = {}) => {
   const roleMatch = [{ _id: { $in: roleIds } }];
   if (user.role) roleMatch.push({ code: user.role });
 
-  const [roles, own] = await Promise.all([
+  const [allRoles, own] = await Promise.all([
+    // Inactive roles too, to tell "no Role document for the legacy role"
+    // (use the defaults) from "role switched off" (grants nothing).
     Role.aggregate([
-      { $match: { isActive: true, $or: roleMatch } },
-      { $project: { permissions: 1 } },
+      { $match: { $or: roleMatch } },
+      { $project: { permissions: 1, code: 1, isActive: 1 } },
       {
         $lookup: {
           from: Permission.collection.name,
@@ -48,7 +61,11 @@ export const getUserPermissionCodes = async (userId, { user: loaded } = {}) => {
       : [],
   ]);
 
-  const granted = new Set();
+  const roles = allRoles.filter((role) => role.isActive !== false);
+
+  const granted = new Set(
+    legacyRoleDefaults(user.role, allRoles.map((role) => role.code))
+  );
   for (const role of roles) {
     for (const permission of role.permissions || []) {
       if (permission?.code) granted.add(permission.code);

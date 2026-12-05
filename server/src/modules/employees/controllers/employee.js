@@ -433,7 +433,9 @@ export const listEmployees = wrap(async (req, res) => {
     ];
   }
 
-  if (req.user.role === "manager") {
+  // Only HR lists everyone; anyone else with employee.read (managers by
+  // default) sees their direct and indirect reports.
+  if (req.user.role !== "hr") {
     if (!req.employee) {
       return res.status(403).json({
         message: "Manager profile not found.",

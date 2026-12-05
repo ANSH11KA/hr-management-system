@@ -1,0 +1,106 @@
+// Routes moved from role checks to permissions keep each default role's
+// access; the catalogue is consistent; a legacy role without a Role
+// document falls back to its defaults. No database access.
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  NOT_FOR_HR,
+  NOT_GRANTED_BY_DEFAULT,
+  PERMISSION_CODES,
+} from "../src/modules/users/permissionDefaults.js";
+import { legacyRoleDefaults } from "../src/modules/users/services/permissionService.js";
+
+const ROLES = ["hr", "manager", "employee"];
+
+// Default roles that pass a permission check (any of the codes).
+const rolesWith = (...codes) => ROLES.filter((role) => codes.some((code) => DEFAULT_ROLE_PERMISSIONS[role].includes(code)));
+
+// Each moved route: its permission(s) and the roles its old check let in
+// (authorize(...) or, for protect-only routes, everyone).
+const MOVED_ROUTES = [
+  ["POST /employees", ["employee.create"], ["hr"]],
+  ["PUT /employees/:id", ["employee.update"], ["hr"]],
+  ["GET /employees", ["employee.read"], ["hr", "manager"]],
+  ["GET /employees/:id/profile-picture", ["employee.profile.read"], ROLES],
+  ["GET /employees/:id/documents/:documentId", ["employee.documents.read"], ["hr"]],
+  ["GET /employees/:id", ["employee.profile.read"], ROLES],
+  ["PATCH /employees/:id/deactivate", ["employee.deactivate"], ["hr"]],
+  ["GET|POST /employees/:id/lifecycle", ["employee.lifecycle.manage"], ["hr"]],
+  ["POST /attendance/check-in", ["attendance.check_in"], ["manager", "employee"]],
+  ["POST /attendance/check-out", ["attendance.check_out"], ["manager", "employee"]],
+  ["GET /attendance/me", ["attendance.own.read"], ["manager", "employee"]],
+  ["GET /attendance", ["attendance.org.read", "attendance.team.read"], ["hr", "manager"]],
+  ["POST /attendance/lunch-out|lunch-in", ["attendance.lunch"], ["manager", "employee"]],
+  ["GET /holidays", ["holiday.read"], ROLES],
+  ["POST|PUT|DELETE /holidays", ["holiday.manage"], ["hr"]],
+  ["/shifts", ["shift.manage"], ["hr"]],
+];
+
+describe("moved routes keep each default role's access", () => {
+  for (const [route, codes, before] of MOVED_ROUTES) {
+    test(route, () => {
+      assert.deepEqual(rolesWith(...codes), before);
+    });
+  }
+
+  test("team scope: only HR sees organisation attendance", () => {
+    assert.deepEqual(rolesWith("attendance.org.read"), ["hr"]);
+  });
+
+  test("regularisation: managers and employees ask, managers and HR review", () => {
+    assert.deepEqual(rolesWith("attendance.regularise"), ["manager", "employee"]);
+    assert.deepEqual(rolesWith("attendance.regularisation.review"), ["hr", "manager"]);
+  });
+});
+
+describe("catalogue", () => {
+  test("codes are unique and every default grant exists", () => {
+    assert.equal(new Set(PERMISSION_CODES).size, PERMISSION_CODES.length);
+    for (const role of ROLES) {
+      for (const code of DEFAULT_ROLE_PERMISSIONS[role]) assert.ok(PERMISSION_CODES.includes(code), `${role}: ${code}`);
+    }
+    for (const code of [...NOT_GRANTED_BY_DEFAULT, ...NOT_FOR_HR]) assert.ok(PERMISSION_CODES.includes(code), code);
+  });
+
+  test("HR has everything except the maker-checker approval and own attendance", () => {
+    const missing = PERMISSION_CODES.filter((code) => !DEFAULT_ROLE_PERMISSIONS.hr.includes(code));
+    assert.deepEqual(missing.sort(), [...NOT_GRANTED_BY_DEFAULT, ...NOT_FOR_HR].sort());
+  });
+
+  test("every permission the routes check is in the catalogue", () => {
+    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const used = [...routes.matchAll(/require(?:Any)?Permission\(([^)]*)\)/g)].flatMap((match) =>
+      [...match[1].matchAll(/"([^"]+)"/g)].map((code) => code[1])
+    );
+    assert.ok(used.length > 20, "found the permission checks");
+    for (const code of used) assert.ok(PERMISSION_CODES.includes(code), code);
+  });
+
+  test("no route in scope still checks roles", () => {
+    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const statements = routes.match(/r\.(get|post|put|patch|delete)\(\s*"\/(employees|attendance|holidays|shifts)[^;]*;/g);
+    assert.ok(statements.length >= 30);
+    for (const statement of statements) {
+      assert.doesNotMatch(statement, /\b(admin|hrOnly|adminOrManager|managerOrEmployee|employeeOnly|managerOnly)\b/, statement);
+    }
+  });
+});
+
+describe("legacyRoleDefaults", () => {
+  test("a legacy role without a Role document gets its defaults", () => {
+    assert.deepEqual(legacyRoleDefaults("manager", []), DEFAULT_ROLE_PERMISSIONS.manager);
+    assert.deepEqual(legacyRoleDefaults("manager", ["hr"]), DEFAULT_ROLE_PERMISSIONS.manager);
+  });
+
+  test("once the Role document exists (active or not), it alone decides", () => {
+    assert.deepEqual(legacyRoleDefaults("manager", ["manager"]), []);
+  });
+
+  test("unknown or missing roles get nothing", () => {
+    assert.deepEqual(legacyRoleDefaults("auditor", []), []);
+    assert.deepEqual(legacyRoleDefaults(undefined, []), []);
+  });
+});
