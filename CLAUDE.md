@@ -19,6 +19,7 @@ npm run seed               # DESTRUCTIVE: wipes users/employees/attendance/DARs/
                            # prompts for the DB name; `npm run seed -- --yes` skips the prompt; refuses in production without --force
 npm run init:permissions   # upserts the Permission/Role catalogue (src/scripts/initializePermissions.js)
 npm test                   # node --test test/*.test.js (server/test/)
+npm run smoke:dev          # API smoke test (scripts-dev/smoke.mjs) against hrms_dev only; needs npm run dev running; writes test data to hrms_dev
 
 # client/
 npm run dev                # http://localhost:5173
