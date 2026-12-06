@@ -26,6 +26,8 @@ npm run migrate:aadhaar    # keep only the last 4 Aadhaar digits (-- --dry-run f
 # PRODUCTION (asks you to type the database name first; see Environment)
 npm run dev:prod                          # the API on the production database
 npm run prod -- src/scripts/<script>.js   # a script on production, e.g. src/scripts/migrateAadhaarLast4.js --dry-run
+npm run prod -- src/scripts/resetPassword.js <email>          # set one user's password (typed twice, hidden; never printed)
+npm run prod -- src/scripts/resetPassword.js --list-default   # read-only: emails still on the old demo password
 npm test                   # node --test test/*.test.js (server/test/)
 npm run smoke:dev          # API smoke test (scripts-dev/smoke.mjs) against hrms_dev only; needs npm run dev running; writes test data to hrms_dev
 
