@@ -575,9 +575,17 @@ export default function Attendance() {
 
   const role = String(user?.role || "").toLowerCase();
 
-  const admin = role === "hr";
-  const manager = role === "manager";
-  const employee = role === "employee";
+  // HR and managers with an employee profile also keep their own
+  // attendance: a toggle switches between their team or organisation view
+  // and "My attendance" (check in / out, lunch, history, regularisation).
+  const hasOthersView = role === "hr" || role === "manager";
+  const hasOwnView = role === "employee" || (hasOthersView && user?.hasEmployeeProfile === true);
+  const [view, setView] = useState("team");
+  const showOwn = role === "employee" || (hasOthersView && hasOwnView && view === "mine");
+
+  const admin = role === "hr" && !showOwn;
+  const manager = role === "manager" && !showOwn;
+  const employee = showOwn;
 
   const teamView = admin || manager;
 
@@ -999,6 +1007,31 @@ export default function Attendance() {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-3">
+          {hasOthersView && hasOwnView && (
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="Whose attendance">
+              {[
+                ["team", role === "hr" ? "Organisation" : "Team"],
+                ["mine", "My attendance"],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === key}
+                  disabled={loading || !!actionLoading}
+                  className={`rounded-lg px-4 py-1.5 text-sm font-semibold disabled:cursor-not-allowed ${view === key ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+                  onClick={() => {
+                    setMsg({ type: "", text: "" });
+                    setView(key);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
         <button
           type="button"
           onClick={() => setReloadKey(key => key + 1)}
@@ -1011,6 +1044,7 @@ export default function Attendance() {
           />
           Refresh
         </button>
+        </div>
       </div>
 
       <Alert msg={msg} />

@@ -45,6 +45,10 @@ const publicUser = async (user) => {
 
   const permissions = await getUserPermissionCodes(user._id);
 
+  // Own attendance, leave and the like need an Employee profile; HR
+  // accounts may have none.
+  const hasEmployeeProfile = Boolean(await Employee.exists({ user: user._id }));
+
   return {
     id: user._id,
     name: user.name,
@@ -52,6 +56,7 @@ const publicUser = async (user) => {
     role: user.role,
     roles: [...assignedRoles],
     permissions,
+    hasEmployeeProfile,
   };
 };
 
