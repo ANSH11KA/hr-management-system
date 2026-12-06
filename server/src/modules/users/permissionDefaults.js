@@ -122,16 +122,24 @@ export const PERMISSION_CODES = Object.freeze(PERMISSION_DEFINITIONS.map((defini
 // keys; granted per user (src/scripts/grantPermission.js).
 export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve", "dsc.secret.read"]);
 
-// HR gets everything else except doing their own attendance (these routes
-// were for managers and employees only). HR users are employees too and
-// apply for, view and cancel their own leave; it is approved by their
-// manager, or by another HR user if they have none (leaveService).
-export const NOT_FOR_HR = Object.freeze([
+// HR gets everything else. HR users are employees too: they check in and
+// out, take lunch and see their own attendance (attendance.check_in,
+// check_out, lunch, own.read), and apply for, view and cancel their own
+// leave, approved by their manager or by another HR user if they have none
+// (leaveService). Only asking for a regularisation stays with managers and
+// employees (HR reviews them).
+export const NOT_FOR_HR = Object.freeze(["attendance.regularise"]);
+
+// Own attendance and own leave: every default role, HR included
+// (test/permissions.test.js).
+export const OWN_ATTENDANCE_AND_LEAVE = Object.freeze([
   "attendance.check_in",
   "attendance.check_out",
   "attendance.lunch",
   "attendance.own.read",
-  "attendance.regularise",
+  "leave.apply",
+  "leave.own.read",
+  "leave.cancel",
 ]);
 
 export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
