@@ -13,7 +13,7 @@ Full-stack HRMS (employees, attendance, daily activity reports, leave, tasks, pa
 
 ```bash
 # server/
-npm run dev                # nodemon src/app.js, http://localhost:5000
+npm run dev                # nodemon, http://localhost:5000, dev database hrms_dev (see Environment)
 npm start
 npm run seed               # DESTRUCTIVE: wipes users/employees/attendance/DARs/leaves, then creates demo users
                            # prompts for the DB name; `npm run seed -- --yes` skips the prompt; refuses in production without --force
@@ -65,6 +65,8 @@ The server has a `node --test` suite in `server/test/`. The client has no tests.
 ### Environment
 
 `server/.env` (see `.env.example`): `PORT`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (comma-separated allowed origins; `localhost:5173` is added automatically outside production), `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS`, `EMPLOYEE_DATA_KEY` (base64 32-byte key used to encrypt sensitive employee fields in `modules/employees/utils/employeeEncryption.js`).
+
+`server/.env.development.local` (git-ignored): `MONGO_URI` for the same cluster with database `hrms_dev`, and `EXPECTED_DB_NAME=hrms_dev`. `npm run dev` loads it first (`node --env-file`), then `.env` for everything else. To run a script against the dev database: `node --env-file=.env.development.local src/scripts/<script>.js` (or `src/seed.js --yes`). Every process that connects prints the database name first and refuses to connect if `EXPECTED_DB_NAME` is set and differs (`src/config/dbGuard.js`); production sets no `EXPECTED_DB_NAME`.
 
 `client/.env`: `VITE_API_URL` (e.g. `http://localhost:5000/api`). Embedded at build time; restart Vite after changes.
 
