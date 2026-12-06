@@ -441,7 +441,7 @@ function LopFeed() {
     <Section
       icon={TrendingDown}
       title="Loss of pay by month"
-      description="LOP days from unpaid leave (including paid leave beyond the balance) and Absent working days. Half days are listed, not counted. Absences count only for days that are over. API: GET /api/leave-policy/lop?month=YYYY-MM."
+      description="LOP days from unpaid leave (including paid leave beyond the balance), Absent working days, and 0.5 for a Half day not covered by leave. Absences count only for days that are over. API: GET /api/leave-policy/lop?month=YYYY-MM."
     >
       <label className="text-xs font-semibold text-slate-600">
         Month
@@ -457,8 +457,8 @@ function LopFeed() {
                 <th className="px-3 py-2 font-semibold">Employee</th>
                 <th className="px-3 py-2 text-right font-semibold">Unpaid leave</th>
                 <th className="px-3 py-2 text-right font-semibold">Absent</th>
-                <th className="px-3 py-2 text-right font-semibold">LOP days</th>
                 <th className="px-3 py-2 text-right font-semibold">Half days</th>
+                <th className="px-3 py-2 text-right font-semibold">LOP days</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -469,23 +469,22 @@ function LopFeed() {
                     <span className="text-xs text-slate-400">{row.employee.employeeId}</span>
                     {row.lopDays > 0 && (
                       <span className="block text-xs text-slate-500">
-                        {row.days.map((day) => `${day.date.slice(8)}${day.days !== 1 ? ` (${day.days})` : ""}${day.reason === "absent" ? " absent" : ` ${day.leaveType}`}`).join(", ")}
+                        {row.days.map((day) => `${day.date.slice(8)}${day.days !== 1 ? ` (${day.days})` : ""}${day.reason === "absent" ? " absent" : day.reason === "half_day" ? " half day" : ` ${day.leaveType}`}`).join(", ")}
                       </span>
                     )}
                   </td>
                   <td className="px-3 py-1.5 text-right">{row.leaveLopDays}</td>
                   <td className="px-3 py-1.5 text-right">{row.absentDays}</td>
+                  <td className="px-3 py-1.5 text-right">{row.halfDayLopDays}</td>
                   <td className="px-3 py-1.5 text-right font-semibold">{row.lopDays}</td>
-                  <td className="px-3 py-1.5 text-right">{row.halfDays}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr className="border-t border-slate-200 bg-slate-50 font-semibold">
                 <td className="px-3 py-2">Total ({rows.length} employees)</td>
-                <td colSpan={2} />
+                <td colSpan={3} />
                 <td className="px-3 py-2 text-right">{Math.round(total * 100) / 100}</td>
-                <td />
               </tr>
             </tfoot>
           </table>

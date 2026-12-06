@@ -403,9 +403,47 @@ describe("LOP feed", () => {
     assert.deepEqual(result.days.map((d) => d.date), ["2026-12-08"]);
   });
 
-  test("half days are reported, not counted", () => {
+  test("a Half day without leave is 0.5 LOP", () => {
     const result = lopForMonth({ month: "2026-12", today, calendar, records: presentExcept({ "2026-12-09": "Half Day" }) });
     assert.equal(result.halfDays, 1);
+    assert.equal(result.halfDayLopDays, 0.5);
+    assert.equal(result.lopDays, 0.5);
+    assert.deepEqual(result.days, [{ date: "2026-12-09", days: 0.5, reason: "half_day" }]);
+  });
+
+  test("a Half day with approved half-day leave (paid) is covered, not counted twice", () => {
+    const result = lopForMonth({
+      month: "2026-12",
+      today,
+      calendar,
+      leaves: [leave({ startDate: "2026-12-09", dayType: "HalfDay", halfDaySession: "SecondHalf", paidDays: 0.5 })],
+      records: presentExcept({ "2026-12-09": "Half Day" }),
+    });
+    assert.equal(result.halfDayLopDays, 0);
+    assert.equal(result.lopDays, 0);
+  });
+
+  test("a Half day with half-day leave and no balance: LOP once, through the leave", () => {
+    const result = lopForMonth({
+      month: "2026-12",
+      today,
+      calendar,
+      leaves: [leave({ leaveType: "EL", startDate: "2026-12-09", dayType: "HalfDay", halfDaySession: "SecondHalf", paidDays: 0 })],
+      records: presentExcept({ "2026-12-09": "Half Day" }),
+    });
+    assert.equal(result.leaveLopDays, 0.5);
+    assert.equal(result.halfDayLopDays, 0);
+    assert.equal(result.lopDays, 0.5);
+  });
+
+  test("a Half day worked on approved full-day leave is not LOP", () => {
+    const result = lopForMonth({
+      month: "2026-12",
+      today,
+      calendar,
+      leaves: [leave({ startDate: "2026-12-09", paidDays: 1 })],
+      records: presentExcept({ "2026-12-09": "Half Day" }),
+    });
     assert.equal(result.lopDays, 0);
   });
 

@@ -209,8 +209,9 @@ export const leaveDayBreakdown = (calendar, leave) => {
 //   calendar the employee's work calendar
 //   today    absences count only for days that are over
 // LOP = the LOP part of approved leave + Absent working days not covered by
-// leave (a half-day leave covers half). Half days are reported but not
-// counted (the policy has no deduction for them); lates never count.
+// leave (a half-day leave covers half) + the missing half of a Half day
+// not covered by leave (0.5). A day is never counted twice: leave covers
+// first (its own paid / LOP split is in the leave part). Lates never count.
 // lastWorkingDate (employment.lastWorkingDate): no absences after it.
 export const lopForMonth = ({ month, today, joiningDate = null, lastWorkingDate = null, calendar, leaves = [], records = [] }) => {
   const { start, end } = monthBounds(month);
@@ -228,27 +229,37 @@ export const lopForMonth = ({ month, today, joiningDate = null, lastWorkingDate 
 
   const recordByDate = new Map(records.map((record) => [record.date, record]));
   const absences = [];
+  const shortHalves = [];
   let halfDays = 0;
   const lastDay = [addDays(today, -1), end, dateKeyOf(lastWorkingDate)].filter(Boolean).sort()[0];
   for (let date = from; date <= lastDay; date = addDays(date, 1)) {
     if (!calendar.isWorkingDay(date)) continue;
     const record = recordByDate.get(date);
     const status = record?.status || "Absent";
-    if (status === "Half Day") halfDays += 1;
+    const covered = leaveByDate.get(date) || 0;
+    if (status === "Half Day") {
+      halfDays += 1;
+      // Worked half; the other half is LOP unless leave covers it.
+      const missing = roundDays(Math.max(0, 0.5 - covered));
+      if (missing > 0) shortHalves.push({ date, days: missing, reason: "half_day" });
+      continue;
+    }
     if (status !== "Absent") continue;
-    const uncovered = roundDays(1 - (leaveByDate.get(date) || 0));
+    const uncovered = roundDays(1 - covered);
     if (uncovered > 0) absences.push({ date, days: uncovered, reason: "absent" });
   }
 
   const leaveLopDays = roundDays(leaveLop.reduce((sum, item) => sum + item.days, 0));
   const absentDays = roundDays(absences.reduce((sum, item) => sum + item.days, 0));
+  const halfDayLopDays = roundDays(shortHalves.reduce((sum, item) => sum + item.days, 0));
   return {
     month,
     leaveLopDays,
     absentDays,
-    lopDays: roundDays(leaveLopDays + absentDays),
+    halfDayLopDays,
+    lopDays: roundDays(leaveLopDays + absentDays + halfDayLopDays),
     halfDays,
-    days: [...leaveLop, ...absences].sort((a, b) => a.date.localeCompare(b.date)),
+    days: [...leaveLop, ...absences, ...shortHalves].sort((a, b) => a.date.localeCompare(b.date)),
   };
 };
 
