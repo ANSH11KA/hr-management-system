@@ -197,9 +197,28 @@ await check("Company", "save settings section", async () =>
 await check("Company", "save signatories", async () =>
   expect(
     await call("PUT", `/organization/companies/${companyId}/signatories`, hr, {
-      signatories: [{ name: "Asha Rao", designation: "director", din: "01234567", officialEmail: "asha@smoke.example", mobile: "9876543210" }],
+      signatories: [
+        {
+          name: "Asha Rao",
+          designation: "director",
+          din: "01234567",
+          officialEmail: "asha@smoke.example",
+          mobile: "9876543210",
+          aadhaar: "0123",
+          dscs: [{ type: "class3_combo", certificateNo: "SMK1", issuedOn: "2025-01-01", validTill: "2027-01-01", slotNo: "A1", portals: ["mca", "gst"] }],
+        },
+      ],
     }),
-    200
+    200,
+    (d) => d.signatories?.[0]?.dscs?.length === 1 && d.signatories[0].aadhaarMasked.endsWith("0123")
+  ));
+await check("Company", "a signatory without a DSC is refused", async () =>
+  expect(
+    await call("PUT", `/organization/companies/${companyId}/signatories`, hr, {
+      signatories: [{ name: "Ravi Iyer", designation: "director", dscs: [] }],
+    }),
+    400,
+    (d) => Boolean(d.fields?.["signatories.0.dscs"])
   ));
 for (const section of ["legal", "tax", "portals", "signatories", "documents", "bank-accounts"]) {
   await check("Company", `get ${section}`, async () => expect(await call("GET", `/organization/companies/${companyId}/${section}`, hr), 200));
@@ -241,6 +260,29 @@ const hr2 = { id: hr2Seed.id, token: await login(`hrtwo.${RUN}@demo.com`, false,
 const hrEmployee = await Employee.findOne({ employeeId: "EMP001" }).lean();
 const seededEmp = await Employee.findOne({ employeeId: "EMP002" }).lean();
 record("Setup", "manager, report, outsider and second HR user created (via invite links)", true, `run ${RUN}`);
+
+// ---------- DSC custody: issue -> accept -> return -> accept return ----------
+{
+  const section = await call("GET", `/organization/companies/${companyId}/signatories`, hr);
+  const signatory = section.data?.signatories?.[0];
+  const dscId = signatory?.dscs?.[0]?._id;
+  const dscUrl = (action) => `/organization/companies/${companyId}/dscs/${dscId}/${action}`;
+  const statusIs = (status) => (d) => d.dsc?.custody?.status === status;
+
+  await check("DSC", "secrets: reveal refused without dsc.secret.read (nobody by default)", async () =>
+    expect(await call("POST", dscUrl("reveal"), hr, { field: "tokenPassword", password: "x" }), 403));
+  await check("DSC", "HR issues the DSC to an employee", async () =>
+    expect(await call("POST", dscUrl("issue"), hr, { employeeId: emp2.id }), 200, statusIs("issue_pending")));
+  await check("DSC", "someone else can't accept it", async () => expect(await call("POST", `/dscs/${dscId}/accept`, outsider.token), 403));
+  await check("DSC", "My DSCs lists it for the employee", async () =>
+    expect(await call("GET", "/dscs/me", emp2.token), 200, (d) => d.dscs?.some((dsc) => dsc._id === dscId && dsc.hasTokenPassword === undefined)));
+  await check("DSC", "the employee accepts it", async () => expect(await call("POST", `/dscs/${dscId}/accept`, emp2.token), 200, statusIs("with_employee")));
+  await check("DSC", "a DSC out of the box can't be removed", async () =>
+    expect(await call("PUT", `/organization/companies/${companyId}/signatories`, hr, { signatories: [] }), 400));
+  await check("DSC", "the employee returns it", async () => expect(await call("POST", `/dscs/${dscId}/return`, emp2.token), 200, statusIs("return_pending")));
+  await check("DSC", "HR accepts the return; the custody log has 4 entries", async () =>
+    expect(await call("POST", dscUrl("accept-return"), hr), 200, (d) => d.dsc?.custody?.status === "in_box" && d.dsc.custodyLog?.length === 4));
+}
 
 // ---------- Create employee: invite, validation, drafts ----------
 const basic = (key, extra = {}) => ({
