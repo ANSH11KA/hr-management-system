@@ -39,6 +39,7 @@ Setup:
    ```
 
    The user has to log in again before the app sees the new permission.
+3. `migrate:aadhaar` (after backup, dry-run first), in `server/` against each database: `npm run migrate:aadhaar -- --dry-run`, check the counts, then `npm run migrate:aadhaar`. It keeps only the last 4 digits of each employee's Aadhaar number and removes the stored full number (employees saved before only the last 4 were kept). It prints counts, never a number. For the dev database: `node --env-file=.env.development.local src/scripts/migrateAadhaarLast4.js --dry-run`.
 
 **Two-person rules (enforced by the server):**
 - The person who submitted a bank account change can't approve it, reject it, or mark the account verified or failed.
