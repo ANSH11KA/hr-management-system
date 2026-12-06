@@ -13,7 +13,7 @@ describe("splitName", () => {
 });
 
 describe("Aadhaar", () => {
-  const read = { source: "qr", aadhaarLast4: "0123", checksumValid: null, name: "Asha Rao", dob: "1994-02-14", gender: "F", address: { line1: "12 MG Road", city: "Bengaluru", state: "Karnataka", pin: "560001" } };
+  const read = { source: "secure-qr", aadhaarLast4: "0123", checksumValid: null, name: "Asha Rao", dob: "1994-02-14", gender: "F", address: { line1: "12 MG Road", city: "Bengaluru", state: "Karnataka", pin: "560001" } };
 
   it("rows show the number masked; the address goes to the current address", () => {
     const rows = aadhaarRows(read, emptyForm());
@@ -31,7 +31,7 @@ describe("Aadhaar", () => {
   it("applies only the selected values, and keeps no full number", () => {
     const form = applyRead(emptyForm(), "aadhaar", { ...read, aadhaarNumber: "234123412346" }, { aadhaarLast4: "0123", name: "Asha Rao", address: "x" });
     assert.equal(form.identity.aadhaarLast4, "0123");
-    assert.equal(form.identity.aadhaarSource, "qr");
+    assert.equal(form.identity.aadhaarSource, "secure-qr");
     assert.equal(form.personal.firstName, "Asha");
     assert.equal(form.personal.dateOfBirth, "", "not selected");
     assert.equal(form.contact.current.pin, "560001");

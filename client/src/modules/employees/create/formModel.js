@@ -380,7 +380,7 @@ export const toCreatePayload = (form, { draftId = null } = {}) => {
 // The draft body: the form without the account-number confirmation (the
 // server drops it too).
 export const toDraftData = (form) => {
-  const { bank, ...rest } = form;
-  const { confirmAccountNumber: _confirm, ...bankRest } = bank;
-  return { ...rest, bank: bankRest };
+  const bank = { ...form.bank };
+  delete bank.confirmAccountNumber;
+  return { ...form, bank };
 };
