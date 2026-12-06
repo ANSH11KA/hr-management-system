@@ -263,18 +263,20 @@ export default function LeaveBalances() {
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Leave balances</h1>
           <p className="mt-1 text-sm text-slate-500">
-            {isHr
+            {isHr && view === "team"
               ? "Every employee's balances and ledger. Adjustments need a reason and are audited."
+              : isHr
+                ? "Your own balances and every credit and debit behind them."
               : isManager
                 ? "Your balances, and those of the employees who report to you."
                 : "Your balances and every credit and debit behind them."}
           </p>
         </div>
-        {isManager && (
+        {(isManager || isHr) && (
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="Whose balances">
             {[
               ["mine", "Mine"],
-              ["team", "Team"],
+              ["team", isHr ? "Everyone" : "Team"],
             ].map(([key, label]) => (
               <button
                 key={key}

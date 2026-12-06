@@ -262,11 +262,13 @@ export default function Leaves() {
   const { user } = useAuth();
   const leaveTypes = useLeaveTypes();
 
-  const admin = user?.role === "hr";
+  const isHrRole = user?.role === "hr";
   const isManagerRole = user?.role === "manager";
-  // Managers switch between their team's requests and their own leave
-  // (applied like any employee; approved by their own manager or HR).
+  // HR and managers switch between the requests they review and their own
+  // leave (applied like any employee; a manager's or HR user's leave is
+  // approved by their own manager, or HR if they don't report to anyone).
   const [managerView, setManagerView] = useState("team");
+  const admin = isHrRole && managerView === "team";
   const manager = isManagerRole && managerView === "team";
   const reviewer = admin || manager;
 
@@ -690,8 +692,8 @@ export default function Leaves() {
     ? "Manage employee leave applications and monitor leave decisions across the organization."
     : manager
       ? "Monitor leave requests submitted by employees in your reporting hierarchy."
-      : isManagerRole
-        ? "Apply for your own leave. It is approved by your manager, or by HR if you don't report to anyone."
+      : isManagerRole || isHrRole
+        ? `Apply for your own leave. It is approved by your manager, or by ${isHrRole ? "another HR user" : "HR"} if you don't report to anyone.`
         : "Apply for leave, review your application history and track request status.";
 
   const today = new Date().toLocaleDateString("en-CA", {
@@ -723,10 +725,10 @@ export default function Leaves() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isManagerRole && (
+          {(isManagerRole || isHrRole) && (
             <div role="group" aria-label="Leave view" className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
               {[
-                ["team", "Team requests"],
+                ["team", isHrRole ? "All requests" : "Team requests"],
                 ["mine", "My leave"],
               ].map(([value, label]) => (
                 <button

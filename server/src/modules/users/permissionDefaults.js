@@ -118,17 +118,16 @@ export const PERMISSION_CODES = Object.freeze(PERMISSION_DEFINITIONS.map((defini
 // portal changes; kept separate so the maker cannot also approve by default.
 export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve"]);
 
-// HR gets everything else except doing their own attendance and applying
-// for their own leave (these routes were for managers and employees only).
+// HR gets everything else except doing their own attendance (these routes
+// were for managers and employees only). HR users are employees too and
+// apply for, view and cancel their own leave; it is approved by their
+// manager, or by another HR user if they have none (leaveService).
 export const NOT_FOR_HR = Object.freeze([
   "attendance.check_in",
   "attendance.check_out",
   "attendance.lunch",
   "attendance.own.read",
   "attendance.regularise",
-  "leave.apply",
-  "leave.own.read",
-  "leave.cancel",
 ]);
 
 export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({

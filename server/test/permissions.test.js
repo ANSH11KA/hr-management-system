@@ -37,9 +37,10 @@ const MOVED_ROUTES = [
   ["GET /holidays", ["holiday.read"], ROLES],
   ["POST|PUT|DELETE /holidays", ["holiday.manage"], ["hr"]],
   ["/shifts", ["shift.manage"], ["hr"]],
-  ["POST /leaves, GET /leaves/preview", ["leave.apply"], ["manager", "employee"]],
-  ["GET /leaves/me, GET /leave-balances/me", ["leave.own.read"], ["manager", "employee"]],
-  ["PATCH /leaves/:id/cancel", ["leave.cancel"], ["manager", "employee"]],
+  // Own leave: HR users are employees too (added for HR in step 8).
+  ["POST /leaves, GET /leaves/preview", ["leave.apply"], ROLES],
+  ["GET /leaves/me, GET /leave-balances/me", ["leave.own.read"], ROLES],
+  ["PATCH /leaves/:id/cancel", ["leave.cancel"], ROLES],
   ["GET /leaves, GET /leave-balances(/:id/ledger)", ["leave.org.read", "leave.team.read"], ["hr", "manager"]],
   ["PATCH /leaves/:id/approve|reject", ["leave.review"], ["hr", "manager"]],
   ["PATCH /leaves/:id/override", ["leave.override"], ["hr"]],

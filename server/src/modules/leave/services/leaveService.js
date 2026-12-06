@@ -9,6 +9,7 @@ import { allocateRequest, getBalance, reverseAllocation } from "./leaveBalanceSe
 import { notifyLeaveEvent } from "./leaveNotifications.js";
 import { allocateDays, assertCanCancel } from "./leaveRules.js";
 import { getLeaveTypes } from "./leaveTypeService.js";
+import { getUserPermissionCodes } from "../../users/services/permissionService.js";
 
 // Business timezone: Asia/Kolkata.
 const TIME_ZONE = "Asia/Kolkata";
@@ -106,14 +107,22 @@ export const getSubordinateIds = async (managerId) => {
 
 // Who may approve or reject a leave request. Pure.
 //   - nobody reviews their own leave (HR included);
-//   - HR reviews anyone's;
+//   - an HR applicant (applicantIsHr: can see everyone's leave) is reviewed
+//     by their manager (directly or further up), or by another HR user
+//     when they have no active manager; other HR users can't approve the
+//     leave of an HR colleague who has a manager;
+//   - otherwise HR reviews anyone's;
 //   - a manager reviews leave of their direct and indirect reports, so a
 //     manager's own leave goes to their manager (or HR if they have none).
+// reviewerRole: "hr" = organisation-wide scope (leave.org.read), else
+// "manager". subordinateIds: the reviewer's direct and indirect reports.
 export const assertCanReviewLeave = ({
   leaveEmployeeId,
   reviewerRole,
   reviewerEmployeeId = null,
   subordinateIds = [],
+  applicantIsHr = false,
+  applicantHasManager = false,
 }) => {
   const forbid = (message) => {
     const error = new Error(message);
@@ -126,6 +135,13 @@ export const assertCanReviewLeave = ({
     String(reviewerEmployeeId) === String(leaveEmployeeId)
   ) {
     forbid("You can't approve or reject your own leave.");
+  }
+
+  const inChain = subordinateIds.some((id) => String(id) === String(leaveEmployeeId));
+
+  if (applicantIsHr && applicantHasManager) {
+    if (inChain) return;
+    forbid("An HR user's leave is approved by their manager.");
   }
 
   if (reviewerRole === "hr") return;
@@ -162,6 +178,27 @@ export const previewLeaveRequest = async ({ employeeId, leaveType, startDate, en
   const requestedDays = await calculateWorkingLeaveDays(startDate, endDate, dayType, null, employeeId);
   const balance = type.paid ? await getBalance(employeeId, code) : 0;
   return { leaveType: code, paid: type.paid, requestedDays, balance, ...allocateDays({ leaveType: type, requestedDays, balance }) };
+};
+
+// Who the applicant is, for assertCanReviewLeave: an HR user (can see
+// everyone's leave) and whether they have an active manager.
+export const leaveApplicantContext = async (employeeId, session = null) => {
+  const employee = await Employee.findById(employeeId).select("user manager").session(session).lean();
+  const manager = employee?.manager
+    ? await Employee.findOne({ _id: employee.manager, employmentStatus: { $in: ["active", "probation"] } }).select("_id").session(session).lean()
+    : null;
+  const permissions = employee?.user ? await getUserPermissionCodes(employee.user) : [];
+  return { applicantIsHr: permissions.includes("leave.org.read"), applicantHasManager: Boolean(manager) };
+};
+
+// The reviewer's reports, when the rule needs them: always for a manager;
+// for an HR reviewer only when the applicant is an HR user with a manager.
+const reviewerReports = async ({ reviewerRole, reviewerEmployeeId, context }) => {
+  if (!reviewerEmployeeId) return [];
+  if (reviewerRole === "manager" || (context.applicantIsHr && context.applicantHasManager)) {
+    return getSubordinateIds(reviewerEmployeeId);
+  }
+  return [];
 };
 
 // Create an employee leave request.
@@ -294,14 +331,14 @@ export const decideLeave = async ({
         throw httpError(403, "Manager employee profile is required.");
       }
 
+      const context = await leaveApplicantContext(leave.employee, session);
+      const reviewer = reviewerEmployeeId ?? managerEmployeeId;
       assertCanReviewLeave({
         leaveEmployeeId: leave.employee,
         reviewerRole,
-        reviewerEmployeeId: reviewerEmployeeId ?? managerEmployeeId,
-        subordinateIds:
-          reviewerRole === "manager"
-            ? await getSubordinateIds(managerEmployeeId)
-            : [],
+        reviewerEmployeeId: reviewer,
+        subordinateIds: await reviewerReports({ reviewerRole, reviewerEmployeeId: reviewer, context }),
+        ...context,
       });
 
       if (leave.status !== "Pending") {
@@ -373,10 +410,15 @@ export const overrideLeaveDecision = async ({
 
       if (!leave) throw httpError(404, "Leave request not found.");
 
+      // The same rule as approving: an HR colleague with a manager is
+      // overridden only through that manager chain.
+      const context = await leaveApplicantContext(leave.employee, session);
       assertCanReviewLeave({
         leaveEmployeeId: leave.employee,
         reviewerRole,
         reviewerEmployeeId,
+        subordinateIds: await reviewerReports({ reviewerRole, reviewerEmployeeId, context }),
+        ...context,
       });
 
       if (!["Approved", "Rejected"].includes(leave.status)) {
