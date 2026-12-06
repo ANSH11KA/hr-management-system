@@ -8,8 +8,10 @@
 //   Development databases only (config/envTarget.js seedRefusal): never production,
 //   with no override.
 //
-// Both demo accounts get a new random password, printed once at the end. Put it in
+// The demo accounts get one new random password, printed once at the end. Put it in
 // DEMO_PASSWORD in .env.development.local for npm run smoke:dev.
+// Demo accounts: hr@demo.com (HR), manager@demo.com (manager) and
+// emp@demo.com (employee, reporting to manager@demo.com).
 import "./config/dns.js";
 import "./config/loadEnv.js";
 import readline from "node:readline/promises";
@@ -61,23 +63,28 @@ const seed = async () => {
 
   await Promise.all(models.map(m => m.deleteMany({})));
 
-  // A new random password for both demo accounts, shown once below.
+  // A new random password for the demo accounts, shown once below.
   const password = `Demo-${crypto.randomBytes(12).toString("base64url")}`;
   const hash = await bcrypt.hash(password, 10);
-  const mk = async (name, email, role, employeeId, department) => {
+  const DESIGNATIONS = { hr: "HR Manager", manager: "Engineering Manager", employee: "Developer" };
+  const mk = async (name, email, role, employeeId, department, manager = null) => {
     const u = await User.create({ name, email, role, passwordHash: hash });
-    await Employee.create({
+    return Employee.create({
       employeeId, user: u._id, department,
-     designation: role === "hr" ? "HR Manager" : "Developer",
+      designation: DESIGNATIONS[role],
       joiningDate: new Date("2025-01-15"),
+      ...(manager ? { manager: manager._id } : {}),
     });
   };
   await mk("Demo HR", "hr@demo.com", "hr", "EMP001", "HR");
-  await mk("Demo Employee", "emp@demo.com", "employee", "EMP002", "Engineering");
+  // emp@demo.com reports to manager@demo.com. Users are linked to their
+  // Role documents by init:permissions, which runs after the seed.
+  const demoManager = await mk("Demo Manager", "manager@demo.com", "manager", "EMP003", "Engineering");
+  await mk("Demo Employee", "emp@demo.com", "employee", "EMP002", "Engineering", demoManager);
 
   console.log("Seeded");
   // Printed once; it isn't stored anywhere else.
-  console.log(`Demo password for hr@demo.com and emp@demo.com (shown once): ${password}`);
+  console.log(`Demo password for hr@demo.com, manager@demo.com and emp@demo.com (shown once): ${password}`);
   console.log("For npm run smoke:dev, put it in .env.development.local as DEMO_PASSWORD=...");
   return true;
 };
