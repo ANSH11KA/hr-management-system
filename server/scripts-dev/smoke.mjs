@@ -33,6 +33,14 @@ if (process.env.EXPECTED_DB_NAME !== DEV_DB || dbNameFromUri(process.env.MONGO_U
 await connectDB();
 
 const API = process.env.SMOKE_API_URL || "http://localhost:5000/api";
+
+// The demo accounts' password: printed once by npm run seed; kept only in
+// .env.development.local (DEMO_PASSWORD), never in the repository.
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD;
+if (!DEMO_PASSWORD) {
+  console.error("DEMO_PASSWORD is not set. Put the password npm run seed printed (hrms_dev) in .env.development.local as DEMO_PASSWORD=...");
+  process.exit(1);
+}
 const RUN = Date.now().toString(36).slice(-5);
 const results = [];
 const record = (area, check, pass, detail = "") => {
@@ -67,7 +75,7 @@ const check = async (area, name, fn) => {
 };
 const expect = (r, status, extra = () => true) => ({ pass: r.status === status && extra(r.data), detail: msg(r) });
 
-const login = async (email, manager = false, password = "Password@123") => {
+const login = async (email, manager = false, password = DEMO_PASSWORD) => {
   const r = await call("POST", manager ? "/auth/manager-login" : "/auth/login", null, { email, password });
   if (r.status !== 200) throw new Error(`login ${email}: ${msg(r)}`);
   return r.data.token;
@@ -246,7 +254,7 @@ const basic = (key, extra = {}) => ({
   ...extra,
 });
 await check("Create employee", "a password from HR is refused", async () =>
-  expect(await call("POST", "/employees", hr, basic("pw", { password: "Password@123" })), 400));
+  expect(await call("POST", "/employees", hr, basic("pw", { password: "Chosen-by-HR-1" })), 400));
 await check("Create employee", "a full Aadhaar number is refused (last 4 only)", async () =>
   expect(await call("POST", "/employees", hr, basic("aad", { personal: { firstName: "Smoke", lastName: "aad", aadhaarNumber: "234567890123" } })), 400));
 await check("Create employee", "a company PAN is refused (4th letter P)", async () =>
@@ -271,7 +279,7 @@ await check("Create employee", "created with identity, statutory and consent; no
   invited = r.data;
   const saved = await Employee.findById(r.data?.employee?._id).select("+personal.aadhaarNumber").lean();
   const user = await User.findById(saved?.user).select("+inviteTokenHash +passwordHash").lean();
-  const noLogin = await call("POST", "/auth/login", null, { email: `inv.${RUN}@demo.com`, password: "Password@123" });
+  const noLogin = await call("POST", "/auth/login", null, { email: `inv.${RUN}@demo.com`, password: "Guessed-Password-1" });
   return {
     pass:
       r.status === 201 &&

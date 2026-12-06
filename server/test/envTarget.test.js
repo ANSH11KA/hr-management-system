@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { DEV_FILE, PROD_FILE, assertProductionConfirmed, envFileFor } from "../src/config/envTarget.js";
+import { DEV_FILE, PROD_FILE, assertProductionConfirmed, envFileFor, seedRefusal } from "../src/config/envTarget.js";
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -29,6 +29,26 @@ describe("which env file", () => {
   });
 });
 
+describe("the seed: development databases only, no override", () => {
+  const dev = { EXPECTED_DB_NAME: "hrms_dev" };
+
+  test("runs on the dev database named in EXPECTED_DB_NAME", () => {
+    assert.equal(seedRefusal(dev, "hrms_dev"), "");
+  });
+
+  test("never on production, whatever else is set", () => {
+    assert.match(seedRefusal({ ...dev, HRMS_TARGET: "production" }, "hrms_dev"), /never runs against production/);
+    assert.match(seedRefusal({ ...dev, NODE_ENV: "production" }, "hrms_dev"), /never runs against production/);
+    assert.match(seedRefusal({ EXPECTED_DB_NAME: "hrms" }, "hrms"), /never runs against "hrms"/);
+    assert.match(seedRefusal({ HRMS_PROD_CONFIRMED: "hrms", HRMS_TARGET: "production" }, "hrms"), /never/);
+  });
+
+  test("not without EXPECTED_DB_NAME (Render, or MONGO_URI set by hand), nor on another database", () => {
+    assert.match(seedRefusal({}, "hrms_dev"), /only runs on a development database/);
+    assert.match(seedRefusal(dev, "hrms_staging"), /only runs on a development database/);
+  });
+});
+
 describe("entry points", () => {
   const entries = ["../src/app.js", "../src/seed.js", ...fs.readdirSync(new URL("../src/scripts/", import.meta.url)).map((f) => `../src/scripts/${f}`)];
 
@@ -51,8 +71,19 @@ describe("entry points", () => {
     }
   });
 
-  test("the seed refuses the production target without --force", () => {
-    assert.match(read("../src/seed.js"), /process\.env\.HRMS_TARGET === "production"\) && !force/);
+  test("the seed checks seedRefusal before connecting, refuses --force, and has no fixed password", () => {
+    const seed = read("../src/seed.js");
+    assert.ok(seed.indexOf("seedRefusal(process.env") < seed.indexOf("mongoose.connect("), "checked before connecting");
+    assert.match(seed, /args\.includes\("--force"\)\) \{\s*console\.error\(`Refusing to seed/);
+    assert.match(seed, /crypto\.randomBytes\(/);
+    assert.doesNotMatch(seed, /bcrypt\.hash\("/, "no literal password");
+  });
+
+  test("the smoke script reads the demo password from DEMO_PASSWORD", () => {
+    const smoke = read("../scripts-dev/smoke.mjs");
+    assert.match(smoke, /const DEMO_PASSWORD = process\.env\.DEMO_PASSWORD;/);
+    assert.match(smoke, /password = DEMO_PASSWORD\)/);
+    assert.doesNotMatch(smoke, /Password@123/);
   });
 
   test("the production runner asks for the database name and drops inherited connection settings", () => {

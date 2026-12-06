@@ -24,6 +24,23 @@ export const envFileFor = (env = {}) => {
   return { file: DEV_FILE, target: "development" };
 };
 
+export const PROD_DB_NAME = "hrms";
+
+// The seed deletes users, employees, attendance, reports and leave. It runs
+// only on a development database: EXPECTED_DB_NAME set (only the dev file
+// sets it) and equal to the target, never "hrms", never a production run.
+// There is no override. Returns the reason it refuses, or "".
+export const seedRefusal = (env, dbName) => {
+  if (env.HRMS_TARGET === "production" || env.NODE_ENV === "production") {
+    return "The seed never runs against production.";
+  }
+  if (dbName === PROD_DB_NAME) return `The seed never runs against "${PROD_DB_NAME}" (production).`;
+  if (!env.EXPECTED_DB_NAME || env.EXPECTED_DB_NAME !== dbName) {
+    return `The seed only runs on a development database named in EXPECTED_DB_NAME (.env.development.local); this is "${dbName}".`;
+  }
+  return "";
+};
+
 // After loading the production file: it must have been confirmed for this
 // very database.
 export const assertProductionConfirmed = (env, dbName) => {

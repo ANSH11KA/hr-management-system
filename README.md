@@ -13,12 +13,12 @@ A full-stack web application for managing employees, attendance, Daily Activity 
 
 ### Demo accounts (fictional data)
 
-| Role | Email | Password |
-|---|---|---|
-| HR / Admin | `hr@demo.com` | `Password@123` |
-| Employee | `emp@demo.com` | `Password@123` |
+| Role | Email |
+|---|---|
+| HR / Admin | `hr@demo.com` |
+| Employee | `emp@demo.com` |
 
-Credentials are also shared privately with the coordinator.
+Passwords are shared privately with the coordinator; they aren't kept in the repository. Locally, `npm run seed` creates both accounts with a random password it prints once.
 
 ---
 
@@ -220,7 +220,7 @@ Example:
 ```bash
 curl -X POST https://hr-management-system-9zw2.onrender.com/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"hr@demo.com","password":"Password@123"}'
+  -d '{"email":"hr@demo.com","password":"<password>"}'
 ```
 
 ---

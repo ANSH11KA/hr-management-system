@@ -5,13 +5,17 @@
 //
 //   npm run seed                 asks you to type the database name before deleting
 //   npm run seed -- --yes        skips the question (still prints what it will delete)
-//   NODE_ENV=production, or the production database (npm run prod -- src/seed.js),
-//                                refused unless you also pass --force
-//   Runs against hrms_dev by default (config/loadEnv.js).
+//   Development databases only (config/envTarget.js seedRefusal): never production,
+//   with no override.
+//
+// Both demo accounts get a new random password, printed once at the end. Put it in
+// DEMO_PASSWORD in .env.development.local for npm run smoke:dev.
 import "./config/dns.js";
 import "./config/loadEnv.js";
 import readline from "node:readline/promises";
-import { assertConnectedDatabase, assertDatabaseBeforeConnect } from "./config/dbGuard.js";
+import crypto from "node:crypto";
+import { assertConnectedDatabase, assertDatabaseBeforeConnect, dbNameFromUri } from "./config/dbGuard.js";
+import { seedRefusal } from "./config/envTarget.js";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import User from "./modules/users/models/User.js";
@@ -21,11 +25,12 @@ import DailyReport from "./modules/daily-reports/models/DailyReport.js";
 import LeaveRequest from "./modules/leave/models/LeaveRequest.js";
 
 const args = process.argv.slice(2);
-const force = args.includes("--force");
 const yes = args.includes("--yes");
 
-if ((process.env.NODE_ENV === "production" || process.env.HRMS_TARGET === "production") && !force) {
-  console.error("Refusing to seed the production database. Pass --force only if you really mean it.");
+// Before connecting: development databases only, no override.
+const refusal = seedRefusal(process.env, dbNameFromUri(process.env.MONGO_URI));
+if (refusal || args.includes("--force")) {
+  console.error(`Refusing to seed. ${refusal || "--force is not supported: the seed never runs against production."}`);
   process.exit(1);
 }
 
@@ -53,7 +58,9 @@ if (!yes) {
 
 await Promise.all(models.map(m => m.deleteMany({})));
 
-const hash = await bcrypt.hash("Password@123", 10);
+// A new random password for both demo accounts, shown once below.
+const password = `Demo-${crypto.randomBytes(12).toString("base64url")}`;
+const hash = await bcrypt.hash(password, 10);
 const mk = async (name, email, role, employeeId, department) => {
   const u = await User.create({ name, email, role, passwordHash: hash });
   await Employee.create({
@@ -66,6 +73,9 @@ await mk("Demo HR", "hr@demo.com", "hr", "EMP001", "HR");
 await mk("Demo Employee", "emp@demo.com", "employee", "EMP002", "Engineering");
 
 console.log("Seeded");
+// Printed once; it isn't stored anywhere else.
+console.log(`Demo password for hr@demo.com and emp@demo.com (shown once): ${password}`);
+console.log("For npm run smoke:dev, put it in .env.development.local as DEMO_PASSWORD=...");
 await mongoose.disconnect();
 
 // Create the default permissions and roles and link the seeded users to them.
