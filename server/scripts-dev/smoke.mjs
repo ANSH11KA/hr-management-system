@@ -660,6 +660,63 @@ await check("Holidays", "leave over the holiday doesn't count it", async () => {
 });
 await check("Holidays", "HR updates it", async () => expect(await call("PUT", `/holidays/${holidayId}`, hr, { name: "Smoke holiday (renamed)", date: HOLIDAY, company: companyId }), 200));
 
+// One holiday for several companies: one record each, sharing a group.
+const GROUP_DAY = D(22);
+const company = async (name) => {
+  const r = await call("POST", "/organization/companies", hr, { name: `${name} ${RUN} Pvt Ltd`, entityType: "private_limited", workingDays: [1, 2, 3, 4, 5, 6] });
+  return r.data?.company?._id;
+};
+const companyB = await company("Smoke B");
+const companyC = await company("Smoke C");
+const companyOff = await company("Smoke Off");
+await call("PATCH", `/organization/companies/${companyOff}/status`, hr, { isActive: false });
+let groupHolidayId;
+await check("Holidays", "one holiday for 2 companies: both created, one group", async () => {
+  const r = await call("POST", "/holidays", hr, { name: "Smoke group day", date: GROUP_DAY, companyIds: [companyId, companyB] });
+  groupHolidayId = r.data?.created?._id;
+  return expect(r, 201, (d) => d.createdCount === 2 && d.skipped?.length === 0 && Boolean(d.groupId) && d.created?.companies?.length === 2);
+});
+await check("Holidays", "the same again: every company skipped -> 409 with reasons", async () =>
+  expect(await call("POST", "/holidays", hr, { name: "Smoke group day", date: GROUP_DAY, companyIds: [companyId, companyB] }), 409, (d) =>
+    d.createdCount === 0 && d.skipped?.length === 2 && d.skipped.every((item) => /already has/.test(item.reason))));
+await check("Holidays", "a clash skips only that company; the others are created", async () =>
+  expect(await call("POST", "/holidays", hr, { name: "Smoke group day", date: GROUP_DAY, companyIds: [companyId, companyB, companyC] }), 201, (d) =>
+    d.createdCount === 1 && d.created?.companies?.[0]?._id === companyC && d.skipped?.length === 2));
+await check("Holidays", "regional holidays for different states on one date don't clash", async () => {
+  const day = D(23);
+  await call("POST", "/holidays", hr, { name: "Smoke Onam", date: day, companyIds: [companyB], states: ["Kerala"] });
+  return expect(await call("POST", "/holidays", hr, { name: "Smoke Bonalu", date: day, companyIds: [companyB], states: ["Telangana"] }), 201, (d) => d.createdCount === 1);
+});
+await check("Holidays", "an inactive company can't be picked", async () =>
+  expect(await call("POST", "/holidays", hr, { name: "Smoke off", date: D(24), companyIds: [companyB, companyOff] }), 400, (d) => Boolean(d.fields?.companyIds)));
+await check("Holidays", "no company selected -> 400 on companyIds", async () =>
+  expect(await call("POST", "/holidays", hr, { name: "Smoke none", date: D(24), companyIds: [] }), 400, (d) => Boolean(d.fields?.companyIds)));
+await check("Holidays", "employee can't create for several companies", async () =>
+  expect(await call("POST", "/holidays", emp, { name: "X", date: D(24), companyIds: [companyId, companyB] }), 403));
+await check("Holidays", "the list shows the group once, with its 2 companies; the company filter keeps the group whole", async () => {
+  const all = await call("GET", `/holidays?year=${GROUP_DAY.slice(0, 4)}`, hr);
+  const rows = (all.data?.items || []).filter((item) => item.name === "Smoke group day" && item.date === GROUP_DAY);
+  const group = rows.find((item) => item.holidayIds?.includes(groupHolidayId));
+  const filtered = await call("GET", `/holidays?year=${GROUP_DAY.slice(0, 4)}&company=${companyB}`, hr);
+  const inFilter = (filtered.data?.items || []).find((item) => item.holidayIds?.includes(groupHolidayId));
+  return { pass: group?.groupSize === 2 && inFilter?.companies?.length === 2, detail: `group=${group?.groupSize} filtered=${inFilter?.companies?.length}` };
+});
+await check("Holidays", "edit all companies of the group", async () =>
+  expect(await call("PUT", `/holidays/${groupHolidayId}?scope=group`, hr, { name: "Smoke group day (renamed)" }), 200, (d) => d.updatedCount === 2 && d.groupSize === 2));
+await check("Holidays", "edit only one company: it leaves the group", async () => {
+  const list = await call("GET", `/holidays?year=${GROUP_DAY.slice(0, 4)}&company=${companyB}`, hr);
+  const row = (list.data?.items || []).find((item) => item.holidayIds?.includes(groupHolidayId));
+  const other = row?.companies?.find((item) => item._id === companyB)?.holidayId;
+  const r = await call("PUT", `/holidays/${other}?scope=one`, hr, { description: "Only B" });
+  const after = await call("GET", `/holidays?year=${GROUP_DAY.slice(0, 4)}`, hr);
+  const rowB = (after.data?.items || []).find((item) => item.holidayIds?.includes(other));
+  return { pass: r.status === 200 && rowB?.groupSize === 1 && rowB?.description === "Only B", detail: `${msg(r)} groupSize=${rowB?.groupSize}` };
+});
+await check("Holidays", "delete the whole group", async () => {
+  const r = await call("DELETE", `/holidays/${groupHolidayId}?scope=group`, hr);
+  return expect(r, 200, (d) => d.deletedCount === 1);
+});
+
 // ---------- Shifts ----------
 let shiftId;
 await check("Shifts", "HR creates a shift", async () => {
