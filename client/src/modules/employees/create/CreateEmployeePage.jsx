@@ -6,7 +6,7 @@ import { errMsg } from "../../../api";
 import useAppHeaderHeight from "../../../hooks/useAppHeaderHeight";
 import SectionStatusIcon from "../../organization/components/companyProfile/SectionStatusIcon";
 import InviteLink from "./components/InviteLink";
-import { createEmployee, deleteDraft, getDraft, listDrafts } from "./employeeCreateService";
+import { createEmployee, deleteDraft, directoryNamesForPin, getDraft, listDrafts } from "./employeeCreateService";
 import {
   SECTIONS,
   cleanInput,
@@ -72,7 +72,26 @@ export default function CreateEmployeePage() {
   const [created, setCreated] = useState(null);
 
   const [today] = useState(istToday);
-  const ctx = useMemo(() => ({ today, files, photo }), [today, files, photo]);
+
+  // PIN-directory names for the addresses' PINs: accepted in place fields
+  // as they are, some with digits (formModel DIRECTORY_PLACE).
+  const [placeNames, setPlaceNames] = useState(() => new Set());
+  const pinsKey = [form.contact.current.pin, form.contact.permanentSame ? "" : form.contact.permanent.pin]
+    .map((pin) => String(pin || "").trim())
+    .filter((pin) => /^[1-9]\d{5}$/.test(pin))
+    .join(",");
+  useEffect(() => {
+    if (!pinsKey) return undefined;
+    let ignore = false;
+    Promise.all(pinsKey.split(",").map((pin) => directoryNamesForPin(pin).catch(() => [])))
+      .then((lists) => !ignore && setPlaceNames(new Set(lists.flat())))
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, [pinsKey]);
+
+  const ctx = useMemo(() => ({ today, files, photo, placeNames }), [today, files, photo, placeNames]);
   const fields = useMemo(() => Object.fromEntries(fieldsFor(form).map((f) => [f.path, f])), [form]);
   const rows = useMemo(() => evaluate(form, { today }), [form, today]);
   const marks = useMemo(() => fieldMarks(form, rows), [form, rows]);

@@ -106,6 +106,22 @@ describe("every field has a rule or a check", () => {
 });
 
 describe("rules in the form", () => {
+  it("address places: PIN-directory names with digits are accepted as they are", () => {
+    const form = complete();
+    form.contact.current.locality = "R K Puram Sect12";
+    assert.match(messageFor(form, "contact.current.locality"), /characters it can't contain/);
+
+    const withNames = { ...ctx, placeNames: new Set(["R K PURAM SECT12", "DELHI"]) };
+    assert.equal(messageFor(form, "contact.current.locality", withNames), undefined);
+    assert.equal(canCreate(form, withNames), true);
+
+    // Typing isn't cleaned again (AddressFields cleans what isn't a directory name).
+    assert.equal(cleanInput(findField(form, "contact.current.locality"), "R K Puram Sect12"), "R K Puram Sect12");
+    assert.equal(toCreatePayload(form).contact.currentAddress.locality, "R K Puram Sect12");
+    // Other place fields still block digits.
+    assert.equal(cleanInput(findField(form, "job.workLocation"), "Pune 2"), "Pune ");
+  });
+
   it("PAN must be an individual's", () => {
     const form = complete();
     form.identity.panNumber = "AAACR1234K";

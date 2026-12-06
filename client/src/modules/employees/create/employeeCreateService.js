@@ -24,6 +24,23 @@ export const createEmployee = async (payload, { files = [], profilePicture = nul
 
 export const regenerateInvite = async (employeeId) => (await api.post(`/employees/${employeeId}/invite`)).data;
 
+// The PIN directory's names for a PIN (state, districts, post offices),
+// upper case, as the server accepts them (placeCheck.js). Empty when the
+// PIN isn't known or the directory isn't installed.
+const pinNames = new Map();
+export const directoryNamesForPin = (pin) => {
+  if (!pinNames.has(pin)) {
+    const request = api.get(`/organization/pincode/${pin}`).then(({ data }) =>
+      [data?.state, ...(data?.districts || []), ...(data?.offices || []).map((office) => office?.name)]
+        .filter(Boolean)
+        .map((name) => String(name).trim().toUpperCase())
+    );
+    request.catch(() => pinNames.delete(pin));
+    pinNames.set(pin, request);
+  }
+  return pinNames.get(pin);
+};
+
 export const lookupIfsc = async (ifsc) => (await api.get(`/organization/ifsc/${encodeURIComponent(ifsc)}`)).data;
 
 // Active managers (for "Reporting manager").

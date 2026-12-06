@@ -159,14 +159,20 @@ const usesBiometric = (mode) => mode === "biometric" || mode === "web_and_biomet
 // { path, label, section, rule?, required?, check?(value, form, ctx) }
 const field = (section, path, label, rule, required = false, extra = {}) => ({ section, path, label, rule, required, ...extra });
 
+// Address place fields: names from the PIN directory (ctx.placeNames, upper
+// case, from <AddressFields onDirectoryNames>) are accepted as they are,
+// as on the server (placeCheck.js); a few contain digits ("R K Puram
+// Sect12"). <AddressFields> cleans what is typed, so input isn't cleaned again.
+const DIRECTORY_PLACE = { directoryPlace: true };
+
 const address = (section, prefix, title, required) => [
   field(section, `${prefix}.pin`, `${title}: PIN code`, "pin", required),
   field(section, `${prefix}.line1`, `${title}: address line 1`, "address", required),
   field(section, `${prefix}.line2`, `${title}: address line 2`, "address"),
-  field(section, `${prefix}.locality`, `${title}: locality`, "place"),
-  field(section, `${prefix}.city`, `${title}: city`, "place", required),
-  field(section, `${prefix}.district`, `${title}: district`, "place"),
-  field(section, `${prefix}.state`, `${title}: state`, "place", required),
+  field(section, `${prefix}.locality`, `${title}: locality`, "place", false, DIRECTORY_PLACE),
+  field(section, `${prefix}.city`, `${title}: city`, "place", required, DIRECTORY_PLACE),
+  field(section, `${prefix}.district`, `${title}: district`, "place", false, DIRECTORY_PLACE),
+  field(section, `${prefix}.state`, `${title}: state`, "place", required, DIRECTORY_PLACE),
 ];
 
 const STATIC_FIELDS = [
@@ -277,7 +283,8 @@ export const fieldError = (f, form, ctx = {}) => {
   const value = getIn(form, f.path);
   if (isEmpty(value)) return requiredFor(f, form) ? `${f.label} is required.` : "";
   const ruleCtx = { ...ctx, dob: form.personal.dateOfBirth };
-  if (f.rule) {
+  const fromDirectory = f.directoryPlace && ctx.placeNames?.has(text(value).toUpperCase());
+  if (f.rule && !fromDirectory) {
     const message = RULES[f.rule].check(value, ruleCtx);
     if (message) {
       const named = message.replace(/^(Name|This|Address) /, `${f.label.replace(/^.*: /, "")} `);
@@ -288,7 +295,7 @@ export const fieldError = (f, form, ctx = {}) => {
 };
 
 // What typing may leave in a field (blocks characters the rule forbids).
-export const cleanInput = (f, value) => (f?.rule && typeof value === "string" ? RULES[f.rule].clean(value) : value);
+export const cleanInput = (f, value) => (f?.rule && !f.directoryPlace && typeof value === "string" ? RULES[f.rule].clean(value) : value);
 export const inputProps = (f) => (f?.rule ? { maxLength: RULES[f.rule].maxLength, inputMode: RULES[f.rule].inputMode } : {});
 
 // --------------------------------------------------
