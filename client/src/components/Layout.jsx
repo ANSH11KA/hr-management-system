@@ -30,7 +30,7 @@ const adminLinks = [
   ["/reports", "Daily Reports", FileText, ["dar.review"]],
   ["/leaves", "Leave Requests", CalendarDays, ["leave.org.read", "leave.review"]],
   ["/leave-balances", "Leave Balances", Scale, ["leave.org.read"]],
-  ["/leave-policy", "Leave Policy", Settings2, ["leave.override"]],
+  ["/leave-policy", "Leave Policy", Settings2, ["leave.policy.manage"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.manage", "holiday.read"]],
   ["/shifts", "Shifts", Clock, ["shift.manage"]],
   ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "payroll.org.read"]],

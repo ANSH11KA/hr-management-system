@@ -68,6 +68,8 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["Approve or reject leave", "leave.review", "leaves", "review"],
   ["Override leave decisions", "leave.override", "leaves", "override"],
   ["Cancel own leave", "leave.cancel", "leaves", "cancel"],
+  ["Manage leave policy (types, opening balances, re-evaluation, LOP feed)", "leave.policy.manage", "leaves", "policy_manage"],
+  ["Adjust leave balances", "leave.balance.adjust", "leaves", "balance_adjust"],
 
   // Payroll
   ["View own payroll", "payroll.own.read", "payroll", "own_read"],
@@ -116,14 +118,17 @@ export const PERMISSION_CODES = Object.freeze(PERMISSION_DEFINITIONS.map((defini
 // portal changes; kept separate so the maker cannot also approve by default.
 export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve"]);
 
-// HR gets everything else except doing their own attendance (these routes
-// were for managers and employees only).
+// HR gets everything else except doing their own attendance and applying
+// for their own leave (these routes were for managers and employees only).
 export const NOT_FOR_HR = Object.freeze([
   "attendance.check_in",
   "attendance.check_out",
   "attendance.lunch",
   "attendance.own.read",
   "attendance.regularise",
+  "leave.apply",
+  "leave.own.read",
+  "leave.cancel",
 ]);
 
 export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
@@ -157,6 +162,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "dar.review",
     "leave.apply",
     "leave.own.read",
+    "leave.cancel",
     "leave.team.read",
     "leave.review",
     "announcement.read",

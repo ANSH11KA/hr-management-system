@@ -37,6 +37,14 @@ const MOVED_ROUTES = [
   ["GET /holidays", ["holiday.read"], ROLES],
   ["POST|PUT|DELETE /holidays", ["holiday.manage"], ["hr"]],
   ["/shifts", ["shift.manage"], ["hr"]],
+  ["POST /leaves, GET /leaves/preview", ["leave.apply"], ["manager", "employee"]],
+  ["GET /leaves/me, GET /leave-balances/me", ["leave.own.read"], ["manager", "employee"]],
+  ["PATCH /leaves/:id/cancel", ["leave.cancel"], ["manager", "employee"]],
+  ["GET /leaves, GET /leave-balances(/:id/ledger)", ["leave.org.read", "leave.team.read"], ["hr", "manager"]],
+  ["PATCH /leaves/:id/approve|reject", ["leave.review"], ["hr", "manager"]],
+  ["PATCH /leaves/:id/override", ["leave.override"], ["hr"]],
+  ["PUT /leave-types/:code, /leave-policy/*", ["leave.policy.manage"], ["hr"]],
+  ["POST /leave-balances/:id/adjust", ["leave.balance.adjust"], ["hr"]],
 ];
 
 describe("moved routes keep each default role's access", () => {
@@ -48,6 +56,14 @@ describe("moved routes keep each default role's access", () => {
 
   test("team scope: only HR sees organisation attendance", () => {
     assert.deepEqual(rolesWith("attendance.org.read"), ["hr"]);
+  });
+
+  test("leave scope: only HR sees and reviews everyone's leave", () => {
+    assert.deepEqual(rolesWith("leave.org.read"), ["hr"]);
+  });
+
+  test("the shared HR notification inbox is HR's only", () => {
+    assert.deepEqual(rolesWith("notification.read"), ["hr"]);
   });
 
   test("regularisation: managers and employees ask, managers and HR review", () => {

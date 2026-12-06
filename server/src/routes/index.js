@@ -463,112 +463,73 @@ r.patch(
 );
 
 // =====================================
-// LEAVE MANAGEMENT
+// LEAVE MANAGEMENT (permissions; default roles keep the access the role
+// checks gave: managers and employees apply, managers and HR review)
 // =====================================
 
-// Apply for leave (Employee / Manager). A manager's leave is reviewed by
-// their own manager, or HR if they have none (leaveService.assertCanReviewLeave).
-r.post(
-  "/leaves",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  lv.applyLeave
-);
+const applyLeave = requirePermission("leave.apply");
+// Scope: leave.org.read = everyone, otherwise direct and indirect reports
+// (requireAnyPermission sets req.permissions for the handlers).
+const readLeaves = requireAnyPermission("leave.org.read", "leave.team.read");
+const reviewLeave = requireAnyPermission("leave.review");
+const manageLeavePolicy = requirePermission("leave.policy.manage");
+
+// Apply for leave. A manager's leave is reviewed by their own manager, or
+// HR if they have none (leaveService.assertCanReviewLeave).
+r.post("/leaves", protect, applyLeave, requireEmployeeProfile, lv.applyLeave);
 
 // What a request would cost (paid days and LOP) before applying
-r.get(
-  "/leaves/preview",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  lv.previewLeave
-);
+r.get("/leaves/preview", protect, applyLeave, requireEmployeeProfile, lv.previewLeave);
 
-// Own leave history (Manager / Employee)
-r.get(
-  "/leaves/me",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  lv.myLeaves
-);
+// Own leave history
+r.get("/leaves/me", protect, requirePermission("leave.own.read"), requireEmployeeProfile, lv.myLeaves);
 
-// Cancel own leave: pending, or approved before it starts (Employee / Manager)
-r.patch(
-  "/leaves/:id/cancel",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  lv.cancelLeave
-);
+// Cancel own leave: pending, or approved before it starts
+r.patch("/leaves/:id/cancel", protect, requirePermission("leave.cancel"), requireEmployeeProfile, lv.cancelLeave);
 
-// List leave requests (Admin / Manager)
-r.get(
-  "/leaves",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  lv.listLeaves
-);
+// List leave requests (scope as above)
+r.get("/leaves", protect, readLeaves, requireManagerProfile, lv.listLeaves);
 
-// Approve leave (Admin or reporting Manager)
-r.patch(
-  "/leaves/:id/approve",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  (req, res, next) => {
-    req.body.status = "Approved";
-    return lv.decide(req, res, next);
-  }
-);
-// Reject leave (Admin or reporting Manager)
-r.patch(
-  "/leaves/:id/reject",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  (req, res, next) => {
-    req.body.status = "Rejected";
-    return lv.decide(req, res, next);
-  }
-);
+// Approve / reject (leave.review; anyone's with leave.org.read, otherwise
+// reports only)
+r.patch("/leaves/:id/approve", protect, reviewLeave, requireManagerProfile, (req, res, next) => {
+  req.body.status = "Approved";
+  return lv.decide(req, res, next);
+});
+r.patch("/leaves/:id/reject", protect, reviewLeave, requireManagerProfile, (req, res, next) => {
+  req.body.status = "Rejected";
+  return lv.decide(req, res, next);
+});
 
-// HR: Override an already approved or rejected leave decision
-r.patch(
-  "/leaves/:id/override",
-  protect,
-  admin,
-  lv.overrideLeave
-);
+// Override an already approved or rejected leave decision
+r.patch("/leaves/:id/override", protect, requirePermission("leave.override"), lv.overrideLeave);
 
 // =====================================
 // LEAVE TYPES, BALANCES AND POLICY (docs/LEAVE_POLICY.md)
 // =====================================
 
-// Leave types: everyone reads; HR configures
+// Leave types: everyone signed in reads; leave.policy.manage configures
 r.get("/leave-types", protect, leavePolicy.types);
-r.put("/leave-types/:code", protect, admin, leavePolicy.updateType);
+r.put("/leave-types/:code", protect, manageLeavePolicy, leavePolicy.updateType);
 
-// Own balances and ledger (Manager / Employee)
-r.get("/leave-balances/me", protect, managerOrEmployee, requireEmployeeProfile, leavePolicy.myBalances);
+// Own balances and ledger
+r.get("/leave-balances/me", protect, requirePermission("leave.own.read"), requireEmployeeProfile, leavePolicy.myBalances);
 
-// Balances: managers their direct and indirect reports, HR everyone
-r.get("/leave-balances", protect, adminOrManager, requireManagerProfile, leavePolicy.balances);
-r.get("/leave-balances/:employeeId/ledger", protect, adminOrManager, requireManagerProfile, leavePolicy.ledger);
+// Balances (scope as for leave requests)
+r.get("/leave-balances", protect, readLeaves, requireManagerProfile, leavePolicy.balances);
+r.get("/leave-balances/:employeeId/ledger", protect, readLeaves, requireManagerProfile, leavePolicy.ledger);
 
-// HR: adjust a balance with a reason (audited)
-r.post("/leave-balances/:employeeId/adjust", protect, admin, leavePolicy.adjust);
+// Adjust a balance with a reason (audited)
+r.post("/leave-balances/:employeeId/adjust", protect, requirePermission("leave.balance.adjust"), leavePolicy.adjust);
 
-// HR: policy start date and backfill, re-evaluation, LOP feed, audit
-r.get("/leave-policy/settings", protect, admin, leavePolicy.settings);
-r.post("/leave-policy/backfill/preview", protect, admin, leavePolicy.backfillPreview);
-r.post("/leave-policy/backfill/apply", protect, admin, leavePolicy.backfillApply);
-r.get("/leave-policy/reevaluation", protect, admin, leavePolicy.reevaluationPreview);
-r.post("/leave-policy/reevaluation/apply", protect, admin, leavePolicy.reevaluationApply);
-r.get("/leave-policy/lop", protect, admin, leavePolicy.lop);
-r.get("/leave-policy/audit", protect, admin, leavePolicy.audit);
+// Policy start date and backfill, re-evaluation, LOP feed, audit
+r.get("/leave-policy/settings", protect, manageLeavePolicy, leavePolicy.settings);
+r.post("/leave-policy/backfill/preview", protect, manageLeavePolicy, leavePolicy.backfillPreview);
+r.post("/leave-policy/backfill/apply", protect, manageLeavePolicy, leavePolicy.backfillApply);
+r.get("/leave-policy/reevaluation", protect, manageLeavePolicy, leavePolicy.reevaluationPreview);
+r.post("/leave-policy/reevaluation/apply", protect, manageLeavePolicy, leavePolicy.reevaluationApply);
+r.get("/leave-policy/lop", protect, manageLeavePolicy, leavePolicy.lop);
+r.get("/leave-policy/audit", protect, manageLeavePolicy, leavePolicy.audit);
 
 // =====================================
 // PAYROLL MANAGEMENT

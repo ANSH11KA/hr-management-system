@@ -371,19 +371,17 @@ export const getMyBalances = async (employee, query = {}) => {
   };
 };
 
-const isHr = (user) => user?.role === "hr" || (user?.roles || []).some((role) => role?.code === "hr" && role.isActive !== false);
-
-// Employees the user may see balances of: HR everyone; a manager their
-// direct and indirect reports. null = everyone.
-const balanceScope = async (user, employee) => {
-  if (isHr(user)) return null;
+// Employees whose balances may be seen: leave.org.read everyone (null);
+// otherwise direct and indirect reports.
+export const balanceScope = async (permissions = [], employee, subordinatesOf = getSubordinateIds) => {
+  if (permissions.includes("leave.org.read")) return null;
   if (!employee) throw httpError(403, "Employee profile not found. Please contact HR.");
-  return (await getSubordinateIds(employee._id)).map(String);
+  return (await subordinatesOf(employee._id)).map(String);
 };
 
 // GET /leave-balances (manager: team; HR: everyone)
-export const listBalances = async (user, employee, query = {}) => {
-  const scope = await balanceScope(user, employee);
+export const listBalances = async (permissions = [], employee, query = {}) => {
+  const scope = await balanceScope(permissions, employee);
   const filter = { employmentStatus: { $in: ["active", "probation"] } };
   if (scope) filter._id = { $in: scope };
   if (query.employeeId) {
@@ -395,7 +393,7 @@ export const listBalances = async (user, employee, query = {}) => {
   const [types, balances] = await Promise.all([getLeaveTypes(), getBalances(employees.map((item) => item._id))]);
   return {
     types: [...types.values()].filter((type) => type.paid && type.isActive !== false).map(typeView),
-    canAdjust: isHr(user),
+    canAdjust: permissions.includes("leave.balance.adjust"),
     rows: employees.map((item) => ({
       employee: employeeView(item),
       balances: balanceList(types, balances.get(String(item._id)) || new Map()),
@@ -404,9 +402,9 @@ export const listBalances = async (user, employee, query = {}) => {
 };
 
 // GET /leave-balances/:employeeId/ledger (scope as above)
-export const getEmployeeLedger = async (user, employee, employeeId, query = {}) => {
+export const getEmployeeLedger = async (permissions = [], employee, employeeId, query = {}) => {
   if (!isId(employeeId)) throw httpError(400, "Invalid employee.");
-  const scope = await balanceScope(user, employee);
+  const scope = await balanceScope(permissions, employee);
   if (scope && !scope.includes(String(employeeId))) throw httpError(403, "You can't view this employee's balances.");
   const target = await Employee.findById(employeeId).select(EMPLOYEE_FIELDS).populate("user", "name").lean();
   if (!target) throw httpError(404, "Employee not found.");

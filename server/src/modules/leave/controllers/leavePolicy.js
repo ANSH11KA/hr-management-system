@@ -20,8 +20,9 @@ export const updateType = wrap(async (req, res) => res.json(await updateLeaveTyp
 
 // Balances
 export const myBalances = wrap(async (req, res) => res.json(await getMyBalances(req.employee, req.query)));
-export const balances = wrap(async (req, res) => res.json(await listBalances(req.user, req.employee, req.query)));
-export const ledger = wrap(async (req, res) => res.json(await getEmployeeLedger(req.user, req.employee, req.params.employeeId, req.query)));
+// req.permissions: set by the route (leave.org.read / leave.team.read).
+export const balances = wrap(async (req, res) => res.json(await listBalances(req.permissions, req.employee, req.query)));
+export const ledger = wrap(async (req, res) => res.json(await getEmployeeLedger(req.permissions, req.employee, req.params.employeeId, req.query)));
 export const adjust = wrap(async (req, res) => res.status(201).json(await adjustBalance(req.params.employeeId, req.body, req.user)));
 
 // Policy administration (HR)

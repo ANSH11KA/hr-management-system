@@ -49,6 +49,11 @@ const parseLocalDate = (value, endOfDay = false) => {
   );
 };
 
+// Reviewer scope from permissions (routes set req.permissions):
+// leave.org.read reviews and lists everyone ("hr" in the review history),
+// otherwise direct and indirect reports ("manager").
+const scopeRole = (req) => (req.permissions?.includes("leave.org.read") ? "hr" : "manager");
+
 // Return known service errors as HTTP responses.
 // Unknown errors are forwarded to the central error handler.
 const handleServiceError = (res, error) => {
@@ -183,7 +188,7 @@ export const myLeaves = wrap(async (req, res) => {
   return res.json(leaves);
 });
 
-// Admin views all leaves; manager views their reporting hierarchy.
+// leave.org.read: all leaves; leave.team.read: the reporting hierarchy.
 export const listLeaves = wrap(async (req, res) => {
   const filter = {};
 
@@ -199,7 +204,13 @@ export const listLeaves = wrap(async (req, res) => {
     filter.status = status;
   }
 
-  if (req.user.role === "manager") {
+  if (scopeRole(req) === "manager") {
+    if (!req.employee) {
+      return res.status(403).json({
+        message: "Employee profile not found. Please contact HR.",
+      });
+    }
+
     const subordinateIds = await getSubordinateIds(
       req.employee._id
     );
@@ -274,7 +285,7 @@ const updatedLeave = await decideLeave({
   status,
   reviewNote: reviewNote.trim(),
   userId: req.user._id,
-  reviewerRole: req.user.role,
+  reviewerRole: scopeRole(req),
   managerEmployeeId: req.employee?._id || null,
   reviewerEmployeeId: req.employee?._id || null,
 });
@@ -293,12 +304,7 @@ export const overrideLeave = wrap(async (req, res) => {
   const { id } = req.params;
   const { status, reason } = req.body;
 
-  if (req.user.role !== "hr") {
-    return res.status(403).json({
-      message: "Only HR can override leave decisions.",
-    });
-  }
-
+  // The route requires leave.override.
   if (!mongoose.isValidObjectId(id)) {
     return res.status(400).json({
       message: "Invalid leave request ID.",
@@ -332,7 +338,7 @@ export const overrideLeave = wrap(async (req, res) => {
       status,
       reason: reason.trim(),
       userId: req.user._id,
-      reviewerRole: req.user.role,
+      reviewerRole: "hr",
       reviewerEmployeeId: req.employee?._id || null,
     });
 
