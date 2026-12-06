@@ -62,6 +62,7 @@ const changeOne = async ({ mode, email, code }) => {
 
   const viaRoles = await rolesGranting(user, permission);
   const plan = planGrant({ mode, user, permission, hasThroughRole: viaRoles.length > 0 });
+  if (plan.change !== "none") console.log(`${plan.change === "add" ? "Granting" : "Revoking"} ${code} ${plan.change === "add" ? "to" : "from"} ${email}…`);
   if (plan.change === "add") await User.updateOne({ _id: user._id }, { $addToSet: { directPermissions: permission._id } });
   if (plan.change === "remove") await User.updateOne({ _id: user._id }, { $pull: { directPermissions: permission._id } });
 
@@ -85,13 +86,28 @@ const list = async (code) => {
   for (const line of describeHolders(rows)) console.log(line);
 };
 
+// Never hang: past this, say so (the change may or may not have been
+// written: --list shows it) and exit.
+const WATCHDOG_MS = 120000;
+const watchdog = setTimeout(() => {
+  console.error(`Stopped: no answer from the database within ${WATCHDOG_MS / 1000}s. Run with --list ${args.code} to see whether anything changed.`);
+  process.exit(1);
+}, WATCHDOG_MS);
+watchdog.unref();
+
 try {
-  await connectDB();
+  await connectDB({ script: true });
   if (args.mode === "list") await list(args.code);
   else await changeOne(args);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
 } finally {
-  await mongoose.disconnect();
+  // A slow disconnect must not keep the script open: give it 5 seconds.
+  await Promise.race([mongoose.disconnect().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 5000).unref())]);
+  clearTimeout(watchdog);
+  console.log("Done. Disconnected.");
+  // Exit on its own (output flushed); if anything still holds the process
+  // open, force it after a second.
+  setTimeout(() => process.exit(process.exitCode ?? 0), 1000).unref();
 }
