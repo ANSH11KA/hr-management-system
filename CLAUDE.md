@@ -78,7 +78,7 @@ The server has a `node --test` suite in `server/test/`. The client has no tests.
 
 ### Environment
 
-Both server env files are git-ignored and have the same keys (see `.env.example`): `PORT`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (comma-separated allowed origins; `localhost:5173` is added automatically outside production), `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS`, `EMPLOYEE_DATA_KEY` (base64 32-byte key used to encrypt sensitive employee fields in `modules/employees/utils/employeeEncryption.js`).
+Both server env files are git-ignored and have the same keys (see `.env.example`): `PORT`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (comma-separated allowed origins; `localhost:5173` is added automatically outside production), `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS`, `EMPLOYEE_DATA_KEY` (base64 32-byte key used to encrypt sensitive employee fields in `modules/employees/utils/employeeEncryption.js`), `DSC_SECRET_KEY` (optional base64 32-byte key, no fallback, for DSC token passwords / e-KYC PINs / download keys in `shared/utils/dscSecret.js`; unset means those secrets can't be stored or shown).
 
 - `server/.env.development.local`: the **default** for every local process (`npm run dev`, `npm start`, the seed, every script). Database `hrms_dev`, `EXPECTED_DB_NAME=hrms_dev`, its own `JWT_SECRET`; `EMPLOYEE_DATA_KEY` / `COMPANY_DATA_KEY` are the production ones (the dev data is encrypted with them).
 - `server/.env.production.local`: production (database `hrms`). Loaded only through `npm run dev:prod` or `npm run prod -- <script>` (`scripts-dev/prod.mjs`), which print the database name and ask you to type it; anything else that asks for production is refused. The seed never runs on production, even through these.

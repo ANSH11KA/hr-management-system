@@ -983,6 +983,27 @@ r.put("/organization/companies/:id/portals", protect, hrOnly, manageCompany, com
 // 06 Signatories, 07 Contact, 09 Settings.
 r.get("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.getSignatories);
 r.put("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.saveSignatories);
+// DSC secrets: dsc.secret.read (nobody by default; grantPermission.js) and
+// the user's password again; every reveal is audited.
+r.post(
+  "/organization/companies/:id/dscs/:dscId/reveal",
+  protect,
+  hrOnly,
+  manageCompany,
+  requirePermission("dsc.secret.read"),
+  companyProfile.revealDscSecret
+);
+r.post("/organization/companies/:id/dscs/:dscId/clear-download-key", protect, hrOnly, manageCompany, companyProfile.clearDscDownloadKey);
+// DSC custody: HR issues, cancels a pending issue, accepts a return.
+r.post("/organization/companies/:id/dscs/:dscId/issue", protect, hrOnly, manageCompany, companyProfile.issueDsc);
+r.post("/organization/companies/:id/dscs/:dscId/cancel-issue", protect, hrOnly, manageCompany, companyProfile.cancelDscIssue);
+r.post("/organization/companies/:id/dscs/:dscId/accept-return", protect, hrOnly, manageCompany, companyProfile.acceptDscReturn);
+// My DSCs: the employee accepts or declines an issue, and returns a DSC.
+const ownDscs = requirePermission("dsc.own.manage");
+r.get("/dscs/me", protect, ownDscs, requireEmployeeProfile, companyProfile.myDscs);
+r.post("/dscs/:dscId/accept", protect, ownDscs, requireEmployeeProfile, companyProfile.acceptMyDsc);
+r.post("/dscs/:dscId/decline", protect, ownDscs, requireEmployeeProfile, companyProfile.declineMyDsc);
+r.post("/dscs/:dscId/return", protect, ownDscs, requireEmployeeProfile, companyProfile.returnMyDsc);
 r.put("/organization/companies/:id/contact", protect, hrOnly, manageCompany, companyProfile.saveContact);
 r.put("/organization/companies/:id/settings", protect, hrOnly, manageCompany, companyProfile.saveSettings);
 

@@ -97,6 +97,8 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   // Organization setup
   ["Manage company profile", "organization.company.manage", "organization", "company_manage"],
   ["Approve company bank and portal changes", "organization.company.approve", "organization", "company_approve"],
+  ["Reveal DSC secrets (token password, e-KYC PIN, download key)", "dsc.secret.read", "organization", "dsc_secret_read"],
+  ["Accept and return DSCs issued to you (My DSCs)", "dsc.own.manage", "organization", "dsc_own_manage"],
   ["Manage business units", "organization.business_unit.manage", "organization", "business_unit_manage"],
   ["Manage departments", "organization.department.manage", "organization", "department_manage"],
   ["Manage designations", "organization.designation.manage", "organization", "designation_manage"],
@@ -116,7 +118,9 @@ export const PERMISSION_CODES = Object.freeze(PERMISSION_DEFINITIONS.map((defini
 // (User.directPermissions) or through a custom role.
 // organization.company.approve: maker-checker approver for company bank and
 // portal changes; kept separate so the maker cannot also approve by default.
-export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve"]);
+// dsc.secret.read: reveals DSC token passwords, e-KYC PINs and download
+// keys; granted per user (src/scripts/grantPermission.js).
+export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve", "dsc.secret.read"]);
 
 // HR gets everything else except doing their own attendance (these routes
 // were for managers and employees only). HR users are employees too and
@@ -169,6 +173,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "performance.own.read",
     "performance.team.read",
     "performance.team.submit",
+    "dsc.own.manage",
   ]),
 
   employee: Object.freeze([
@@ -197,6 +202,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "policy.read",
     "payroll.own.read",
     "performance.own.read",
+    "dsc.own.manage",
   ]),
 });
 

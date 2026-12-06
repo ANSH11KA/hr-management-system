@@ -79,6 +79,21 @@ app.use(
   })
 );
 
+// DSC secret reveals ask for the user's password again: limit wrong tries.
+app.use(
+  "/api/organization/companies/:id/dscs/:dscId/reveal",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    skipSuccessfulRequests: true,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      message: "Too many attempts. Please try again in 15 minutes.",
+    },
+  })
+);
+
 app.use("/api", dbProfileMiddleware, routes);
 
 app.use(notFound);

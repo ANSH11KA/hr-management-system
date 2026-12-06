@@ -27,6 +27,7 @@ import { localitiesFor } from "../services/localityService.js";
 import * as documentService from "../services/companyDocumentService.js";
 import { COMPANY_DOCUMENT_DIR } from "../services/companyDocumentService.js";
 import * as sectionsService from "../services/companySectionsService.js";
+import * as dscService from "../services/companyDscService.js";
 import { BANKS, BANK_LIST_VERSION } from "../utils/indianBanks.js";
 
 // --------------------------------------------------
@@ -40,6 +41,45 @@ export const getSignatories = wrap(async (req, res) => {
 export const saveSignatories = wrap(async (req, res) => {
   const result = await sectionsService.saveSignatorySection(req.params.id, req.body, req.user._id);
   res.json({ message: "Signatories saved.", ...result });
+});
+
+// DSC secrets and custody (companyDscService).
+export const revealDscSecret = wrap(async (req, res) => {
+  res.json(await dscService.revealDscSecret(req.params.id, req.params.dscId, req.body || {}, req.user));
+});
+
+export const clearDscDownloadKey = wrap(async (req, res) => {
+  res.json({ message: "Download key cleared.", dsc: await dscService.clearDownloadKey(req.params.id, req.params.dscId, req.user._id) });
+});
+
+export const issueDsc = wrap(async (req, res) => {
+  const dsc = await dscService.issueDsc(req.params.id, req.params.dscId, req.body?.employeeId, req.user);
+  res.json({ message: "DSC issued. The employee must accept it in My DSCs.", dsc });
+});
+
+export const cancelDscIssue = wrap(async (req, res) => {
+  res.json({ message: "Issue cancelled. The DSC is back in the box.", dsc: await dscService.cancelDscIssue(req.params.id, req.params.dscId, req.user) });
+});
+
+export const acceptDscReturn = wrap(async (req, res) => {
+  res.json({ message: "Return accepted. The DSC is back in the box.", dsc: await dscService.acceptDscReturn(req.params.id, req.params.dscId, req.user) });
+});
+
+// My DSCs (the employee; identity from the request).
+export const myDscs = wrap(async (req, res) => {
+  res.json(await dscService.listMyDscs(req.employee));
+});
+
+export const acceptMyDsc = wrap(async (req, res) => {
+  res.json({ message: "DSC accepted.", dsc: await dscService.acceptDscIssue(req.params.dscId, req.employee, req.user) });
+});
+
+export const declineMyDsc = wrap(async (req, res) => {
+  res.json({ message: "DSC declined.", dsc: await dscService.declineDscIssue(req.params.dscId, req.employee, req.user) });
+});
+
+export const returnMyDsc = wrap(async (req, res) => {
+  res.json({ message: "Return sent. HR will accept it once the DSC is back in its slot.", dsc: await dscService.returnDsc(req.params.dscId, req.employee, req.user) });
 });
 
 export const saveContact = wrap(async (req, res) => {
@@ -207,6 +247,9 @@ export const uploadDocument = wrap(async (req, res) => {
     if (!DOCUMENT_CATEGORIES.includes(category)) throw badRequest("Select a valid document type.");
     if (category === "logo" && !IMAGE_TYPES.includes(file.mimetype)) {
       throw badRequest("The logo must be a JPG, PNG or WEBP image.");
+    }
+    if (category === "signatory_photo" && !IMAGE_TYPES.includes(file.mimetype)) {
+      throw badRequest("The photograph must be a JPG, PNG or WEBP image.");
     }
 
     const number = typeof req.body.number === "string" ? req.body.number.trim().toUpperCase() : "";

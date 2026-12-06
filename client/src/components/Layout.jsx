@@ -8,7 +8,8 @@ import {
  MapPin,
  ArrowLeftRight,
  Scale,
- Settings2
+ Settings2,
+ KeyRound
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -48,6 +49,7 @@ const managerLinks = [
   ["/leave-balances", "Leave Balances", Scale, ["leave.team.read", "leave.own.read"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
   ["/manager-performance", "Daily Performance", Award, ["performance.team.read"]],
+  ["/my-dscs", "My DSCs", KeyRound, ["dsc.own.manage"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
 ];
 
@@ -63,6 +65,7 @@ const empLinks = [
   ["/profile", "Profile", User, ["employee.profile.read"]],
   ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],
   ["/my-performance", "My Performance", Award, ["performance.own.read"]],
+  ["/my-dscs", "My DSCs", KeyRound, ["dsc.own.manage"]],
 ];
 
 const roleLabel = { hr: "HR", manager: "Manager", employee: "Employee" };
@@ -99,7 +102,7 @@ const Field = ({ k, v }) => (
 
 // A notification with a title, message and link: Company Profile expiry
 // reminders (COMPANY_EXPIRY), comp-off mismatches (COMP_OFF_MISMATCH) and
-// leave events (LEAVE_*).
+// leave events (LEAVE_*) and DSC custody (DSC_*).
 function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
   const data = n.data || {};
   const urgent = typeof data.daysLeft === "number" && data.daysLeft <= 7;
@@ -137,7 +140,7 @@ function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }
 }
 
 function NotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
-  if (n.type === "COMPANY_EXPIRY" || n.type === "COMP_OFF_MISMATCH" || n.type?.startsWith("LEAVE_")) {
+  if (n.type === "COMPANY_EXPIRY" || n.type === "COMP_OFF_MISMATCH" || n.type?.startsWith("LEAVE_") || n.type?.startsWith("DSC_")) {
     return <ExpiryNotificationItem notification={n} onMarkRead={onMarkRead} marking={marking} onOpen={onOpen} />;
   }
   const e = n.employee || {}, data = n.data || {};

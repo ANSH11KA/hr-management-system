@@ -2,7 +2,9 @@ import mongoose from "mongoose";
 
 import { DSC_PORTALS, DSC_TYPES, SIGNATORY_DESIGNATIONS } from "../utils/companyProfileConstants.js";
 
-// Authorised signatories and their DSC (spec §4/06).
+// Authorised signatories (spec §4/06). Their DSCs are CompanyDsc
+// documents (one or more each); the dsc* fields below are the older single
+// DSC, read only to carry it over into a CompanyDsc at the next save.
 // The PAN is encrypted at rest; only the masked form is returned. Private
 // keys stay on the USB token: nothing here can hold one.
 const companySignatorySchema = new mongoose.Schema(
@@ -17,6 +19,12 @@ const companySignatorySchema = new mongoose.Schema(
     panMasked: { type: String, default: "" },
     officialEmail: { type: String, trim: true, lowercase: true, default: "" },
     mobile: { type: String, trim: true, default: "" },
+
+    // Photograph and Aadhaar card (CompanyDocument). Only the last 4 digits
+    // of the Aadhaar number are kept.
+    photoDocument: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyDocument", default: null },
+    aadhaarLast4: { type: String, default: "" },
+    aadhaarDocument: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyDocument", default: null },
 
     dscType: { type: String, enum: [...DSC_TYPES, ""], default: "" },
     dscCertificateNo: { type: String, trim: true, default: "" },

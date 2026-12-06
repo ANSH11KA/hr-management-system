@@ -2,8 +2,6 @@ import CompanyDocument from "../models/CompanyDocument.js";
 import CompanySignatory from "../models/CompanySignatory.js";
 import {
   DATE_FORMATS,
-  DSC_PORTALS,
-  DSC_TYPES,
   LANGUAGES,
   SIGNATORY_DESIGNATIONS,
 } from "../utils/companyProfileConstants.js";
@@ -15,7 +13,6 @@ import {
   validateWebsite,
 } from "../utils/companyValidators.js";
 import { encryptSecret, maskTail } from "../../../shared/utils/secretField.js";
-import { isValidDateStr } from "../../../shared/utils/time.js";
 import {
   checkRefs,
   childAuditEntries,
@@ -27,6 +24,17 @@ import {
 import { diffEntries, writeAudit } from "./companyAuditService.js";
 import { normaliseBankPurposes, purposesOf } from "../utils/bankPurposes.js";
 import { checkAs } from "../../../shared/validation/fieldRules.js";
+import { aadhaarLast4From, maskAadhaar } from "../../employees/utils/aadhaar.js";
+import { dscSecretsConfigured } from "../../../shared/utils/dscSecret.js";
+import {
+  checkDscChanges,
+  dscPortalOptionsOf,
+  legacyDscOf,
+  listDscsBySignatory,
+  normaliseDsc,
+  normaliseDscPortals,
+  syncDscs,
+} from "./companyDscService.js";
 
 // Sections 06 Signatories & DSC, 07 Contact info and 09 Settings.
 
@@ -40,19 +48,13 @@ const fieldErrors = (fields) => {
 
 const text = (value, max = 200) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
-const dateField = (value, errors, path, message = "Enter a valid date.") => {
-  const result = text(value, 10);
-  if (result && !isValidDateStr(result)) errors[path] = message;
-  return result;
-};
-
 // --------------------------------------------------
 // 06 Signatories & DSC
 // --------------------------------------------------
 
 const DOCUMENT_FIELDS = "category file.originalName file.mimeType file.size createdAt";
 
-const publicSignatory = (signatory) => ({
+const publicSignatory = (signatory, dscs = []) => ({
   _id: signatory._id,
   name: signatory.name,
   designation: signatory.designation,
@@ -60,25 +62,35 @@ const publicSignatory = (signatory) => ({
   panMasked: signatory.panMasked,
   officialEmail: signatory.officialEmail,
   mobile: signatory.mobile,
-  dscType: signatory.dscType,
-  dscCertificateNo: signatory.dscCertificateNo,
-  dscIssuedOn: signatory.dscIssuedOn,
-  dscValidTill: signatory.dscValidTill,
-  dscPortals: signatory.dscPortals || [],
+  photoDocument: signatory.photoDocument || null,
+  aadhaarMasked: maskAadhaar(signatory.aadhaarLast4),
+  aadhaarDocument: signatory.aadhaarDocument || null,
   authorisationDocument: signatory.authorisationDocument,
+  // One or more; a signatory saved before DSCs were separate shows its
+  // older single DSC, carried over at the next save (slot no. needed).
+  dscs: dscs.length ? dscs : [legacyDscOf(signatory)].filter(Boolean),
 });
 
-const listSignatories = async (companyId) =>
-  (
-    await CompanySignatory.find({ company: companyId })
+const listSignatories = async (companyId) => {
+  const [signatories, dscs] = await Promise.all([
+    CompanySignatory.find({ company: companyId })
       .sort({ createdAt: 1 })
       .populate("authorisationDocument", DOCUMENT_FIELDS)
-      .lean()
-  ).map(publicSignatory);
+      .populate("photoDocument", DOCUMENT_FIELDS)
+      .populate("aadhaarDocument", DOCUMENT_FIELDS)
+      .lean(),
+    listDscsBySignatory(companyId),
+  ]);
+  return signatories.map((signatory) => publicSignatory(signatory, dscs.get(String(signatory._id)) || []));
+};
 
 export const getSignatorySection = async (companyId) => {
   const company = await findCompanyOr404(companyId);
-  return { signatories: await listSignatories(company._id) };
+  return {
+    signatories: await listSignatories(company._id),
+    dscPortalOptions: dscPortalOptionsOf(company),
+    dscSecretsAvailable: dscSecretsConfigured(),
+  };
 };
 
 const SIGNATORY_AUDIT_FIELDS = {
@@ -88,28 +100,35 @@ const SIGNATORY_AUDIT_FIELDS = {
   pan: (s) => s.panMasked,
   officialEmail: (s) => s.officialEmail,
   mobile: (s) => (s.mobile ? maskTail(s.mobile) : ""),
-  dscType: (s) => s.dscType,
-  dscCertificateNo: (s) => s.dscCertificateNo,
-  dscIssuedOn: (s) => s.dscIssuedOn,
-  dscValidTill: (s) => s.dscValidTill,
-  dscPortals: (s) => s.dscPortals,
+  photoDocument: (s) => s.photoDocument,
+  aadhaar: (s) => maskAadhaar(s.aadhaarLast4),
+  aadhaarDocument: (s) => s.aadhaarDocument,
   authorisationDocument: (s) => s.authorisationDocument,
 };
+
+// The older single-DSC fields, removed once the signatory's DSCs are saved
+// as CompanyDsc documents (undefined: syncChildren unsets them).
+const LEGACY_DSC_UNSET = { dscType: undefined, dscCertificateNo: undefined, dscIssuedOn: undefined, dscValidTill: undefined, dscPortals: undefined };
 
 export const saveSignatorySection = async (companyId, body = {}, userId) => {
   const company = await findCompanyOr404(companyId);
   const input = Array.isArray(body.signatories) ? body.signatories.slice(0, 50) : [];
   const errors = {};
 
+  // The company's own DSC portal names (sent with the section).
+  const currentPortals = Array.isArray(company.dscPortalOptions) ? company.dscPortalOptions.map(({ key, label }) => ({ key, label })) : [];
+  const portalsInUse = new Set(input.flatMap((raw) => (Array.isArray(raw?.dscs) ? raw.dscs.flatMap((dsc) => dsc?.portals || []) : [])).map(String));
+  const portalChange = body.dscPortalOptions !== undefined ? normaliseDscPortals(body.dscPortalOptions, currentPortals, portalsInUse) : null;
+  if (portalChange) Object.assign(errors, portalChange.errors);
+  const portalKeys = new Set(dscPortalOptionsOf({ dscPortalOptions: portalChange ? portalChange.values : currentPortals }).map((item) => item.key));
+
+  const dscGroups = [];
   const rows = input.map((raw = {}, index) => {
     const path = (field) => `signatories.${index}.${field}`;
 
     const name = text(raw.name, 120);
     if (!name) errors[path("name")] = "Enter the signatory's name.";
     else if (checkAs("fullName", name, "Name")) errors[path("name")] = checkAs("fullName", name, "Name");
-
-    const dscCertificateNo = text(raw.dscCertificateNo, 60).toUpperCase();
-    if (checkAs("docNumber", dscCertificateNo, "Certificate no.")) errors[path("dscCertificateNo")] = checkAs("docNumber", dscCertificateNo, "Certificate no.");
 
     const designation = raw.designation || "director";
     if (!SIGNATORY_DESIGNATIONS.includes(designation)) errors[path("designation")] = "Select a designation.";
@@ -123,18 +142,6 @@ export const saveSignatorySection = async (companyId, body = {}, userId) => {
     const mobile = validateMobile(raw.mobile);
     if (!mobile.ok) errors[path("mobile")] = mobile.error;
 
-    const dscType = raw.dscType || "";
-    if (dscType && !DSC_TYPES.includes(dscType)) errors[path("dscType")] = "Select the DSC type.";
-
-    const dscIssuedOn = dateField(raw.dscIssuedOn, errors, path("dscIssuedOn"));
-    const dscValidTill = dateField(raw.dscValidTill, errors, path("dscValidTill"));
-    if (dscIssuedOn && dscValidTill && dscValidTill <= dscIssuedOn) {
-      errors[path("dscValidTill")] = "Valid till must be after the issue date.";
-    }
-
-    const dscPortals = Array.isArray(raw.dscPortals) ? [...new Set(raw.dscPortals)] : [];
-    if (dscPortals.some((portal) => !DSC_PORTALS.includes(portal))) errors[path("dscPortals")] = "Select valid portals.";
-
     const row = {
       _id: raw._id || undefined,
       name,
@@ -142,13 +149,18 @@ export const saveSignatorySection = async (companyId, body = {}, userId) => {
       din,
       officialEmail: officialEmail.value || "",
       mobile: mobile.value || "",
-      dscType,
-      dscCertificateNo,
-      dscIssuedOn,
-      dscValidTill,
-      dscPortals,
+      photoDocument: raw.photoDocument || null,
+      aadhaarDocument: raw.aadhaarDocument || null,
       authorisationDocument: raw.authorisationDocument || null,
+      ...LEGACY_DSC_UNSET,
     };
+
+    // Aadhaar: only the last 4 digits are kept. A full number is checked
+    // (Verhoeff) and dropped; blank keeps the stored one; clearAadhaar removes it.
+    const aadhaar = aadhaarLast4From(raw.aadhaar);
+    if (aadhaar.error) errors[path("aadhaar")] = aadhaar.error;
+    else if (aadhaar.last4) row.aadhaarLast4 = aadhaar.last4;
+    else if (raw.clearAadhaar || !raw._id) row.aadhaarLast4 = "";
 
     // PAN: blank keeps the stored one (the client only has the masked form).
     const pan = validateSignatoryPan(raw.pan, designation);
@@ -161,33 +173,81 @@ export const saveSignatorySection = async (companyId, body = {}, userId) => {
       row.panMasked = "";
     }
 
+    // DSCs: at least one per signatory.
+    const dscInput = Array.isArray(raw.dscs) ? raw.dscs.slice(0, 20) : [];
+    if (!dscInput.length) errors[path("dscs")] = "Add at least one DSC for this signatory.";
+    const dscs = dscInput.map((rawDsc, dscIndex) => {
+      const dscPath = `signatories.${index}.dscs.${dscIndex}`;
+      const { row: dscRow, errors: dscErrors } = normaliseDsc(rawDsc, { portalKeys });
+      for (const [field, message] of Object.entries(dscErrors)) errors[`${dscPath}.${field}`] = message;
+      return { row: dscRow, path: dscPath };
+    });
+    dscGroups.push({ index, signatoryId: row._id || null, signatoryName: name, dscs });
+
     return row;
   });
+
+  if (Object.values(dscGroups).some((group) => group.dscs.some(({ row }) => Object.keys(row.secrets).length)) && !dscSecretsConfigured()) {
+    errors.signatories = "DSC secrets can't be saved: DSC_SECRET_KEY isn't set on the server. Leave the token password, e-KYC PIN and download key blank, or ask your administrator.";
+  }
+
+  const existingSignatories = await CompanySignatory.find({ company: company._id }).select("_id").lean();
+  const keptIds = new Set(rows.filter((row) => row._id).map((row) => String(row._id)));
+  const deletedSignatoryIds = existingSignatories.map((item) => String(item._id)).filter((id) => !keptIds.has(id));
 
   Object.assign(
     errors,
     await checkRefs(
       CompanyDocument,
       company._id,
-      rows.map((row, index) => ({
-        id: row.authorisationDocument,
-        path: `signatories.${index}.authorisationDocument`,
-        message: "The authorisation document was not found. Upload it again.",
-      }))
+      rows.flatMap((row, index) => [
+        { id: row.authorisationDocument, path: `signatories.${index}.authorisationDocument`, message: "The authorisation document was not found. Upload it again." },
+        { id: row.photoDocument, path: `signatories.${index}.photoDocument`, message: "The photograph was not found. Upload it again." },
+        { id: row.aadhaarDocument, path: `signatories.${index}.aadhaarDocument`, message: "The Aadhaar card was not found. Upload it again." },
+      ])
     ),
     await checkRefs(
       CompanySignatory,
       company._id,
       rows.map((row, index) => ({ id: row._id, path: `signatories.${index}.name` }))
-    )
+    ),
+    await checkDscChanges(company._id, dscGroups, deletedSignatoryIds)
   );
 
   if (Object.keys(errors).length) throw fieldErrors(errors);
 
   const changes = await syncChildren(CompanySignatory, company._id, rows, userId);
-  await writeAudit(company._id, userId, childAuditEntries("signatory", changes, SIGNATORY_AUDIT_FIELDS, (s) => s.name));
 
-  return { signatories: await listSignatories(company._id), company: await getCompanyResponse(company._id) };
+  // New signatories get their ids in insert order.
+  let created = 0;
+  for (const group of dscGroups) {
+    if (!group.signatoryId) group.signatoryId = changes.created[created++]?._id;
+  }
+  const dscAudit = await syncDscs(company._id, dscGroups, userId);
+
+  const portalAudit = [];
+  if (portalChange) {
+    const before = currentPortals.map((item) => item.label).join(", ");
+    const after = portalChange.values.map((item) => item.label).join(", ");
+    company.dscPortalOptions = portalChange.values;
+    company.updatedBy = userId;
+    await company.save();
+    if (before !== after) portalAudit.push({ entity: "company", entityId: company._id, entityLabel: "DSC portals", action: "update", field: "dscPortalOptions", oldValue: before, newValue: after });
+  }
+
+  await writeAudit(company._id, userId, [
+    ...childAuditEntries("signatory", changes, SIGNATORY_AUDIT_FIELDS, (s) => s.name),
+    ...dscAudit,
+    ...portalAudit,
+  ]);
+
+  const refreshed = await findCompanyOr404(company._id);
+  return {
+    signatories: await listSignatories(company._id),
+    dscPortalOptions: dscPortalOptionsOf(refreshed),
+    dscSecretsAvailable: dscSecretsConfigured(),
+    company: await getCompanyResponse(company._id),
+  };
 };
 
 // --------------------------------------------------

@@ -87,6 +87,8 @@ export const DOCUMENT_CATEGORIES = [
   "cancelled_cheque",
   "board_resolution",
   "dsc",
+  "signatory_photo",
+  "signatory_aadhaar",
   "section8_licence",
   "firm_registration_certificate",
   "trust_deed",
@@ -300,6 +302,19 @@ export const SIGNATORY_DESIGNATIONS = [
 ];
 export const DSC_TYPES = ["class3_signing", "class3_encryption", "class3_combo"];
 export const DSC_PORTALS = ["mca", "income_tax", "gst", "epfo"];
+// Company-added portal names are stored as "custom_<slug>" keys
+// (Company.dscPortalOptions).
+export const MAX_CUSTOM_DSC_PORTALS = 30;
+
+// DSC custody (CompanyDsc.custody.status):
+//   in_box          in the company's DSC box, at slotNo
+//   issue_pending   HR issued it to an employee, who hasn't accepted yet
+//   with_employee   the employee accepted it
+//   return_pending  the employee returned it; HR hasn't accepted yet
+export const DSC_CUSTODY_STATUSES = ["in_box", "issue_pending", "with_employee", "return_pending"];
+export const DSC_CUSTODY_ACTIONS = ["issued", "issue_accepted", "issue_declined", "issue_cancelled", "return_requested", "return_accepted"];
+// Secrets kept per DSC (encrypted with DSC_SECRET_KEY, never listed).
+export const DSC_SECRET_FIELDS = ["tokenPassword", "ekycPin", "downloadKey"];
 
 // 09 Settings.
 export const DATE_FORMATS = ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"];
@@ -315,6 +330,25 @@ export const AUDIT_ENTITIES = [
   "portal",
   "portal_section",
   "signatory",
+  "dsc",
   "document",
 ];
-export const AUDIT_ACTIONS = ["create", "update", "delete", "view", "submit", "approve", "reject", "verify", "withdraw"];
+export const AUDIT_ACTIONS = [
+  "create",
+  "update",
+  "delete",
+  "view",
+  "submit",
+  "approve",
+  "reject",
+  "verify",
+  "withdraw",
+  // DSC secrets and custody (companyDscService).
+  "reveal",
+  "clear",
+  "issue",
+  "accept",
+  "decline",
+  "cancel",
+  "return",
+];

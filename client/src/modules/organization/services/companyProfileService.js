@@ -99,6 +99,30 @@ export const getSignatorySection = async (companyId) => (await api.get(`${compan
 export const saveSignatorySection = async (companyId, payload) =>
   (await api.put(`${companyUrl(companyId)}/signatories`, payload)).data;
 
+// DSC secrets (dsc.secret.read + the user's password; audited) and custody.
+export const revealDscSecret = async (companyId, dscId, field, password) =>
+  (await api.post(`${companyUrl(companyId)}/dscs/${dscId}/reveal`, { field, password })).data.value;
+
+export const clearDscDownloadKey = async (companyId, dscId) =>
+  (await api.post(`${companyUrl(companyId)}/dscs/${dscId}/clear-download-key`)).data;
+
+// action: issue (body { employeeId }) | cancel-issue | accept-return
+export const dscCustodyAction = async (companyId, dscId, action, body = {}) =>
+  (await api.post(`${companyUrl(companyId)}/dscs/${dscId}/${action}`, body)).data;
+
+// Employees to issue a DSC to (HR: everyone), by name or employee ID.
+export const searchEmployees = async (search) => {
+  const { data } = await api.get("/employees", { params: { search, limit: 20 } });
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return items.filter((employee) => !["terminated", "inactive"].includes(employee.employmentStatus));
+};
+
+// My DSCs.
+export const listMyDscs = async () => (await api.get("/dscs/me")).data.dscs;
+
+// action: accept | decline | return
+export const myDscAction = async (dscId, action) => (await api.post(`/dscs/${dscId}/${action}`)).data;
+
 export const saveContactSection = async (companyId, payload) =>
   (await api.put(`${companyUrl(companyId)}/contact`, payload)).data.company;
 

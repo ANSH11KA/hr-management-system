@@ -29,6 +29,7 @@ import EmployeePerformance from "./pages/EmployeePerformance";
 import HRPerformance from "./pages/HRPerformance";
 import CompanyList from "./modules/organization/pages/CompanyList";
 import CompanyProfile from "./modules/organization/pages/CompanyProfile";
+import MyDscs from "./modules/organization/pages/MyDscs";
 import BusinessUnits from "./modules/organization/pages/BusinessUnits";
 import Departments from "./modules/organization/pages/Departments";
 import JobLevels from "./modules/organization/pages/JobLevels";
@@ -64,6 +65,9 @@ export default function App() {
               <Route path="/holidays" element={<Holidays />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/profile" element={<Profile />} />
+              <Route element={<ProtectedRoute permission="dsc.own.manage" />}>
+                <Route path="/my-dscs" element={<MyDscs />} />
+              </Route>
 
               {/* HR / Admin Only */}
               <Route element={<ProtectedRoute role="hr" />}>
