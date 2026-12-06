@@ -6,7 +6,9 @@ import {
   AlertTriangle, RefreshCw, Check, Megaphone, BookOpen, Award, Building2, Network,  GitBranch,Layers3,
   BriefcaseBusiness,
  MapPin,
- ArrowLeftRight
+ ArrowLeftRight,
+ Scale,
+ Settings2
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -27,6 +29,8 @@ const adminLinks = [
   ["/attendance", "Attendance", Clock, ["attendance.org.read"]],
   ["/reports", "Daily Reports", FileText, ["dar.review"]],
   ["/leaves", "Leave Requests", CalendarDays, ["leave.org.read", "leave.review"]],
+  ["/leave-balances", "Leave Balances", Scale, ["leave.org.read"]],
+  ["/leave-policy", "Leave Policy", Settings2, ["leave.override"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.manage", "holiday.read"]],
   ["/shifts", "Shifts", Clock, ["shift.manage"]],
   ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "payroll.org.read"]],
@@ -41,6 +45,7 @@ const managerLinks = [
   ["/attendance", "Team Attendance", Clock, ["attendance.team.read"]],
   ["/reports", "Review Daily Reports", ClipboardCheck, ["dar.team.read", "dar.review"]],
   ["/leaves", "Team Leave Requests", CalendarDays, ["leave.team.read", "leave.review"]],
+  ["/leave-balances", "Leave Balances", Scale, ["leave.team.read", "leave.own.read"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
   ["/manager-performance", "Daily Performance", Award, ["performance.team.read"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
@@ -52,6 +57,7 @@ const empLinks = [
   ["/attendance", "My Attendance", Clock, ["attendance.own.read"]],
   ["/reports", "My Reports", FileText, ["dar.own.read"]],
   ["/leaves", "My Leaves", CalendarDays, ["leave.own.read"]],
+  ["/leave-balances", "My Leave Balance", Scale, ["leave.own.read"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
   ["/my-payroll", "My Payroll", ReceiptText, ["payroll.own.read"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
@@ -91,7 +97,8 @@ const Field = ({ k, v }) => (
   </div>
 );
 
-// Company Profile expiry reminder (type COMPANY_EXPIRY): opens the section.
+// A notification with a title, message and link: Company Profile expiry
+// reminders (COMPANY_EXPIRY) and leave events (LEAVE_*).
 function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
   const data = n.data || {};
   const urgent = typeof data.daysLeft === "number" && data.daysLeft <= 7;
@@ -104,7 +111,7 @@ function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-sm font-semibold text-slate-800">{n.title || "Expiry reminder"}</p>
+              <p className="text-sm font-semibold text-slate-800">{n.title || "Notification"}</p>
               <p className="mt-0.5 text-xs text-slate-500">{formatDate(n.createdAt)}</p>
             </div>
             {!n.isRead && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-indigo-600" />}
@@ -113,7 +120,7 @@ function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }
           <div className="mt-3 flex flex-wrap items-center gap-4">
             {n.link && (
               <button type="button" onClick={() => onOpen(n)} className="text-xs font-semibold text-indigo-600 hover:text-indigo-800">
-                Open in Company Profile
+                {n.type === "COMPANY_EXPIRY" ? "Open in Company Profile" : "Open"}
               </button>
             )}
             {!n.isRead && (
@@ -129,7 +136,7 @@ function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }
 }
 
 function NotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
-  if (n.type === "COMPANY_EXPIRY") {
+  if (n.type === "COMPANY_EXPIRY" || n.type?.startsWith("LEAVE_")) {
     return <ExpiryNotificationItem notification={n} onMarkRead={onMarkRead} marking={marking} onOpen={onOpen} />;
   }
   const e = n.employee || {}, data = n.data || {};
@@ -187,7 +194,9 @@ export default function Layout() {
   const [nLoading, setNLoading] = useState(false);
   const [nError, setNError] = useState("");
   const [markingId, setMarkingId] = useState(null);
-  const isAdmin = user?.permissions?.includes("notification.read") ?? false;
+  // Everyone signed in has an inbox (leave notifications); HR also sees the
+  // shared HR notifications.
+  const hasInbox = Boolean(user);
 
   const [announcements, setAnnouncements] = useState([]);
   const refreshAnnouncements = async () => {
@@ -206,7 +215,7 @@ export default function Layout() {
   }, [user?.role]);
 
   const fetchNotifications = async (loader = false) => {
-    if (!isAdmin) return;
+    if (!hasInbox) return;
     if (loader) setNLoading(true);
     try {
       const { data } = await api.get("/notifications");
@@ -222,11 +231,11 @@ export default function Layout() {
   };
 
   useEffect(() => {
-    if (!isAdmin) { setNotifications([]); setUnread(0); return; }
+    if (!hasInbox) { setNotifications([]); setUnread(0); return; }
     fetchNotifications(true);
     const id = setInterval(() => fetchNotifications(false), 60000);
     return () => clearInterval(id);
-  }, [isAdmin]);
+  }, [hasInbox]);
 
   const handleMarkRead = async id => {
     if (!id || markingId) return;
@@ -325,7 +334,7 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
           <AnnouncementMarquee items={announcements} />
 
           <div className="flex shrink-0 items-center gap-2">
-          {isAdmin && (
+          {hasInbox && (
             <div className="relative">
               <button type="button" aria-label="Notifications" title="HR Notifications"
                 onClick={() => { const next = !bellOpen; setBellOpen(next); if (next) fetchNotifications(true); }}
