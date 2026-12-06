@@ -11,6 +11,8 @@ import StatusBadge from "../shared/StatusBadge";
 //   destination: where the value goes when it isn't this form ("Goes to: …").
 //   current: undefined when there is nothing to compare against here; the
 //     row then shows "Suggestion".
+//   absent: why the value isn't in the document ("The registered office
+//     address isn't on this document."); shown instead of a value, never applied.
 // onApply({ field: extracted, ... }) gets only the ticked rows.
 // Nothing is saved: applying fills the form, and the section's Save does the rest.
 
@@ -18,6 +20,7 @@ const same = (a, b) =>
   String(a ?? "").trim().toUpperCase() === String(b ?? "").trim().toUpperCase();
 
 const resultOf = (row) => {
+  if (row.absent) return { value: "absent", label: "Not found", tone: "neutral" };
   if (row.error) return { value: "invalid", label: "Invalid", tone: "danger" };
   if (row.current === undefined) return { value: "new", label: "Suggestion", tone: "info" };
   if (!String(row.current ?? "").trim()) return { value: "new", label: "New", tone: "info" };
@@ -32,7 +35,7 @@ export default function OcrReviewTable({
   sourceLabel,
   note = "Nothing is saved until you apply and then save the section.",
 }) {
-  const applicable = (row) => !row.error && !same(row.current, row.extracted);
+  const applicable = (row) => !row.absent && !row.error && !same(row.current, row.extracted);
 
   // New values are ticked by default; values that differ from what is
   // already saved need an explicit tick.
@@ -42,7 +45,7 @@ export default function OcrReviewTable({
 
   const selected = rows.filter((row) => ticked[row.field] && applicable(row));
 
-  if (rows.length === 0) {
+  if (rows.every((row) => row.absent)) {
     return (
       <div className="cp-block text-sm text-slate-600">
         No supported values were found in this document. Enter them by hand.
@@ -100,9 +103,13 @@ export default function OcrReviewTable({
                     {row.destination && <p className="text-xs text-slate-500">Goes to: {row.destination}</p>}
                   </td>
                   <td className="px-4 py-2">
-                    <span className="inline-block max-w-sm whitespace-normal break-words font-mono text-[13px] text-slate-900">
-                      {row.extractedLabel ?? row.extracted}
-                    </span>
+                    {row.absent ? (
+                      <span className="inline-block max-w-sm whitespace-normal text-[13px] italic text-slate-500">{row.absent}</span>
+                    ) : (
+                      <span className="inline-block max-w-sm whitespace-normal break-words font-mono text-[13px] text-slate-900">
+                        {row.extractedLabel ?? row.extracted}
+                      </span>
+                    )}
                     {row.error && <p className="max-w-xs text-xs text-red-700">{row.error}</p>}
                     {row.warning && <p className="max-w-xs text-xs font-medium text-tone-warn-fg">{row.warning}</p>}
                   </td>
