@@ -226,3 +226,30 @@ describe("validateRequest", () => {
     assert.deepEqual(account.missing, ["serialNo", "gstRegistration"]);
   });
 });
+
+describe("addresses: optional GSTIN", async () => {
+  const { saveLegalSection } = await import("../src/modules/organization/services/companyProfileService.js");
+  const { default: Company } = await import("../src/modules/organization/models/Company.js");
+
+  const save = async (gstRegistration) => {
+    Company.findById = async () => ({ _id: COMPANY._id, get: () => undefined });
+    CompanyRegistration.find = () => ({ select: () => ({ lean: async () => [{ _id: GST_ID }] }) });
+    try {
+      await saveLegalSection(COMPANY._id, { legalName: "", addresses: [{ type: "branch", line1: "", pin: "", gstRegistration }] }, "u1");
+      return {};
+    } catch (error) {
+      return error.fields || {};
+    }
+  };
+
+  test("a GSTIN of another company is refused", async () => {
+    assert.match((await save("6b0ff0faa8204805106d41ff"))["addresses.0.gstRegistration"], /isn't one of this company's/);
+  });
+
+  test("the company's own GSTIN, or none, is accepted", async () => {
+    const fields = await save(GST_ID);
+    assert.equal(fields["addresses.0.line1"], "Enter address line 1.", "validation ran");
+    assert.equal(fields["addresses.0.gstRegistration"], undefined);
+    assert.equal((await save(""))["addresses.0.gstRegistration"], undefined);
+  });
+});

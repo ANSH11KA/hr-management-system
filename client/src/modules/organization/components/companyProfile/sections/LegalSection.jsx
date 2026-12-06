@@ -17,8 +17,10 @@ import {
   clearPendingProofValues,
   getPendingProofValues,
 } from "../../../utils/pendingProofValues.js";
+import { gstinForState, gstinOptions } from "../../../utils/bankRules.js";
 import {
   getLegalSection,
+  getTaxSection,
   saveLegalSection,
   serverFieldErrors,
 } from "../../../services/companyProfileService";
@@ -46,6 +48,9 @@ const toRow = (address) => ({
   city: address.city || "",
   pin: address.pin || "",
   sameAsRegistered: Boolean(address.sameAsRegistered),
+  gstRegistration: address.gstRegistration?._id || address.gstRegistration || "",
+  // Chosen by hand: a later state change doesn't replace it.
+  gstManual: Boolean(address.gstRegistration),
   migratedFromEmbedded: Boolean(address.migratedFromEmbedded),
 });
 
@@ -71,6 +76,7 @@ const payloadRow = (row) => ({
   city: row.city,
   pin: row.pin,
   sameAsRegistered: row.sameAsRegistered,
+  gstRegistration: row.gstRegistration || null,
 });
 
 // Pre-fill from values applied in Basic info's registration-proof review.
@@ -163,11 +169,16 @@ export default function LegalSection({ company, setDirty, registerActions }) {
   // Per address row key: the OCR address it was filled from, and its PIN lookup.
   const [ocrAddresses, setOcrAddresses] = useState({});
   const [lookups, setLookups] = useState({});
+  // The company's GSTIN registrations ([{ _id, number, state }]).
+  const [gstins, setGstins] = useState([]);
   const proofOcr = useProofOcr(company);
   const ring = (key) => (filled.includes(key) ? FILLED_RING : "");
 
   useEffect(() => {
     let ignore = false;
+    getTaxSection(company._id)
+      .then((data) => !ignore && setGstins((data.registrations || []).filter((item) => item.type === "gstin")))
+      .catch(() => {});
     getLegalSection(company._id)
       .then((data) => {
         if (ignore) return;
@@ -202,7 +213,21 @@ export default function LegalSection({ company, setDirty, registerActions }) {
   };
 
   const setAddressField = (index, name, value) => {
-    setAddresses((rows) => rows.map((row, i) => (i === index ? { ...row, [name]: value } : row)));
+    setAddresses((rows) =>
+      rows.map((row, i) => {
+        if (i !== index) return row;
+        const next = { ...row, [name]: value };
+        if (name === "gstRegistration") return { ...next, gstManual: Boolean(value) };
+        // The GSTIN of the address's state is pre-selected (empty if none),
+        // unless one was chosen by hand.
+        if ((name === "state" || name === "sameAsRegistered") && !row.gstManual) {
+          const copying = next.type === "corporate" && next.sameAsRegistered;
+          const state = copying ? rows.find((item) => item.type === "registered")?.state : next.state;
+          next.gstRegistration = gstinForState(gstins, state);
+        }
+        return next;
+      })
+    );
     setErrors((current) => ({ ...current, [`addresses.${index}.${name}`]: undefined, addresses: undefined }));
   };
 
@@ -433,6 +458,26 @@ export default function LegalSection({ company, setDirty, registerActions }) {
                   setLookups((current) => (current[row.key] === lookup ? current : { ...current, [row.key]: lookup }))
                 }
               />
+
+              {gstins.length > 0 && (
+                <FieldGrid>
+                  <FormField
+                    id={`${prefix}-gstin`}
+                    field={{
+                      name: "gstRegistration",
+                      label: "GSTIN",
+                      kind: "select",
+                      size: "l",
+                      options: gstinOptions(gstins),
+                      placeholder: "None",
+                      hint: "Pre-selected from the address's state. Optional.",
+                    }}
+                    value={row.gstRegistration}
+                    error={error("gstRegistration")}
+                    onChange={(name, value) => setAddressField(index, name, value)}
+                  />
+                </FieldGrid>
+              )}
             </article>
           );
         })}

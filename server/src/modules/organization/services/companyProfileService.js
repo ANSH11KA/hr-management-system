@@ -682,6 +682,10 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
   const input = Array.isArray(body.addresses) ? body.addresses : [];
   if (input.length > 30) errors.addresses = "A company can have at most 30 addresses.";
 
+  const gstinIds = new Set(
+    (await CompanyRegistration.find({ company: company._id, type: "gstin" }).select("_id").lean()).map((item) => String(item._id))
+  );
+
   const rows = input.slice(0, 30).map((raw = {}, index) => {
     const path = (field) => `addresses.${index}.${field}`;
     const row = { _id: raw._id || undefined };
@@ -696,6 +700,13 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
     row.country = row.country || "India";
 
     row.sameAsRegistered = row.type === "corporate" && raw.sameAsRegistered === true;
+
+    // Optional GSTIN: one of this company's GSTIN registrations.
+    row.gstRegistration = null;
+    if (raw.gstRegistration) {
+      if (gstinIds.has(String(raw.gstRegistration))) row.gstRegistration = String(raw.gstRegistration);
+      else errors[path("gstRegistration")] = "That GSTIN isn't one of this company's registrations.";
+    }
 
     if (!row.sameAsRegistered) {
       if (!row.line1) errors[path("line1")] = "Enter address line 1.";
@@ -754,7 +765,7 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
       after: snapshot(company, LEGAL_AUDIT_FIELDS),
       fields: LEGAL_AUDIT_FIELDS,
     }),
-    ...childAuditEntries("address", changes, [...ADDRESS_COPY_FIELDS, "type", "sameAsRegistered"], (a) => a.type),
+    ...childAuditEntries("address", changes, [...ADDRESS_COPY_FIELDS, "type", "sameAsRegistered", "gstRegistration"], (a) => a.type),
   ]);
 
   return {
