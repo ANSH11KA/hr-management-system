@@ -127,13 +127,35 @@ export const regularisedFields = ({ record = null, checkInAt, checkOutAt, shift,
   };
 };
 
+// An HR user's own request (requesterIsHr: organisation-wide attendance)
+// goes to their manager, directly or further up; only when they have no
+// active manager does another HR user review it. Same rule as leave
+// (leaveService.assertCanReviewLeave). Throws 403 when the reviewer isn't
+// in the requester's chain. Returns true when the rule applied.
+const hrRequesterRule = ({ requestEmployeeId, subordinateIds, requesterIsHr, requesterHasManager }) => {
+  if (!(requesterIsHr && requesterHasManager)) return false;
+  if (subordinateIds.some((id) => String(id) === String(requestEmployeeId))) return true;
+  throw httpError(403, "An HR user's request is approved by their manager.");
+};
+
 // Who may approve or reject. Same rules as leave: nobody reviews their
-// own request; reviewers with organisation-wide attendance see anyone's;
-// others only their direct and indirect reports.
-export const assertCanReviewRegularisation = ({ requestEmployeeId, reviewerEmployeeId = null, orgWide = false, subordinateIds = [] }) => {
+// own request; an HR user's request goes to their manager (another HR user
+// if they have none); reviewers with organisation-wide attendance see
+// anyone else's; others only their direct and indirect reports.
+//   subordinateIds: the reviewer's direct and indirect reports (also for
+//   org-wide reviewers, for the HR requester rule)
+export const assertCanReviewRegularisation = ({
+  requestEmployeeId,
+  reviewerEmployeeId = null,
+  orgWide = false,
+  subordinateIds = [],
+  requesterIsHr = false,
+  requesterHasManager = false,
+}) => {
   if (reviewerEmployeeId && String(reviewerEmployeeId) === String(requestEmployeeId)) {
     throw httpError(403, "You can't review your own regularisation request.");
   }
+  if (hrRequesterRule({ requestEmployeeId, subordinateIds, requesterIsHr, requesterHasManager })) return;
   if (orgWide) return;
   if (subordinateIds.some((id) => String(id) === String(requestEmployeeId))) return;
   throw httpError(403, "You can only review requests from your reporting employees.");
@@ -171,12 +193,35 @@ export const validateFullDayRequest = (
   return { type: "full_day", date, reason };
 };
 
-// Only HR approves a Full-day request, and never their own.
-export const assertCanReviewFullDay = ({ isHr, requestEmployeeId, reviewerEmployeeId = null }) => {
+// Only HR approves a Full-day request, and never their own. An HR user's
+// own Full-day request follows the HR requester rule above: their manager
+// approves it, or another HR user when they have no active manager.
+export const assertCanReviewFullDay = ({
+  isHr,
+  requestEmployeeId,
+  reviewerEmployeeId = null,
+  subordinateIds = [],
+  requesterIsHr = false,
+  requesterHasManager = false,
+}) => {
   if (reviewerEmployeeId && String(reviewerEmployeeId) === String(requestEmployeeId)) {
     throw httpError(403, "You can't review your own request.");
   }
+  if (hrRequesterRule({ requestEmployeeId, subordinateIds, requesterIsHr, requesterHasManager })) return;
   if (!isHr) throw httpError(403, "Only HR can approve a Full-day request.");
+};
+
+// Whether a reviewer may act on a request (either type). Never throws.
+export const canReviewRequest = (request, { isHr, reviewerEmployeeId = null, orgWide = false, subordinateIds = [], requesterIsHr = false, requesterHasManager = false }) => {
+  try {
+    const common = { requestEmployeeId: request.employee?._id ?? request.employee, reviewerEmployeeId, subordinateIds, requesterIsHr, requesterHasManager };
+    if (request.type === "full_day") assertCanReviewFullDay({ ...common, isHr });
+    else assertCanReviewRegularisation({ ...common, orgWide });
+    return true;
+  } catch (error) {
+    if (error.statusCode === 403) return false;
+    throw error;
+  }
 };
 
 // The attendance fields an approved Full-day request sets. Pure. The day

@@ -69,8 +69,8 @@ describe("moved routes keep each default role's access", () => {
     assert.deepEqual(rolesWith("notification.read"), ["hr"]);
   });
 
-  test("regularisation: managers and employees ask, managers and HR review", () => {
-    assert.deepEqual(rolesWith("attendance.regularise"), ["manager", "employee"]);
+  test("regularisation: everyone asks (HR users too), managers and HR review", () => {
+    assert.deepEqual(rolesWith("attendance.regularise"), ROLES);
     assert.deepEqual(rolesWith("attendance.regularisation.review"), ["hr", "manager"]);
   });
 });
@@ -85,7 +85,7 @@ describe("catalogue", () => {
   });
 
   test("HR users keep their own attendance and leave (they are employees too)", () => {
-    const own = ["attendance.check_in", "attendance.check_out", "attendance.lunch", "attendance.own.read", "leave.apply", "leave.own.read", "leave.cancel"];
+    const own = ["attendance.check_in", "attendance.check_out", "attendance.lunch", "attendance.own.read", "attendance.regularise", "leave.apply", "leave.own.read", "leave.cancel"];
     assert.deepEqual([...OWN_ATTENDANCE_AND_LEAVE].sort(), [...own].sort());
     for (const role of ROLES) {
       for (const code of own) assert.ok(DEFAULT_ROLE_PERMISSIONS[role].includes(code), `${role}: ${code}`);
@@ -94,11 +94,10 @@ describe("catalogue", () => {
       assert.ok(!NOT_FOR_HR.includes(code), `${code} must not be withheld from HR`);
       assert.ok(!NOT_GRANTED_BY_DEFAULT.includes(code), code);
     }
-    // Before this change only these were withheld; regularising stays with managers and employees.
-    assert.deepEqual([...NOT_FOR_HR], ["attendance.regularise"]);
+    assert.deepEqual([...NOT_FOR_HR], [], "nothing of their own is withheld from HR");
   });
 
-  test("HR has everything except the maker-checker approval, DSC secrets and asking to regularise", () => {
+  test("HR has everything except the maker-checker approval and DSC secrets", () => {
     const missing = PERMISSION_CODES.filter((code) => !DEFAULT_ROLE_PERMISSIONS.hr.includes(code));
     assert.deepEqual(missing.sort(), [...NOT_GRANTED_BY_DEFAULT, ...NOT_FOR_HR].sort());
   });

@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 
 import {
   REGULARISATION_WINDOW_DAYS,
+  assertCanReviewFullDay,
   assertCanReviewRegularisation,
+  canReviewRequest,
   istInstant,
   istTime,
   regularisedFields,
@@ -114,9 +116,65 @@ describe("assertCanReviewRegularisation", () => {
     forbidden({ requestEmployeeId: "a", reviewerEmployeeId: "a", orgWide: true });
   });
 
+  test("an HR user's request goes to their manager (directly or further up), not to other HR", () => {
+    const hrWithManager = { requestEmployeeId: "h", requesterIsHr: true, requesterHasManager: true };
+    // their manager, a plain manager without org-wide scope
+    assert.doesNotThrow(() => assertCanReviewRegularisation({ ...hrWithManager, reviewerEmployeeId: "m", subordinateIds: ["h"] }));
+    // their manager's manager
+    assert.doesNotThrow(() => assertCanReviewRegularisation({ ...hrWithManager, reviewerEmployeeId: "d", subordinateIds: ["m", "h"] }));
+    // an HR colleague (org-wide) who isn't in their chain
+    forbidden({ ...hrWithManager, reviewerEmployeeId: "h2", orgWide: true, subordinateIds: [] });
+    // an HR colleague who is also their manager
+    assert.doesNotThrow(() => assertCanReviewRegularisation({ ...hrWithManager, reviewerEmployeeId: "h2", orgWide: true, subordinateIds: ["h"] }));
+    // a manager elsewhere
+    forbidden({ ...hrWithManager, reviewerEmployeeId: "x", subordinateIds: ["e"] });
+  });
+
+  test("an HR user with no manager: another HR user reviews; nobody reviews their own", () => {
+    const hrAlone = { requestEmployeeId: "h", requesterIsHr: true, requesterHasManager: false };
+    assert.doesNotThrow(() => assertCanReviewRegularisation({ ...hrAlone, reviewerEmployeeId: "h2", orgWide: true }));
+    forbidden({ ...hrAlone, reviewerEmployeeId: "h", orgWide: true, subordinateIds: ["h"] });
+    forbidden({ ...hrAlone, reviewerEmployeeId: "m", subordinateIds: ["e"] });
+  });
+
   test("org-wide reviewers see anyone; others only their reports", () => {
     assert.doesNotThrow(() => assertCanReviewRegularisation({ requestEmployeeId: "a", orgWide: true }));
     assert.doesNotThrow(() => assertCanReviewRegularisation({ requestEmployeeId: "a", reviewerEmployeeId: "m", subordinateIds: ["a"] }));
     forbidden({ requestEmployeeId: "b", reviewerEmployeeId: "m", subordinateIds: ["a"] });
+  });
+});
+
+describe("Full-day requests", () => {
+  const forbidden = (input) => assert.throws(() => assertCanReviewFullDay(input), (error) => error.statusCode === 403);
+
+  test("only HR approves an employee's, never their own", () => {
+    assert.doesNotThrow(() => assertCanReviewFullDay({ isHr: true, requestEmployeeId: "e", reviewerEmployeeId: "h" }));
+    forbidden({ isHr: false, requestEmployeeId: "e", reviewerEmployeeId: "m", subordinateIds: ["e"] });
+    forbidden({ isHr: true, requestEmployeeId: "h", reviewerEmployeeId: "h" });
+  });
+
+  test("an HR user's goes to their manager; other HR only when they have none", () => {
+    const hr = { requestEmployeeId: "h", requesterIsHr: true };
+    assert.doesNotThrow(() => assertCanReviewFullDay({ ...hr, requesterHasManager: true, isHr: false, reviewerEmployeeId: "m", subordinateIds: ["h"] }));
+    forbidden({ ...hr, requesterHasManager: true, isHr: true, reviewerEmployeeId: "h2", subordinateIds: [] });
+    assert.doesNotThrow(() => assertCanReviewFullDay({ ...hr, requesterHasManager: false, isHr: true, reviewerEmployeeId: "h2" }));
+    forbidden({ ...hr, requesterHasManager: false, isHr: false, reviewerEmployeeId: "m", subordinateIds: ["h"] });
+  });
+});
+
+describe("canReviewRequest (what the review list shows)", () => {
+  const hrRequest = (type) => ({ type, employee: { _id: "h" } });
+  const context = { requesterIsHr: true, requesterHasManager: true };
+
+  test("an HR colleague's request shows to their manager, not to other HR", () => {
+    for (const type of ["times", "full_day"]) {
+      assert.equal(canReviewRequest(hrRequest(type), { ...context, isHr: false, reviewerEmployeeId: "m", subordinateIds: ["h"] }), true, type);
+      assert.equal(canReviewRequest(hrRequest(type), { ...context, isHr: true, orgWide: true, reviewerEmployeeId: "h2" }), false, type);
+    }
+  });
+
+  test("an employee's Full-day request isn't shown to their manager", () => {
+    assert.equal(canReviewRequest({ type: "full_day", employee: "e" }, { isHr: false, reviewerEmployeeId: "m", subordinateIds: ["e"] }), false);
+    assert.equal(canReviewRequest({ type: "times", employee: "e" }, { isHr: false, reviewerEmployeeId: "m", subordinateIds: ["e"] }), true);
   });
 });
