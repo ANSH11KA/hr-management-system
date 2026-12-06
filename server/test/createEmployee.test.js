@@ -218,3 +218,14 @@ describe("IFSC lookup for employee bank details", () => {
     assert.match(routes, /"\/organization\/ifsc\/:ifsc",\s*protect,\s*requireAnyPermission\("organization\.company\.manage", "employee\.create"\)/);
   });
 });
+
+describe("joining document types", () => {
+  test("every type the employee forms offer is accepted", async () => {
+    const { default: Employee } = await import("../src/modules/employees/models/Employee.js");
+    const allowed = Employee.schema.path("documents").schema.path("documentType").enumValues;
+    for (const type of ["Resume", "PAN Card", "Aadhaar Card (Masked)", "Address Proof", "Passport", "Voter ID", "Cancelled Cheque", "Offer Letter", "Other"]) {
+      assert.ok(allowed.includes(type), type);
+    }
+    assert.ok(!allowed.includes("Aadhaar Card"), "only the masked Aadhaar is stored");
+  });
+});
