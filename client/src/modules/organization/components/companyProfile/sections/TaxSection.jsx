@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { RULES } from "../../../../../shared/fieldRules.js";
 import { Plus, ScanText, Trash2 } from "lucide-react";
 
 import FormField, { FieldGrid } from "../../../../../components/form/FormField";
@@ -434,7 +435,7 @@ export default function TaxSection({ company, setDirty, registerActions }) {
             placeholder="e.g. Mumbai HO payroll"
             value={row.deductionPoint}
             maxLength={120}
-            onChange={(event) => updateTan(index, { deductionPoint: event.target.value })}
+            onChange={(event) => updateTan(index, { deductionPoint: RULES.address.clean(event.target.value) })}
           />
           <select
             className={cellInput}
@@ -602,7 +603,7 @@ export default function TaxSection({ company, setDirty, registerActions }) {
             aria-label={`State, row ${index + 1}`}
             value={row.state}
             maxLength={100}
-            onChange={(event) => updateRegistration(index, { state: event.target.value })}
+            onChange={(event) => updateRegistration(index, { state: RULES.place.clean(event.target.value) })}
           />
         );
       },

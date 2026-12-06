@@ -8,8 +8,8 @@
 //
 // These are action permissions; data scope is enforced separately.
 // The default lists keep the behaviour the routes had when they checked
-// roles: e.g. HR has no own-attendance permissions, as check-in, lunch and
-// My Attendance were for managers and employees only.
+// roles, except that HR users, who are employees too, keep their own
+// attendance, regularisation requests and leave.
 
 export const PERMISSION_DEFINITIONS = Object.freeze([
   // Dashboard
@@ -97,6 +97,8 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   // Organization setup
   ["Manage company profile", "organization.company.manage", "organization", "company_manage"],
   ["Approve company bank and portal changes", "organization.company.approve", "organization", "company_approve"],
+  ["Reveal DSC secrets (token password, e-KYC PIN, download key)", "dsc.secret.read", "organization", "dsc_secret_read"],
+  ["Accept and return DSCs issued to you (My DSCs)", "dsc.own.manage", "organization", "dsc_own_manage"],
   ["Manage business units", "organization.business_unit.manage", "organization", "business_unit_manage"],
   ["Manage departments", "organization.department.manage", "organization", "department_manage"],
   ["Manage designations", "organization.designation.manage", "organization", "designation_manage"],
@@ -116,18 +118,28 @@ export const PERMISSION_CODES = Object.freeze(PERMISSION_DEFINITIONS.map((defini
 // (User.directPermissions) or through a custom role.
 // organization.company.approve: maker-checker approver for company bank and
 // portal changes; kept separate so the maker cannot also approve by default.
-export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve"]);
+// dsc.secret.read: reveals DSC token passwords, e-KYC PINs and download
+// keys; granted per user (src/scripts/grantPermission.js).
+export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve", "dsc.secret.read"]);
 
-// HR gets everything else except doing their own attendance (these routes
-// were for managers and employees only). HR users are employees too and
-// apply for, view and cancel their own leave; it is approved by their
-// manager, or by another HR user if they have none (leaveService).
-export const NOT_FOR_HR = Object.freeze([
+// HR gets everything else. HR users are employees too: they check in and
+// out, take lunch, see their own attendance and ask for corrections to it,
+// and apply for, view and cancel their own leave. Their correction and
+// leave requests are approved by their manager, or by another HR user if
+// they have none; never by themselves (regularisationRules, leaveService).
+export const NOT_FOR_HR = Object.freeze([]);
+
+// Own attendance and own leave: every default role, HR included
+// (test/permissions.test.js).
+export const OWN_ATTENDANCE_AND_LEAVE = Object.freeze([
   "attendance.check_in",
   "attendance.check_out",
   "attendance.lunch",
   "attendance.own.read",
   "attendance.regularise",
+  "leave.apply",
+  "leave.own.read",
+  "leave.cancel",
 ]);
 
 export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
@@ -169,6 +181,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "performance.own.read",
     "performance.team.read",
     "performance.team.submit",
+    "dsc.own.manage",
   ]),
 
   employee: Object.freeze([
@@ -197,6 +210,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "policy.read",
     "payroll.own.read",
     "performance.own.read",
+    "dsc.own.manage",
   ]),
 });
 

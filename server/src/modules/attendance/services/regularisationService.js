@@ -5,12 +5,14 @@ import AttendanceRegularisation from "../models/AttendanceRegularisation.js";
 import Employee from "../../employees/models/Employee.js";
 import LeaveRequest from "../../leave/models/LeaveRequest.js";
 import { getSubordinateIds } from "../../leave/services/leaveService.js";
+import { chainHasReviewer } from "../../employees/services/reviewerChain.js";
 import { getUserPermissionCodes } from "../../users/services/permissionService.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { leaveDaysByDate, offDayReason } from "./attendanceDays.js";
 import {
   assertCanReviewFullDay,
   assertCanReviewRegularisation,
+  canReviewRequest,
   fullDayFields,
   regularisedFields,
   validateFullDayRequest,
@@ -26,6 +28,9 @@ import { loadEmployeeCalendar } from "./workCalendar.js";
 //                                     direct and indirect reports
 // A "full_day" request (raise a Half day to Full day) is approved only by
 // HR; other reviewers do not see it.
+// HR users ask too (they are employees). Their request goes to their
+// manager, or to another HR user when they have no active manager; nobody
+// reviews their own (regularisationRules.js).
 
 const isHr = (user) => user?.role === "hr" || (user?.roles || []).some((role) => role?.code === "hr" && role.isActive !== false);
 
@@ -134,12 +139,38 @@ export const cancelRegularisation = async (employee, id) => {
   throw exists ? httpError(409, "Only pending requests can be cancelled.") : httpError(404, "Request not found.");
 };
 
-// Reviewer scope: null = everyone, else the list of employee ids.
+// Reviewer scope: orgWide = everyone; subordinateIds = the reviewer's
+// direct and indirect reports (also for org-wide reviewers, who need them
+// for an HR colleague's request).
 const reviewScope = async (user, reviewerEmployee) => {
   const permissions = await getUserPermissionCodes(user._id, { user });
-  if (permissions.includes("attendance.org.read")) return { orgWide: true, subordinateIds: [] };
+  const subordinateIds = reviewerEmployee ? await getSubordinateIds(reviewerEmployee._id) : [];
+  if (permissions.includes("attendance.org.read")) return { orgWide: true, subordinateIds };
   if (!reviewerEmployee) throw httpError(403, "Employee profile not found. Please contact HR.");
-  return { orgWide: false, subordinateIds: await getSubordinateIds(reviewerEmployee._id) };
+  return { orgWide: false, subordinateIds };
+};
+
+// Who asked, for the HR requester rule: an HR user (organisation-wide
+// attendance) and whether someone in their manager chain can review
+// corrections (chainHasReviewer); if nobody can, it escalates to HR.
+// By employee id.
+export const requesterContexts = async (employeeIds, session = null) => {
+  const ids = [...new Set(employeeIds.filter(Boolean).map(String))];
+  const contexts = new Map();
+  if (!ids.length) return contexts;
+  const employees = await Employee.find({ _id: { $in: ids } }).select("user").session(session).lean();
+  for (const employee of employees) {
+    const permissions = employee.user ? await getUserPermissionCodes(employee.user) : [];
+    const requesterIsHr = permissions.includes("attendance.org.read");
+    contexts.set(String(employee._id), {
+      requesterIsHr,
+      // Only an HR requester's rule depends on the chain.
+      requesterHasManager: requesterIsHr
+        ? await chainHasReviewer(employee._id, "attendance.regularisation.review", { session })
+        : false,
+    });
+  }
+  return contexts;
 };
 
 // GET /attendance/regularisations?status=Pending
@@ -151,13 +182,20 @@ export const listRegularisationsForReview = async (user, reviewerEmployee, query
   const filter = { status };
   if (!orgWide) filter.employee = { $in: subordinateIds };
   else if (reviewerEmployee) filter.employee = { $ne: reviewerEmployee._id };
-  if (!isHr(user)) filter.type = { $ne: "full_day" };
 
-  const requests = await AttendanceRegularisation.find(filter)
+  const found = await AttendanceRegularisation.find(filter)
     .sort(status === "Pending" ? { date: 1 } : { reviewedAt: -1 })
     .limit(200)
     .populate({ path: "employee", select: EMPLOYEE_FIELDS, populate: { path: "user", select: "name" } })
     .lean();
+
+  // Only what this reviewer may act on: Full-day requests are HR's, and an
+  // HR colleague's request is their manager's (regularisationRules.js).
+  const contexts = await requesterContexts(found.map((request) => request.employee?._id));
+  const reviewer = { isHr: isHr(user), reviewerEmployeeId: reviewerEmployee?._id || null, orgWide, subordinateIds };
+  const requests = found.filter((request) =>
+    canReviewRequest(request, { ...reviewer, ...contexts.get(String(request.employee?._id)) })
+  );
 
   // What the day holds now, for comparison.
   const current = requests.length
@@ -193,13 +231,21 @@ export const reviewRegularisation = async (id, body, user, reviewerEmployee) => 
       const request = await AttendanceRegularisation.findById(id).session(session);
       if (!request) throw httpError(404, "Request not found.");
 
+      const requester = (await requesterContexts([request.employee], session)).get(String(request.employee)) || {};
       if (request.type === "full_day") {
-        assertCanReviewFullDay({ isHr: isHr(user), requestEmployeeId: request.employee, reviewerEmployeeId: reviewerEmployee?._id || null });
+        assertCanReviewFullDay({
+          isHr: isHr(user),
+          requestEmployeeId: request.employee,
+          reviewerEmployeeId: reviewerEmployee?._id || null,
+          subordinateIds: scope.subordinateIds,
+          ...requester,
+        });
       } else {
         assertCanReviewRegularisation({
           requestEmployeeId: request.employee,
           reviewerEmployeeId: reviewerEmployee?._id || null,
           ...scope,
+          ...requester,
         });
       }
       if (request.status !== "Pending") throw httpError(409, "Only pending requests can be reviewed.");

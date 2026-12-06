@@ -61,11 +61,20 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+
+    // Invite to set a password (Create employee: HR never types one).
+    // Until it's used, passwordHash is a random value nobody knows.
+    // Only a SHA-256 hash of the token is stored (users/services/inviteService.js).
+    mustSetPassword: { type: Boolean, default: false },
+    inviteTokenHash: { type: String, default: null, select: false },
+    inviteExpiresAt: { type: Date, default: null },
   },
   {
     timestamps: true,
   }
 );
+
+userSchema.index({ inviteTokenHash: 1 }, { sparse: true, name: "invite_token" });
 
 const User =
   mongoose.models.User || mongoose.model("User", userSchema);

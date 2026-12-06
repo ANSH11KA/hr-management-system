@@ -8,6 +8,7 @@ import fs from "node:fs";
 import {
   DEFAULT_ROLE_PERMISSIONS,
   NOT_FOR_HR,
+  OWN_ATTENDANCE_AND_LEAVE,
   NOT_GRANTED_BY_DEFAULT,
   PERMISSION_CODES,
 } from "../src/modules/users/permissionDefaults.js";
@@ -29,11 +30,12 @@ const MOVED_ROUTES = [
   ["GET /employees/:id", ["employee.profile.read"], ROLES],
   ["PATCH /employees/:id/deactivate", ["employee.deactivate"], ["hr"]],
   ["GET|POST /employees/:id/lifecycle", ["employee.lifecycle.manage"], ["hr"]],
-  ["POST /attendance/check-in", ["attendance.check_in"], ["manager", "employee"]],
-  ["POST /attendance/check-out", ["attendance.check_out"], ["manager", "employee"]],
-  ["GET /attendance/me", ["attendance.own.read"], ["manager", "employee"]],
+  // Own attendance: HR users are employees too (like own leave).
+  ["POST /attendance/check-in", ["attendance.check_in"], ROLES],
+  ["POST /attendance/check-out", ["attendance.check_out"], ROLES],
+  ["GET /attendance/me", ["attendance.own.read"], ROLES],
   ["GET /attendance", ["attendance.org.read", "attendance.team.read"], ["hr", "manager"]],
-  ["POST /attendance/lunch-out|lunch-in", ["attendance.lunch"], ["manager", "employee"]],
+  ["POST /attendance/lunch-out|lunch-in", ["attendance.lunch"], ROLES],
   ["GET /holidays", ["holiday.read"], ROLES],
   ["POST|PUT|DELETE /holidays", ["holiday.manage"], ["hr"]],
   ["/shifts", ["shift.manage"], ["hr"]],
@@ -67,8 +69,8 @@ describe("moved routes keep each default role's access", () => {
     assert.deepEqual(rolesWith("notification.read"), ["hr"]);
   });
 
-  test("regularisation: managers and employees ask, managers and HR review", () => {
-    assert.deepEqual(rolesWith("attendance.regularise"), ["manager", "employee"]);
+  test("regularisation: everyone asks (HR users too), managers and HR review", () => {
+    assert.deepEqual(rolesWith("attendance.regularise"), ROLES);
     assert.deepEqual(rolesWith("attendance.regularisation.review"), ["hr", "manager"]);
   });
 });
@@ -82,7 +84,20 @@ describe("catalogue", () => {
     for (const code of [...NOT_GRANTED_BY_DEFAULT, ...NOT_FOR_HR]) assert.ok(PERMISSION_CODES.includes(code), code);
   });
 
-  test("HR has everything except the maker-checker approval and own attendance", () => {
+  test("HR users keep their own attendance and leave (they are employees too)", () => {
+    const own = ["attendance.check_in", "attendance.check_out", "attendance.lunch", "attendance.own.read", "attendance.regularise", "leave.apply", "leave.own.read", "leave.cancel"];
+    assert.deepEqual([...OWN_ATTENDANCE_AND_LEAVE].sort(), [...own].sort());
+    for (const role of ROLES) {
+      for (const code of own) assert.ok(DEFAULT_ROLE_PERMISSIONS[role].includes(code), `${role}: ${code}`);
+    }
+    for (const code of own) {
+      assert.ok(!NOT_FOR_HR.includes(code), `${code} must not be withheld from HR`);
+      assert.ok(!NOT_GRANTED_BY_DEFAULT.includes(code), code);
+    }
+    assert.deepEqual([...NOT_FOR_HR], [], "nothing of their own is withheld from HR");
+  });
+
+  test("HR has everything except the maker-checker approval and DSC secrets", () => {
     const missing = PERMISSION_CODES.filter((code) => !DEFAULT_ROLE_PERMISSIONS.hr.includes(code));
     assert.deepEqual(missing.sort(), [...NOT_GRANTED_BY_DEFAULT, ...NOT_FOR_HR].sort());
   });

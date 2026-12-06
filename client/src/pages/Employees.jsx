@@ -37,7 +37,9 @@ import {
   Download,
   Award,
   CalendarClock,
+  Link2,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import api, { errMsg } from "../api";
 import StatusBadge from "../components/shared/StatusBadge";
@@ -49,6 +51,8 @@ import {
   toAddressValue,
 } from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
+import InviteLinkDialog from "../modules/employees/create/components/InviteLinkDialog";
+import { aadhaarFieldValue, maskAadhaar, readAadhaarInput } from "../modules/employees/aadhaarInput";
 
 // --------------------------------------------------
 // CONSTANTS
@@ -631,6 +635,8 @@ const normalizeEmployee = employee => {
       ...clone(emptyForm.personal),
       ...personal,
       dateOfBirth: personal.dateOfBirth?.slice(0, 10) || "",
+      // The API returns only the last 4 digits; the field shows them masked.
+      aadhaarNumber: maskAadhaar(personal.aadhaarLast4),
     },
 
     contact: {
@@ -715,7 +721,13 @@ const buildFormData = (form, files, editing) => {
     JSON.stringify(form.projectManagers || [])
   );
 
-  ["personal", "contact", "bank", "socialMedia", "emergencyContact", "previousEmployment"].forEach(key => {
+  // Aadhaar: only the last 4 digits leave the browser (submit has checked
+  // the input with readAadhaarInput).
+  const personal = { ...form.personal, aadhaarLast4: readAadhaarInput(form.personal.aadhaarNumber).last4 };
+  delete personal.aadhaarNumber;
+  formData.append("personal", JSON.stringify(personal));
+
+  ["contact", "bank", "socialMedia", "emergencyContact", "previousEmployment"].forEach(key => {
     formData.append(key, JSON.stringify(form[key]));
   });
 
@@ -859,6 +871,9 @@ function SelectField({ label, value, onChange, options, required = false }) {
 
 export default function Employees() {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  // Employee whose set-password link is being replaced.
+  const [inviteFor, setInviteFor] = useState(null);
 
   const isAdmin = user?.role === "hr";
   const isManager = user?.role === "manager";
@@ -1077,17 +1092,7 @@ export default function Employees() {
     });
   };
 
-  const openCreate = () => {
-    setEditingId(null);
-    setForm(clone(emptyForm));
-    setAddressKey(key => key + 1);
-    setConfirmAccountNumber("");
-    setActiveTab("account");
-    resetFiles();
-    resetOCR();
-    setFormError("");
-    setModal(true);
-  };
+  // Creating an employee: /employees/new (CreateEmployeePage). This modal edits.
 
   const openEdit = async employee => {
     setFormError("");
@@ -1483,6 +1488,13 @@ export default function Employees() {
       return;
     }
 
+    const aadhaar = readAadhaarInput(form.personal.aadhaarNumber);
+    if (aadhaar.error) {
+      setActiveTab("personal");
+      setFormError(aadhaar.error);
+      return;
+    }
+
     if (!form.employeeId.trim()) {
       setActiveTab("employment");
       setFormError("Employee ID is required.");
@@ -1655,6 +1667,18 @@ export default function Employees() {
 
         {isAdmin && (
           <>
+            {employee.user?.mustSetPassword && (
+              <button
+                type="button"
+                onClick={() => setInviteFor(employee)}
+                className={`${buttonClass} text-amber-600 hover:bg-amber-50 hover:text-amber-700`}
+                aria-label="Set-password link (not set yet)"
+                title="Hasn't set a password yet: make a new link"
+              >
+                <Link2 size={compact ? 16 : 17} />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => openEdit(employee)}
@@ -1976,6 +2000,7 @@ export default function Employees() {
 
   return (
     <div className="min-h-screen space-y-7 bg-slate-50/50 pb-8">
+      {inviteFor && <InviteLinkDialog employee={inviteFor} onClose={() => setInviteFor(null)} />}
       {/* PAGE HEADER */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
@@ -2015,7 +2040,7 @@ export default function Employees() {
           </button>
 
           {isAdmin && (
-            <button type="button" onClick={openCreate} className={primaryButton}>
+            <button type="button" onClick={() => navigate("/employees/new")} className={primaryButton}>
               <Plus size={18} />
               Add employee
             </button>
@@ -2508,7 +2533,10 @@ export default function Employees() {
                           { value: "Widowed", label: "Widowed" },
                         ])}
                         {verifiedField("PAN number", "personal.panNumber")}
-                        {verifiedField("Aadhaar number (masked)", "personal.aadhaarNumber")}
+                        {verifiedField("Aadhaar (only the last 4 digits are kept)", "personal.aadhaarNumber", {
+                          placeholder: "XXXX XXXX 1234",
+                          onChange: value => updateField("personal.aadhaarNumber", aadhaarFieldValue(value)),
+                        })}
                         {field("Voter ID", "personal.voterIdNumber")}
                         {field("Passport number", "personal.passportNumber")}
                       </>

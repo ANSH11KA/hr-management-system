@@ -13,6 +13,8 @@
     "node": "22.x"
   },
   "dependencies": {
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
     "axios": "^1.21.1",
     "lucide-react": "^1.76.0",
     "nodemon": "^3.1.14",

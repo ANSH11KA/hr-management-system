@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
 
 import {
-  ACCOUNT_PURPOSES,
   ACCOUNT_TYPES,
   APPROVAL_STATUSES,
   BANK_VERIFICATION_STATUSES,
@@ -19,16 +18,20 @@ import {
 // The account number is encrypted at rest and never returned to clients;
 // only the last four digits are.
 
+// purposes: keys from the company's list (utils/bankPurposes.js).
 const accountDetailsFields = {
+  serialNo: { type: String, trim: true },
+  gstRegistration: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyRegistration" },
   holderName: { type: String, trim: true },
   accountNumberEncrypted: { type: String },
   accountNumberLast4: { type: String },
   accountNumberHash: { type: String },
   ifsc: { type: String, trim: true, uppercase: true },
+  ifscUnconfirmed: { type: Boolean },
   bankName: { type: String, trim: true },
   branch: { type: String, trim: true },
   accountType: { type: String, enum: ACCOUNT_TYPES },
-  purposes: { type: [{ type: String, enum: ACCOUNT_PURPOSES }], default: undefined },
+  purposes: { type: [String], default: undefined },
   isPrimary: { type: Boolean },
   proofDocument: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyDocument" },
 };
@@ -52,16 +55,28 @@ const companyBankAccountSchema = new mongoose.Schema(
   {
     company: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true, index: true },
 
+    // The company's own internal number for the account, unique per
+    // company. Required on every save; accounts created before it existed
+    // have none until edited.
+    serialNo: { type: String, trim: true, default: "" },
+    // The GST registration (a gstin CompanyRegistration) the account is
+    // tied to. Required on every save, like serialNo.
+    gstRegistration: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyRegistration", default: null },
+
     holderName: { type: String, trim: true, required: true },
     accountNumberEncrypted: { type: String, required: true },
     accountNumberLast4: { type: String, required: true },
     // HMAC of the number, to reject duplicates without decrypting.
     accountNumberHash: { type: String, required: true },
     ifsc: { type: String, trim: true, uppercase: true, required: true },
+    // The IFSC lookup was down at save time, so the IFSC couldn't be
+    // matched to the bank: saved anyway and shown with an amber flag.
+    ifscUnconfirmed: { type: Boolean, default: false },
     bankName: { type: String, trim: true, default: "" },
+    // The branch's full address (filled from the IFSC lookup, editable).
     branch: { type: String, trim: true, default: "" },
     accountType: { type: String, enum: ACCOUNT_TYPES, default: "current" },
-    purposes: { type: [{ type: String, enum: ACCOUNT_PURPOSES }], default: [] },
+    purposes: { type: [String], default: [] },
     isPrimary: { type: Boolean, default: false },
     proofDocument: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyDocument", default: null },
 

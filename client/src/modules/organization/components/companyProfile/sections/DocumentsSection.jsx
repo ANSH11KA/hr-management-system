@@ -456,7 +456,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
                   />
                   <FormField
                     id={`${item.key}-number`}
-                    field={{ name: "number", label: "Number", mono: true, maxLength: 60 }}
+                    field={{ name: "number", label: "Number", rule: "docNumber", mono: true, maxLength: 60 }}
                     value={item.number}
                     onChange={(name, value) => updateQueued(item.key, { number: value.toUpperCase() })}
                   />
@@ -517,7 +517,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
               onChange={(name, value) => setEditing((current) => ({ ...current, category: value }))}
             />
             <FormField
-              field={{ name: "number", label: "Number", mono: true, maxLength: 60 }}
+              field={{ name: "number", label: "Number", rule: "docNumber", mono: true, maxLength: 60 }}
               value={editing.number}
               error={editErrors.number}
               onChange={(name, value) => setEditing((current) => ({ ...current, number: value.toUpperCase() }))}

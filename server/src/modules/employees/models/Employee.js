@@ -92,6 +92,16 @@ const documentSchema = new mongoose.Schema(
         "Offer Letter",
         "Joining Letter",
         "Employment Agreement",
+        // Identity and joining documents (the employee forms offer these).
+        "PAN Card",
+        "Aadhaar Card (Masked)",
+        "Address Proof",
+        "Passport",
+        "Voter ID",
+        "Cancelled Cheque",
+        "Photograph",
+        "Relieving Letter",
+        "Payslip",
         "Other",
       ],
       default: "Other",
@@ -140,6 +150,18 @@ const employeeSchema = new mongoose.Schema(
       nationality: { type: String, default: "Indian" },
       bloodGroup: { type: String, default: "" },
       maritalStatus: { type: String, default: "" },
+      fatherName: { type: String, trim: true, maxlength: 120, default: "" },
+
+      // Only the last 4 digits of the Aadhaar number are kept
+      // (utils/aadhaar.js). aadhaarNumber below held the full number
+      // (encrypted) before this; it can no longer be written, is never
+      // returned, and is cleared when an employee is saved or by
+      // scripts/migrateAadhaarLast4.js.
+      aadhaarLast4: {
+        type: String,
+        default: "",
+        validate: { validator: (value) => value === "" || /^\d{4}$/.test(value), message: "Aadhaar: last 4 digits only." },
+      },
 
       // Encrypted identity information
       panNumber: {
@@ -151,6 +173,9 @@ const employeeSchema = new mongoose.Schema(
         type: String,
         select: false,
         default: "",
+        // Whatever is assigned, nothing is stored (old values are only
+        // read, to derive the last 4 digits, until they're cleared).
+        set: () => "",
       },
       voterIdNumber: {
         type: String,
@@ -158,6 +183,12 @@ const employeeSchema = new mongoose.Schema(
         default: "",
       },
       passportNumber: {
+        type: String,
+        select: false,
+        default: "",
+      },
+      // Encrypted, like the passport and voter ID numbers.
+      drivingLicenceNumber: {
         type: String,
         select: false,
         default: "",
@@ -321,12 +352,40 @@ const employeeSchema = new mongoose.Schema(
       default: 0,
     },
 
+    noticePeriodDays: {
+      type: Number,
+      min: 0,
+      max: 180,
+      default: null,
+    },
+
     // Salary hidden by default
     salary: {
       type: Number,
       min: 0,
       default: null,
       select: false,
+    },
+
+    // Annual CTC in rupees, hidden like the salary.
+    annualCtc: {
+      type: Number,
+      min: 0,
+      default: null,
+      select: false,
+    },
+
+    // Which fields were filled from documents and verified when the
+    // employee was created, and HR's changes to them (field names and
+    // sources only, no values).
+    verification: {
+      verified: { type: [{ _id: false, field: String, source: String }], default: [] },
+      audit: {
+        type: [{ _id: false, field: String, action: String, source: String, at: Date, by: { type: mongoose.Schema.Types.ObjectId, ref: "User" } }],
+        default: [],
+      },
+      recordedAt: Date,
+      recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     },
 
     // Education
@@ -373,6 +432,35 @@ const employeeSchema = new mongoose.Schema(
       },
 
       accountType: { type: String, default: "" },
+      micr: {
+        type: String,
+        default: "",
+        validate: { validator: (value) => value === "" || /^\d{9}$/.test(value), message: "MICR must be 9 digits." },
+      },
+    },
+
+    // Statutory registrations (Create employee, Bank & statutory).
+    statutory: {
+      pfApplicable: { type: Boolean, default: false },
+      uan: { type: String, trim: true, default: "" },
+      pfNumber: { type: String, trim: true, uppercase: true, default: "" },
+      esicApplicable: { type: Boolean, default: false },
+      esicNumber: { type: String, trim: true, default: "" },
+    },
+
+    // How attendance is recorded, and consent for biometric capture
+    // (attendance machines). See employees/utils/attendanceSetup.js.
+    attendance: {
+      mode: { type: String, enum: ["web", "biometric", "web_and_biometric"], default: "web" },
+      // Enrolment number on the attendance machine (set when enrolled).
+      deviceUserId: { type: String, trim: true, maxlength: 32, default: "" },
+      biometricConsent: {
+        given: { type: Boolean, default: false },
+        date: { type: String, default: null },
+        method: { type: String, enum: ["signed_form", "digital", null], default: null },
+        recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        withdrawnAt: { type: String, default: null },
+      },
     },
 
     // Social media profiles

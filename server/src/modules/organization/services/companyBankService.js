@@ -2,7 +2,12 @@ import mongoose from "mongoose";
 
 import CompanyBankAccount from "../models/CompanyBankAccount.js";
 import CompanyDocument from "../models/CompanyDocument.js";
-import { ACCOUNT_PURPOSES, ACCOUNT_TYPES } from "../utils/companyProfileConstants.js";
+import CompanyRegistration from "../models/CompanyRegistration.js";
+import { ACCOUNT_TYPES } from "../utils/companyProfileConstants.js";
+import { allowedPurposeKeys } from "../utils/bankPurposes.js";
+import { findBank, ifscBankMatch, ifscBankMessage } from "../utils/indianBanks.js";
+import { lookupIfsc as defaultLookupIfsc } from "./ifscLookup.js";
+import { checkAs } from "../../../shared/validation/fieldRules.js";
 import { validateIfsc } from "../utils/companyValidators.js";
 import { decryptSecret, encryptSecret, hashSecret, maskTail } from "../../../shared/utils/secretField.js";
 import { findCompanyOr404 } from "./companyProfileService.js";
@@ -37,11 +42,14 @@ const sameId = (a, b) => Boolean(a) && Boolean(b) && String(a._id || a) === Stri
 
 // Detail fields a request can change (pendingChange keys).
 const DETAIL_FIELDS = [
+  "serialNo",
+  "gstRegistration",
   "holderName",
   "accountNumberEncrypted",
   "accountNumberLast4",
   "accountNumberHash",
   "ifsc",
+  "ifscUnconfirmed",
   "bankName",
   "branch",
   "accountType",
@@ -52,6 +60,8 @@ const DETAIL_FIELDS = [
 
 // Fields shown in the audit log (the number only as •••• 1234).
 const AUDIT_FIELDS = {
+  serialNo: (a) => a.serialNo,
+  gstRegistration: (a) => a.gstRegistration,
   holderName: (a) => a.holderName,
   accountNumber: (a) => (a.accountNumberLast4 ? maskTail(a.accountNumberLast4) : ""),
   ifsc: (a) => a.ifsc,
@@ -70,6 +80,7 @@ const accountLabel = (account) =>
 
 const DOCUMENT_FIELDS = "category file.originalName file.mimeType file.size createdAt";
 const USER_FIELDS = "name";
+const GST_FIELDS = "number state status";
 
 // --------------------------------------------------
 // Public shape (no full or encrypted numbers)
@@ -78,7 +89,7 @@ const USER_FIELDS = "name";
 const publicDetails = (details) => {
   if (!details) return null;
   const result = {};
-  for (const field of ["holderName", "ifsc", "bankName", "branch", "accountType", "purposes", "isPrimary", "proofDocument"]) {
+  for (const field of ["serialNo", "gstRegistration", "holderName", "ifsc", "ifscUnconfirmed", "bankName", "branch", "accountType", "purposes", "isPrimary", "proofDocument"]) {
     if (details[field] !== undefined) result[field] = details[field];
   }
   if (details.accountNumberLast4) {
@@ -95,6 +106,11 @@ export const publicAccount = (account) => ({
   ...publicDetails(account),
   isPrimary: Boolean(account.isPrimary),
   purposes: account.purposes || [],
+  serialNo: account.serialNo || "",
+  gstRegistration: account.gstRegistration || null,
+  // Saved before serial numbers and GSTINs were required: both are asked
+  // for at the next edit.
+  missing: [!account.serialNo && "serialNo", !account.gstRegistration && "gstRegistration"].filter(Boolean),
   verificationStatus: account.verificationStatus,
   verificationMethod: account.verificationMethod,
   verificationNote: account.verificationNote,
@@ -124,6 +140,8 @@ export const listBankAccounts = async (companyId) => {
     .sort({ isPrimary: -1, createdAt: 1 })
     .populate("proofDocument", DOCUMENT_FIELDS)
     .populate("pendingChange.proofDocument", DOCUMENT_FIELDS)
+    .populate("gstRegistration", GST_FIELDS)
+    .populate("pendingChange.gstRegistration", GST_FIELDS)
     .populate("requestedBy", USER_FIELDS)
     .populate("approvedBy", USER_FIELDS)
     .populate("rejectedBy", USER_FIELDS)
@@ -202,20 +220,36 @@ export const assertCanRequestClose = (account) => {
 // Validation
 // --------------------------------------------------
 
+const SERIAL = /^[A-Za-z0-9][A-Za-z0-9 /_.-]{0,29}$/;
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // Returns the requested detail values (encrypted number included) or throws.
-const validateRequest = async (company, body, { existing } = {}) => {
+// lookupIfsc: only for a sub-member bank, whose IFSCs use the sponsor
+// bank's code (see utils/indianBanks.js).
+export const validateRequest = async (company, body, { existing, lookupIfsc = defaultLookupIfsc } = {}) => {
   const errors = {};
   const details = {};
+
+  details.serialNo = text(body.serialNo);
+  if (!details.serialNo) errors.serialNo = "Enter the account serial no.";
+  else if (!SERIAL.test(details.serialNo)) errors.serialNo = "Use up to 30 letters, digits, spaces or / - _ .";
+
+  const gst = body.gstRegistration || null;
+  if (!gst) errors.gstRegistration = "Select the GSTIN this account belongs to.";
+  else if (!isId(gst) || !(await CompanyRegistration.exists({ _id: gst, company: company._id, type: "gstin" }))) {
+    errors.gstRegistration = "That GSTIN isn't one of this company's registrations.";
+  } else details.gstRegistration = new mongoose.Types.ObjectId(String(gst));
 
   details.holderName = text(body.holderName);
   if (!details.holderName) errors.holderName = "Enter the account holder name.";
   else if (details.holderName.length > 120) errors.holderName = "Must not exceed 120 characters.";
+  else if (checkAs("orgName", details.holderName, "Account holder name")) errors.holderName = checkAs("orgName", details.holderName, "Account holder name");
 
   const number = String(body.accountNumber ?? "").replace(/\s+/g, "");
   const confirm = String(body.confirmAccountNumber ?? "").replace(/\s+/g, "");
   if (number || !existing) {
     if (!number) errors.accountNumber = "Enter the account number.";
-    else if (!/^\d{6,20}$/.test(number)) errors.accountNumber = "Account number must be 6 to 20 digits.";
+    else if (!/^\d{9,18}$/.test(number)) errors.accountNumber = "Account number must be 9 to 18 digits.";
     else if (number !== confirm) errors.confirmAccountNumber = "The account numbers don't match.";
     else {
       details.accountNumberEncrypted = encryptSecret(number);
@@ -224,19 +258,43 @@ const validateRequest = async (company, body, { existing } = {}) => {
     }
   }
 
+  const bank = findBank(body.bankName);
+  if (!text(body.bankName)) errors.bankName = "Choose the bank.";
+  else if (!bank) errors.bankName = "Choose the bank from the list.";
+  else details.bankName = bank.name;
+
   const ifsc = validateIfsc(body.ifsc);
   if (!ifsc.ok) errors.ifsc = ifsc.error;
   else if (!ifsc.value) errors.ifsc = "Enter the IFSC.";
   else details.ifsc = ifsc.value;
 
-  details.bankName = text(body.bankName).slice(0, 120);
-  details.branch = text(body.branch).slice(0, 120);
+  // The IFSC's first 4 letters are the bank's code.
+  if (bank && details.ifsc) {
+    let match = ifscBankMatch(details.ifsc, bank.name);
+    if (match === "unknown") {
+      try {
+        match = ifscBankMatch(details.ifsc, bank.name, (await lookupIfsc(details.ifsc)).bankCode);
+      } catch {
+        match = "unconfirmed";
+      }
+    }
+    if (match === "mismatch") errors.ifsc = ifscBankMessage(details.ifsc, bank.name);
+    // Lookup down: don't block the save; the account carries an amber
+    // "IFSC not confirmed" flag until it is saved with the lookup working.
+    details.ifscUnconfirmed = match === "unconfirmed";
+  }
+
+  // The branch's full address (filled from the IFSC lookup, editable).
+  details.branch = text(body.branch);
+  if (details.branch.length > 300) errors.branch = "Must not exceed 300 characters.";
+  else if (checkAs("longAddress", details.branch, "Branch address")) errors.branch = checkAs("longAddress", details.branch, "Branch address");
 
   details.accountType = body.accountType || "current";
   if (!ACCOUNT_TYPES.includes(details.accountType)) errors.accountType = "Select the account type.";
 
-  const purposes = Array.isArray(body.purposes) ? [...new Set(body.purposes)] : [];
-  if (purposes.some((purpose) => !ACCOUNT_PURPOSES.includes(purpose))) errors.purposes = "Select valid purposes.";
+  const purposes = Array.isArray(body.purposes) ? [...new Set(body.purposes.map(String))] : [];
+  const allowed = allowedPurposeKeys(company, existing?.purposes || []);
+  if (purposes.some((purpose) => !allowed.has(purpose))) errors.purposes = "Select purposes from the company's list (09 Settings).";
   details.purposes = purposes;
 
   details.isPrimary = body.isPrimary === true;
@@ -248,6 +306,15 @@ const validateRequest = async (company, body, { existing } = {}) => {
   } else details.proofDocument = new mongoose.Types.ObjectId(String(proof));
 
   if (Object.keys(errors).length) throw fieldErrors(errors);
+
+  // Serial numbers are unique per company (any case), live or requested.
+  const serial = new RegExp(`^${escapeRegex(details.serialNo)}$`, "i");
+  const serialTaken = await CompanyBankAccount.exists({
+    company: company._id,
+    _id: { $ne: existing?._id },
+    $or: [{ serialNo: serial }, { "pendingChange.serialNo": serial }],
+  });
+  if (serialTaken) throw fieldErrors({ serialNo: "Another account of this company has this serial no." });
 
   if (details.accountNumberHash) {
     const duplicate = await CompanyBankAccount.findOne({
@@ -318,7 +385,8 @@ export const createBankAccount = async (companyId, body, userId) => {
 const changedDetails = (account, details) => {
   const changes = {};
   for (const field of DETAIL_FIELDS) {
-    if (details[field] === undefined) continue;
+    // The flag alone isn't a change (it goes with one, below).
+    if (details[field] === undefined || field === "ifscUnconfirmed") continue;
     const before = account[field];
     const after = details[field];
     const same =
@@ -336,6 +404,7 @@ const changedDetails = (account, details) => {
   if (Array.isArray(account.purposes) && JSON.stringify([...account.purposes].sort()) === JSON.stringify([...(details.purposes || [])].sort())) {
     delete changes.purposes;
   }
+  if (Object.keys(changes).length && details.ifscUnconfirmed !== undefined) changes.ifscUnconfirmed = details.ifscUnconfirmed;
   return changes;
 };
 
@@ -352,6 +421,17 @@ export const updateBankAccount = async (companyId, accountId, body, userId) => {
   const changes = changedDetails(account.toObject(), details);
 
   if (!isNew && Object.keys(changes).length === 0) {
+    // Saved again with the IFSC lookup working: only the amber flag clears
+    // (not a change of details, so no approval).
+    if (account.ifscUnconfirmed && details.ifscUnconfirmed === false) {
+      account.ifscUnconfirmed = false;
+      account.updatedBy = userId;
+      await account.save();
+      await writeAudit(company._id, userId, [
+        { entity: "bank_account", entityId: account._id, entityLabel: accountLabel(account.toObject()), action: "verify", field: "ifsc", oldValue: "not confirmed", newValue: "confirmed by the IFSC lookup" },
+      ]);
+      return getPublicAccount(company._id, account._id);
+    }
     throw httpError(400, "Nothing has changed, so there is nothing to submit.");
   }
 

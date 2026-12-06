@@ -10,8 +10,8 @@
 const MIN_TEXT_CHARS = 40; // below this, treat the PDF page as a scan
 const MAX_PDF_PAGES = 5;
 
-const isPdf = (file) => file?.type === "application/pdf";
-const isImage = (file) => /^image\/(jpeg|png|webp)$/.test(file?.type || "");
+export const isPdf = (file) => file?.type === "application/pdf";
+export const isImage = (file) => /^image\/(jpeg|png|webp)$/.test(file?.type || "");
 
 // Runs Tesseract on an image, canvas or File. onProgress receives 0-100.
 export const recognizeImage = async (image, { onProgress } = {}) => {
@@ -43,7 +43,7 @@ let pdfjsPromise = null;
 // worker's URL; the worker itself is the separate
 // assets/pdf.worker.min-<hash>.mjs (about 1.2 MB). Checked in the built
 // app: served with status 200 and text/javascript.
-const loadPdfjs = () => {
+export const loadPdfjs = () => {
   pdfjsPromise ||= Promise.all([
     import("pdfjs-dist"),
     import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
@@ -71,7 +71,7 @@ const MAX_CANVAS_SIDE = 5000;
 export const renderScale = (width, height) =>
   Math.min(OCR_DPI / 72, MAX_CANVAS_SIDE / Math.max(width, height, 1));
 
-const renderPage = async (page) => {
+export const renderPage = async (page) => {
   const base = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: renderScale(base.width, base.height) });
   const canvas = document.createElement("canvas");

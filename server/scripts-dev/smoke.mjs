@@ -13,9 +13,9 @@
 // Prints a pass/fail table; exit code 1 if anything failed.
 // SMOKE_API_URL overrides http://localhost:5000/api.
 import "../src/config/dns.js";
-import mongoose from "mongoose";
 
 import { connectDB } from "../src/config/db.js";
+import { finishScript } from "../src/config/runScript.js";
 import { dbNameFromUri } from "../src/config/dbGuard.js";
 import User from "../src/modules/users/models/User.js";
 import Role from "../src/modules/users/models/Role.js";
@@ -30,9 +30,17 @@ if (process.env.EXPECTED_DB_NAME !== DEV_DB || dbNameFromUri(process.env.MONGO_U
   console.error(`Refusing to run: the smoke test only runs against ${DEV_DB}. Use npm run smoke:dev (loads .env.development.local).`);
   process.exit(1);
 }
-await connectDB();
+await connectDB({ script: true });
 
 const API = process.env.SMOKE_API_URL || "http://localhost:5000/api";
+
+// The demo accounts' password: printed once by npm run seed; kept only in
+// .env.development.local (DEMO_PASSWORD), never in the repository.
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD;
+if (!DEMO_PASSWORD) {
+  console.error("DEMO_PASSWORD is not set. Put the password npm run seed printed (hrms_dev) in .env.development.local as DEMO_PASSWORD=...");
+  process.exit(1);
+}
 const RUN = Date.now().toString(36).slice(-5);
 const results = [];
 const record = (area, check, pass, detail = "") => {
@@ -67,8 +75,8 @@ const check = async (area, name, fn) => {
 };
 const expect = (r, status, extra = () => true) => ({ pass: r.status === status && extra(r.data), detail: msg(r) });
 
-const login = async (email, manager = false) => {
-  const r = await call("POST", manager ? "/auth/manager-login" : "/auth/login", null, { email, password: "Password@123" });
+const login = async (email, manager = false, password = DEMO_PASSWORD) => {
+  const r = await call("POST", manager ? "/auth/manager-login" : "/auth/login", null, { email, password });
   if (r.status !== 200) throw new Error(`login ${email}: ${msg(r)}`);
   return r.data.token;
 };
@@ -106,7 +114,8 @@ try {
   await fetch(API.replace(/\/api$/, "/"));
 } catch {
   console.error(`Refusing to run: no API at ${API}. Start it first with npm run dev.`);
-  await mongoose.disconnect();
+  process.exitCode = 1;
+  await finishScript();
   process.exit(1);
 }
 const hr = await login("hr@demo.com");
@@ -119,7 +128,8 @@ const emp = await login("emp@demo.com");
   const local = await User.findOne({ email: "hr@demo.com" }).select("_id").lean();
   if (!local || apiUserId !== String(local._id)) {
     console.error(`Refusing to run: the API at ${API} is not using ${DEV_DB} (start it with npm run dev).`);
-    await mongoose.disconnect();
+    process.exitCode = 1;
+    await finishScript();
     process.exit(1);
   }
 }
@@ -189,9 +199,28 @@ await check("Company", "save settings section", async () =>
 await check("Company", "save signatories", async () =>
   expect(
     await call("PUT", `/organization/companies/${companyId}/signatories`, hr, {
-      signatories: [{ name: "Asha Rao", designation: "director", din: "01234567", officialEmail: "asha@smoke.example", mobile: "9876543210" }],
+      signatories: [
+        {
+          name: "Asha Rao",
+          designation: "director",
+          din: "01234567",
+          officialEmail: "asha@smoke.example",
+          mobile: "9876543210",
+          aadhaar: "0123",
+          dscs: [{ type: "class3_combo", certificateNo: "SMK1", issuedOn: "2025-01-01", validTill: "2027-01-01", slotNo: "A1", portals: ["mca", "gst"] }],
+        },
+      ],
     }),
-    200
+    200,
+    (d) => d.signatories?.[0]?.dscs?.length === 1 && d.signatories[0].aadhaarMasked.endsWith("0123")
+  ));
+await check("Company", "a signatory without a DSC is refused", async () =>
+  expect(
+    await call("PUT", `/organization/companies/${companyId}/signatories`, hr, {
+      signatories: [{ name: "Ravi Iyer", designation: "director", dscs: [] }],
+    }),
+    400,
+    (d) => Boolean(d.fields?.["signatories.0.dscs"])
   ));
 for (const section of ["legal", "tax", "portals", "signatories", "documents", "bank-accounts"]) {
   await check("Company", `get ${section}`, async () => expect(await call("GET", `/organization/companies/${companyId}/${section}`, hr), 200));
@@ -204,10 +233,11 @@ await check("Company", "audit log has the contact change", async () => {
 await check("Company", "employee can't read companies", async () => expect(await call("GET", "/organization/companies", emp), 403));
 
 // ---------- People for the Day 4 flows ----------
+// HR never sets a password: the employee sets it from the invite link.
+const NEW_PASSWORD = "Monsoon2026!";
 const createEmployee = async (key, role, managerId = null) => {
   const r = await call("POST", "/employees", hr, {
     email: `${key}.${RUN}@demo.com`,
-    password: "Password@123",
     role,
     employeeId: `${key.toUpperCase()}${RUN}`,
     department: "Engineering",
@@ -217,7 +247,9 @@ const createEmployee = async (key, role, managerId = null) => {
     ...(managerId ? { manager: managerId } : {}),
   });
   if (r.status !== 201) throw new Error(`create ${key}: ${msg(r)}`);
-  return { id: r.data.employee._id, token: await login(`${key}.${RUN}@demo.com`, role === "manager") };
+  const set = await call("POST", `/auth/invite/${r.data.invite?.token}`, null, { password: NEW_PASSWORD });
+  if (set.status !== 200) throw new Error(`invite ${key}: ${msg(set)}`);
+  return { id: r.data.employee._id, invite: r.data.invite, token: await login(`${key}.${RUN}@demo.com`, role === "manager", NEW_PASSWORD) };
 };
 const mgr = await createEmployee("mgr", "manager");
 const emp2 = await createEmployee("emp", "employee", mgr.id);
@@ -226,10 +258,138 @@ const outsider = await createEmployee("out", "employee");
 const hr2Seed = await createEmployee("hrtwo", "employee");
 const hrRole = await Role.findOne({ code: "hr" }).lean();
 await User.updateOne({ _id: (await Employee.findById(hr2Seed.id).lean()).user }, { $set: { role: "hr", roles: [hrRole._id] } });
-const hr2 = { id: hr2Seed.id, token: await login(`hrtwo.${RUN}@demo.com`) };
+const hr2 = { id: hr2Seed.id, token: await login(`hrtwo.${RUN}@demo.com`, false, NEW_PASSWORD) };
 const hrEmployee = await Employee.findOne({ employeeId: "EMP001" }).lean();
 const seededEmp = await Employee.findOne({ employeeId: "EMP002" }).lean();
-record("Setup", "manager, report, outsider and second HR user created", true, `run ${RUN}`);
+record("Setup", "manager, report, outsider and second HR user created (via invite links)", true, `run ${RUN}`);
+
+// ---------- DSC custody: issue -> accept -> return -> accept return ----------
+{
+  const section = await call("GET", `/organization/companies/${companyId}/signatories`, hr);
+  const signatory = section.data?.signatories?.[0];
+  const dscId = signatory?.dscs?.[0]?._id;
+  const dscUrl = (action) => `/organization/companies/${companyId}/dscs/${dscId}/${action}`;
+  const statusIs = (status) => (d) => d.dsc?.custody?.status === status;
+
+  await check("DSC", "secrets: reveal refused without dsc.secret.read (nobody by default)", async () =>
+    expect(await call("POST", dscUrl("reveal"), hr, { field: "tokenPassword", password: "x" }), 403));
+  await check("DSC", "HR issues the DSC to an employee", async () =>
+    expect(await call("POST", dscUrl("issue"), hr, { employeeId: emp2.id }), 200, statusIs("issue_pending")));
+  await check("DSC", "someone else can't accept it", async () => expect(await call("POST", `/dscs/${dscId}/accept`, outsider.token), 403));
+  await check("DSC", "My DSCs lists it for the employee", async () =>
+    expect(await call("GET", "/dscs/me", emp2.token), 200, (d) => d.dscs?.some((dsc) => dsc._id === dscId && dsc.hasTokenPassword === undefined)));
+  await check("DSC", "the employee accepts it", async () => expect(await call("POST", `/dscs/${dscId}/accept`, emp2.token), 200, statusIs("with_employee")));
+  await check("DSC", "a DSC out of the box can't be removed", async () =>
+    expect(await call("PUT", `/organization/companies/${companyId}/signatories`, hr, { signatories: [] }), 400));
+  await check("DSC", "the employee returns it", async () => expect(await call("POST", `/dscs/${dscId}/return`, emp2.token), 200, statusIs("return_pending")));
+  await check("DSC", "HR accepts the return; the custody log has 4 entries", async () =>
+    expect(await call("POST", dscUrl("accept-return"), hr), 200, (d) => d.dsc?.custody?.status === "in_box" && d.dsc.custodyLog?.length === 4));
+}
+
+// ---------- Create employee: invite, validation, drafts ----------
+const basic = (key, extra = {}) => ({
+  email: `${key}.${RUN}@demo.com`,
+  role: "employee",
+  employeeId: `${key.toUpperCase()}${RUN}`,
+  department: "Engineering",
+  joiningDate: "2025-01-15",
+  personal: { firstName: "Smoke", lastName: key },
+  company: companyId,
+  ...extra,
+});
+await check("Create employee", "a password from HR is refused", async () =>
+  expect(await call("POST", "/employees", hr, basic("pw", { password: "Chosen-by-HR-1" })), 400));
+await check("Create employee", "a full Aadhaar number is refused (last 4 only)", async () =>
+  expect(await call("POST", "/employees", hr, basic("aad", { personal: { firstName: "Smoke", lastName: "aad", aadhaarNumber: "234567890123" } })), 400));
+await check("Create employee", "a company PAN is refused (4th letter P)", async () =>
+  expect(await call("POST", "/employees", hr, basic("pan", { personal: { firstName: "Smoke", lastName: "pan", panNumber: "AAACR1234K" } })), 400));
+await check("Create employee", "biometric attendance without consent is refused", async () => {
+  const r = await call("POST", "/employees", hr, basic("bio", { attendance: { mode: "biometric" } }));
+  return expect(r, 400, (d) => d.errors?.["attendance.biometricConsent.given"]);
+});
+let invited;
+await check("Create employee", "created with identity, statutory and consent; no login until the invite is used", async () => {
+  const r = await call(
+    "POST",
+    "/employees",
+    hr,
+    basic("inv", {
+      personal: { firstName: "Smoke", lastName: "inv", aadhaarLast4: "0123", panNumber: "ABCPR1234K", fatherName: "Mohan Rao" },
+      bank: { accountNumber: "50100123456789", ifscCode: "HDFC0001234", micr: "560240005" },
+      statutory: { pfApplicable: true, uan: "100123456789" },
+      attendance: { mode: "web_and_biometric", deviceUserId: "E-1", biometricConsent: { given: true, date: TODAY, method: "signed_form" } },
+    })
+  );
+  invited = r.data;
+  const saved = await Employee.findById(r.data?.employee?._id).select("+personal.aadhaarNumber").lean();
+  const user = await User.findById(saved?.user).select("+inviteTokenHash +passwordHash").lean();
+  const noLogin = await call("POST", "/auth/login", null, { email: `inv.${RUN}@demo.com`, password: "Guessed-Password-1" });
+  return {
+    pass:
+      r.status === 201 &&
+      r.data.invite?.token?.length === 43 &&
+      saved.personal.aadhaarLast4 === "0123" &&
+      !saved.personal.aadhaarNumber &&
+      saved.attendance.biometricConsent.given === true &&
+      user.mustSetPassword === true &&
+      user.inviteTokenHash !== r.data.invite.token &&
+      noLogin.status === 401,
+    detail: `${msg(r)} last4=${saved?.personal?.aadhaarLast4} mustSet=${user?.mustSetPassword} login=${noLogin.status}`,
+  };
+});
+await check("Invite", "link shows who it's for", async () =>
+  expect(await call("GET", `/auth/invite/${invited.invite.token}`, null), 200, (d) => d.email === `inv.${RUN}@demo.com`));
+await check("Invite", "weak password refused", async () => expect(await call("POST", `/auth/invite/${invited.invite.token}`, null, { password: "short" }), 400));
+await check("Invite", "regenerating replaces the old link", async () => {
+  const r = await call("POST", `/employees/${invited.employee._id}/invite`, hr, {});
+  const old = await call("GET", `/auth/invite/${invited.invite.token}`, null);
+  const ok = r.status === 200 && old.status === 404;
+  invited.invite = r.data?.invite || invited.invite;
+  return { pass: ok, detail: `new ${r.status}, old link ${old.status}` };
+});
+await check("Invite", "employee can't regenerate invites", async () => expect(await call("POST", `/employees/${invited.employee._id}/invite`, emp, {}), 403));
+await check("Invite", "set password, then sign in", async () => {
+  const set = await call("POST", `/auth/invite/${invited.invite.token}`, null, { password: NEW_PASSWORD });
+  const signIn = await call("POST", "/auth/login", null, { email: `inv.${RUN}@demo.com`, password: NEW_PASSWORD });
+  return { pass: set.status === 200 && signIn.status === 200, detail: `set ${msg(set)}; login ${signIn.status}` };
+});
+await check("Invite", "a used link can't be reused; no new invite once set", async () => {
+  const reuse = await call("POST", `/auth/invite/${invited.invite.token}`, null, { password: "Another2026" });
+  const regen = await call("POST", `/employees/${invited.employee._id}/invite`, hr, {});
+  return { pass: reuse.status === 404 && regen.status === 409, detail: `reuse ${reuse.status}, regenerate ${regen.status}` };
+});
+await check("Invite", "malformed token -> 404", async () => expect(await call("GET", "/auth/invite/not-a-token", null), 404));
+
+let draft;
+await check("Drafts", "HR creates a draft", async () => {
+  const r = await call("POST", "/employee-drafts", hr, { data: { employeeId: `DR${RUN}`, personal: { firstName: "Draft", lastName: "Person", aadhaarNumber: "234567890123" }, bank: { accountNumber: "123456789012" } }, sectionStatus: { personal: "done" } });
+  draft = r.data;
+  return expect(r, 201, (d) => d.revision === 1 && d.displayName === "Draft Person");
+});
+await check("Drafts", "read back: full Aadhaar dropped, account number kept", async () => {
+  const r = await call("GET", `/employee-drafts/${draft._id}`, hr);
+  return expect(r, 200, (d) => d.data.personal.aadhaarNumber === undefined && d.data.bank.accountNumber === "123456789012");
+});
+await check("Drafts", "stored encrypted", async () => {
+  const { default: EmployeeDraft } = await import("../src/modules/employees/models/EmployeeDraft.js");
+  const raw = await EmployeeDraft.findById(draft._id).select("+data").lean();
+  return { pass: Boolean(raw?.data) && !raw.data.includes("Draft") && !raw.data.includes("123456789012"), detail: `${raw?.data?.slice(0, 12)}…` };
+});
+await check("Drafts", "autosave bumps the revision; a stale save -> 409", async () => {
+  const first = await call("PUT", `/employee-drafts/${draft._id}`, hr, { revision: 1, data: { personal: { firstName: "Draft", lastName: "Person2" } } });
+  const stale = await call("PUT", `/employee-drafts/${draft._id}`, hr, { revision: 1, data: { personal: { firstName: "Old" } } });
+  return { pass: first.status === 200 && first.data.revision === 2 && stale.status === 409, detail: `${msg(first)} rev=${first.data?.revision}; stale ${stale.status}` };
+});
+await check("Drafts", "listed; employee can't see drafts", async () => {
+  const list = await call("GET", "/employee-drafts", hr);
+  const denied = await call("GET", "/employee-drafts", emp);
+  return { pass: list.status === 200 && list.data.drafts.some((d) => d._id === draft._id) && denied.status === 403, detail: `${list.status} / ${denied.status}` };
+});
+await check("Drafts", "creating the employee deletes the draft", async () => {
+  const r = await call("POST", "/employees", hr, basic("drf", { draftId: draft._id }));
+  const gone = await call("GET", `/employee-drafts/${draft._id}`, hr);
+  return { pass: r.status === 201 && gone.status === 404, detail: `create ${r.status}, draft ${gone.status}` };
+});
 
 // ---------- Monthly EL job ----------
 await check("EL job", "credits new joiners from the policy start", async () => {
@@ -501,7 +661,6 @@ await check("Audit", "leave audit lists backfill and adjustment", async () => {
 });
 
 // ---------- Report ----------
-await mongoose.disconnect();
 const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
 const w = Object.fromEntries(cols.map((c) => [c, Math.min(width(c), c === "detail" ? 90 : 70)]));
@@ -510,3 +669,4 @@ for (const r of results) console.log(cols.map((c) => r[c].slice(0, w[c]).padEnd(
 const failed = results.filter((r) => r.result === "FAIL").length;
 console.log(`\n${results.length - failed} passed, ${failed} failed (run ${RUN})`);
 process.exitCode = failed ? 1 : 0;
+await finishScript();

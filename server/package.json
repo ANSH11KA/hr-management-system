@@ -5,20 +5,26 @@
   "main": "src/app.js",
   "type": "module",
   "scripts": {
-    "dev": "nodemon --exec \"node --env-file=.env.development.local\" src/app.js",
+    "dev": "nodemon src/app.js",
+    "dev:prod": "node scripts-dev/prod.mjs nodemon src/app.js",
+    "prod": "node scripts-dev/prod.mjs node",
     "start": "node src/app.js",
     "seed": "node src/seed.js",
     "init:permissions": "node src/scripts/initializePermissions.js",
+    "link:roles": "node src/scripts/linkDefaultRoles.js",
     "reminders:expiry": "node src/scripts/runExpiryReminders.js",
     "jobs:missed-punch": "node src/scripts/runMissedPunch.js",
     "jobs:leave-credits": "node src/scripts/runLeaveCredits.js",
     "migrate:holidays": "node src/scripts/migrateHolidays.js",
+    "migrate:aadhaar": "node src/scripts/migrateAadhaarLast4.js",
     "build:pincodes": "node src/scripts/buildPincodeData.js",
     "test": "node --test test/*.test.js",
     "smoke:dev": "node --env-file=.env.development.local scripts-dev/smoke.mjs"
   },
   "nodemonConfig": {
-    "watch": ["src"]
+    "watch": [
+      "src"
+    ]
   },
   "engines": {
     "node": "22.x"

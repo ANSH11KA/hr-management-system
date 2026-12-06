@@ -12,13 +12,17 @@ import useProofOcr from "../../../hooks/useProofOcr";
 import { ADDRESS_TYPES, labelOf } from "../../../config/companyOptions";
 import { validatePin } from "../../../utils/companyValidators.js";
 import { extractCompanyFields, splitAddress } from "../../../utils/companyOcrExtract.js";
+import { isoToText } from "../../../../../components/form/dateText.js";
+import { checkAs, isRealDate } from "../../../../../shared/fieldRules.js";
 import {
   FILLED_RING,
   clearPendingProofValues,
   getPendingProofValues,
 } from "../../../utils/pendingProofValues.js";
+import { gstinForState, gstinOptions } from "../../../utils/bankRules.js";
 import {
   getLegalSection,
+  getTaxSection,
   saveLegalSection,
   serverFieldErrors,
 } from "../../../services/companyProfileService";
@@ -46,6 +50,9 @@ const toRow = (address) => ({
   city: address.city || "",
   pin: address.pin || "",
   sameAsRegistered: Boolean(address.sameAsRegistered),
+  gstRegistration: address.gstRegistration?._id || address.gstRegistration || "",
+  // Chosen by hand: a later state change doesn't replace it.
+  gstManual: Boolean(address.gstRegistration),
   migratedFromEmbedded: Boolean(address.migratedFromEmbedded),
 });
 
@@ -71,6 +78,7 @@ const payloadRow = (row) => ({
   city: row.city,
   pin: row.pin,
   sameAsRegistered: row.sameAsRegistered,
+  gstRegistration: row.gstRegistration || null,
 });
 
 // Pre-fill from values applied in Basic info's registration-proof review.
@@ -122,9 +130,13 @@ const isIndia = (country) => !country || /^india$/i.test(country.trim());
 // lookups: PIN lookup per address row key (from AddressFields).
 const validate = (values, addresses, lookups = {}) => {
   const errors = {};
-  if (values.legalName.length > 200) errors.legalName = "Legal name must not exceed 200 characters.";
-  if (values.tradeName.length > 200) errors.tradeName = "Trade name must not exceed 200 characters.";
-  if (values.incorporationDate && values.incorporationDate > todayIst()) {
+  const legalName = checkAs("orgName", values.legalName, "Legal name");
+  if (legalName) errors.legalName = legalName;
+  const tradeName = checkAs("orgName", values.tradeName, "Trade name");
+  if (tradeName) errors.tradeName = tradeName;
+  if (values.incorporationDate && !isRealDate(values.incorporationDate)) {
+    errors.incorporationDate = "Enter a real date as DD/MM/YYYY.";
+  } else if (values.incorporationDate && values.incorporationDate > todayIst()) {
     errors.incorporationDate = "Date of incorporation cannot be in the future.";
   }
 
@@ -163,11 +175,16 @@ export default function LegalSection({ company, setDirty, registerActions }) {
   // Per address row key: the OCR address it was filled from, and its PIN lookup.
   const [ocrAddresses, setOcrAddresses] = useState({});
   const [lookups, setLookups] = useState({});
+  // The company's GSTIN registrations ([{ _id, number, state }]).
+  const [gstins, setGstins] = useState([]);
   const proofOcr = useProofOcr(company);
   const ring = (key) => (filled.includes(key) ? FILLED_RING : "");
 
   useEffect(() => {
     let ignore = false;
+    getTaxSection(company._id)
+      .then((data) => !ignore && setGstins((data.registrations || []).filter((item) => item.type === "gstin")))
+      .catch(() => {});
     getLegalSection(company._id)
       .then((data) => {
         if (ignore) return;
@@ -202,7 +219,21 @@ export default function LegalSection({ company, setDirty, registerActions }) {
   };
 
   const setAddressField = (index, name, value) => {
-    setAddresses((rows) => rows.map((row, i) => (i === index ? { ...row, [name]: value } : row)));
+    setAddresses((rows) =>
+      rows.map((row, i) => {
+        if (i !== index) return row;
+        const next = { ...row, [name]: value };
+        if (name === "gstRegistration") return { ...next, gstManual: Boolean(value) };
+        // The GSTIN of the address's state is pre-selected (empty if none),
+        // unless one was chosen by hand.
+        if ((name === "state" || name === "sameAsRegistered") && !row.gstManual) {
+          const copying = next.type === "corporate" && next.sameAsRegistered;
+          const state = copying ? rows.find((item) => item.type === "registered")?.state : next.state;
+          next.gstRegistration = gstinForState(gstins, state);
+        }
+        return next;
+      })
+    );
     setErrors((current) => ({ ...current, [`addresses.${index}.${name}`]: undefined, addresses: undefined }));
   };
 
@@ -236,9 +267,13 @@ export default function LegalSection({ company, setDirty, registerActions }) {
           field: "incorporationDate",
           label: "Date of incorporation",
           extracted: found.incorporationDate,
+          extractedLabel: isoToText(found.incorporationDate),
           current: values.incorporationDate,
+          currentLabel: isoToText(values.incorporationDate),
           error: found.incorporationDate > todayIst() ? "This date is in the future." : null,
         });
+      } else {
+        rows.push({ field: "incorporationDate", label: "Date of incorporation", absent: found.missing.incorporationDate });
       }
       return rows;
     });
@@ -336,13 +371,13 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         <FieldGrid>
           <FormField
             className={`rounded-lg ${ring("legalName")}`}
-            field={{ name: "legalName", label: "Legal name", required: true, ocr: true, maxLength: 200 }}
+            field={{ name: "legalName", label: "Legal name", rule: "orgName", required: true, ocr: true, maxLength: 200 }}
             value={values.legalName}
             error={errors.legalName}
             onChange={setField}
           />
           <FormField
-            field={{ name: "tradeName", label: "Trade / brand name", maxLength: 200 }}
+            field={{ name: "tradeName", label: "Trade / brand name", rule: "orgName", maxLength: 200 }}
             value={values.tradeName}
             error={errors.tradeName}
             onChange={setField}
@@ -433,6 +468,26 @@ export default function LegalSection({ company, setDirty, registerActions }) {
                   setLookups((current) => (current[row.key] === lookup ? current : { ...current, [row.key]: lookup }))
                 }
               />
+
+              {gstins.length > 0 && (
+                <FieldGrid>
+                  <FormField
+                    id={`${prefix}-gstin`}
+                    field={{
+                      name: "gstRegistration",
+                      label: "GSTIN",
+                      kind: "select",
+                      size: "l",
+                      options: gstinOptions(gstins),
+                      placeholder: "None",
+                      hint: "Pre-selected from the address's state. Optional.",
+                    }}
+                    value={row.gstRegistration}
+                    error={error("gstRegistration")}
+                    onChange={(name, value) => setAddressField(index, name, value)}
+                  />
+                </FieldGrid>
+              )}
             </article>
           );
         })}

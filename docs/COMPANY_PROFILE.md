@@ -2,7 +2,7 @@
 
 Company Profile (Organization Setup → Company Profile, `/organization/company`) is described in [COMPANY_PROFILE_SPEC.md](COMPANY_PROFILE_SPEC.md). This page covers what you need to set up and run it.
 
-## Environment variables (`server/.env`)
+## Environment variables (`server/.env.development.local`; production: `.env.production.local`, see CLAUDE.md)
 
 | Variable | Required | What it does |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ Every Company Profile route also needs the HR role.
 
 Setup:
 
-1. Run `npm run init:permissions` in `server/` against each database (local, staging, production). It adds or updates both permissions and gives HR `organization.company.manage`. Without it, HR users get a 403 on Company Profile.
+1. Run `npm run init:permissions` in `server/` against each database (dev: `npm run init:permissions`; production: `npm run prod -- src/scripts/initializePermissions.js`). It adds or updates both permissions and gives HR `organization.company.manage`. Without it, HR users get a 403 on Company Profile.
 2. Give `organization.company.approve` to at least one user **other than** the people who usually enter bank details. Until role management is available in the app, add the permission's id to the user's `directPermissions` in MongoDB:
 
    ```js
@@ -39,6 +39,7 @@ Setup:
    ```
 
    The user has to log in again before the app sees the new permission.
+3. `migrate:aadhaar` (after backup, dry-run first), in `server/` against each database: production: `npm run prod -- src/scripts/migrateAadhaarLast4.js --dry-run`, check the counts, then `npm run prod -- src/scripts/migrateAadhaarLast4.js`. It keeps only the last 4 digits of each employee's Aadhaar number and removes the stored full number (employees saved before only the last 4 were kept). It prints counts, never a number. For the dev database: `npm run migrate:aadhaar -- --dry-run`.
 
 **Two-person rules (enforced by the server):**
 - The person who submitted a bank account change can't approve it, reject it, or mark the account verified or failed.

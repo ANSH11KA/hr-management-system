@@ -391,6 +391,8 @@ export const DOCUMENT_CATEGORIES = [
   { value: "cancelled_cheque", label: "Cancelled cheque" },
   { value: "board_resolution", label: "Board resolution" },
   { value: "dsc", label: "DSC" },
+  { value: "signatory_photo", label: "Signatory photograph" },
+  { value: "signatory_aadhaar", label: "Signatory Aadhaar card" },
   { value: "section8_licence", label: "Section 8 licence" },
   { value: "firm_registration_certificate", label: "Firm registration certificate" },
   { value: "trust_deed", label: "Trust Deed" },

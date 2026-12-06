@@ -8,10 +8,8 @@
 //    assigns them to it. Otherwise lists them; they keep applying to
 //    everyone until HR edits each one and picks a company.
 import "../config/dns.js";
-import "dotenv/config";
-import mongoose from "mongoose";
-
-import { connectDB } from "../config/db.js";
+import "../config/loadEnv.js";
+import { runScript } from "../config/runScript.js";
 import Holiday from "../modules/attendance/models/Holiday.js";
 import Company from "../modules/organization/models/Company.js";
 
@@ -19,9 +17,6 @@ const dryRun = process.argv.includes("--dry-run");
 const OLD_INDEX = "unique_holiday_date";
 
 const main = async () => {
-  if (!process.env.MONGO_URI) throw new Error("MONGO_URI is not configured.");
-  await connectDB();
-
   const indexes = await Holiday.collection.indexes().catch(() => []);
   if (indexes.some((index) => index.name === OLD_INDEX)) {
     if (dryRun) console.log(`[dry run] would drop index ${OLD_INDEX}`);
@@ -64,11 +59,8 @@ const main = async () => {
   for (const holiday of unscoped) console.log(`  - ${holiday.date} ${holiday.name}`);
 };
 
-try {
-  await main();
-} catch (error) {
-  console.error("Holiday migration failed:", error);
-  process.exitCode = 1;
-} finally {
-  await mongoose.disconnect();
+if (!process.env.MONGO_URI) {
+  console.error("MONGO_URI is not configured.");
+  process.exit(1);
 }
+await runScript("Holiday migration", main);

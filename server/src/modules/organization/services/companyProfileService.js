@@ -34,6 +34,8 @@ import {
   validateUdyam,
 } from "../utils/companyValidators.js";
 import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
+import { RULES, withLabel } from "../../../shared/validation/fieldRules.js";
+import { placeErrors } from "./placeCheck.js";
 import { diffEntries, recordEntries, writeAudit } from "./companyAuditService.js";
 import { daysUntil, documentDisplayStatus, formatDisplayDate } from "../utils/companyExpiry.js";
 
@@ -549,6 +551,7 @@ export const saveBasicSection = async (companyId, body = {}, userId) => {
   const name = text(body.name);
   if (!name) errors.name = "Enter the display name.";
   else if (name.length > 180) errors.name = "Display name must not exceed 180 characters.";
+  else if (withLabel(RULES.orgName, "Display name").check(name)) errors.name = withLabel(RULES.orgName, "Display name").check(name);
 
   const entityType = body.entityType;
   if (!ENTITY_TYPES.includes(entityType)) errors.entityType = "Select the type of entity.";
@@ -669,9 +672,11 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
 
   const legalName = text(body.legalName);
   if (legalName.length > 200) errors.legalName = "Legal name must not exceed 200 characters.";
+  else if (withLabel(RULES.orgName, "Legal name").check(legalName)) errors.legalName = withLabel(RULES.orgName, "Legal name").check(legalName);
 
   const tradeName = text(body.tradeName);
   if (tradeName.length > 200) errors.tradeName = "Trade name must not exceed 200 characters.";
+  else if (withLabel(RULES.orgName, "Trade name").check(tradeName)) errors.tradeName = withLabel(RULES.orgName, "Trade name").check(tradeName);
 
   const incorporationDate = text(body.incorporationDate);
   if (incorporationDate) {
@@ -681,6 +686,10 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
 
   const input = Array.isArray(body.addresses) ? body.addresses : [];
   if (input.length > 30) errors.addresses = "A company can have at most 30 addresses.";
+
+  const gstinIds = new Set(
+    (await CompanyRegistration.find({ company: company._id, type: "gstin" }).select("_id").lean()).map((item) => String(item._id))
+  );
 
   const rows = input.slice(0, 30).map((raw = {}, index) => {
     const path = (field) => `addresses.${index}.${field}`;
@@ -697,6 +706,13 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
 
     row.sameAsRegistered = row.type === "corporate" && raw.sameAsRegistered === true;
 
+    // Optional GSTIN: one of this company's GSTIN registrations.
+    row.gstRegistration = null;
+    if (raw.gstRegistration) {
+      if (gstinIds.has(String(raw.gstRegistration))) row.gstRegistration = String(raw.gstRegistration);
+      else errors[path("gstRegistration")] = "That GSTIN isn't one of this company's registrations.";
+    }
+
     if (!row.sameAsRegistered) {
       if (!row.line1) errors[path("line1")] = "Enter address line 1.";
 
@@ -711,6 +727,16 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
         errors[path("pin")] = "Enter a valid postal code.";
       } else {
         row.pin = pinInput.toUpperCase();
+      }
+
+      // Shared rules: address lines, and place fields (letters only, except
+      // names from the PIN directory).
+      for (const field of ["line1", "line2"]) {
+        const message = row[field] && !errors[path(field)] ? withLabel(RULES.address, field === "line1" ? "Address line 1" : "Address line 2").check(row[field]) : "";
+        if (message) errors[path(field)] = message;
+      }
+      for (const [field, message] of Object.entries(placeErrors(row))) {
+        if (!errors[path(field)]) errors[path(field)] = message;
       }
     }
 
@@ -754,7 +780,7 @@ export const saveLegalSection = async (companyId, body = {}, userId) => {
       after: snapshot(company, LEGAL_AUDIT_FIELDS),
       fields: LEGAL_AUDIT_FIELDS,
     }),
-    ...childAuditEntries("address", changes, [...ADDRESS_COPY_FIELDS, "type", "sameAsRegistered"], (a) => a.type),
+    ...childAuditEntries("address", changes, [...ADDRESS_COPY_FIELDS, "type", "sameAsRegistered", "gstRegistration"], (a) => a.type),
   ]);
 
   return {
@@ -821,6 +847,7 @@ export const saveTaxSection = async (companyId, body = {}, userId) => {
 
     const deductionPoint = text(raw.deductionPoint);
     if (deductionPoint.length > 120) errors[path("deductionPoint")] = "Must not exceed 120 characters.";
+    else if (withLabel(RULES.address, "Deduction point").check(deductionPoint)) errors[path("deductionPoint")] = withLabel(RULES.address, "Deduction point").check(deductionPoint);
 
     const status = raw.status || "active";
     if (!REGISTRATION_STATUSES.includes(status)) errors[path("status")] = "Select a valid status.";
@@ -867,6 +894,7 @@ export const saveTaxSection = async (companyId, body = {}, userId) => {
     seenRegistrations.add(key);
 
     if (state.length > 100) errors[path("state")] = "Must not exceed 100 characters.";
+    else if (withLabel(RULES.place, "State").check(state)) errors[path("state")] = withLabel(RULES.place, "State").check(state);
 
     let gstType;
     if (type === "gstin") {

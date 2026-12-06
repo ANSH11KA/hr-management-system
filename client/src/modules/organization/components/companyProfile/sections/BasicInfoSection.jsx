@@ -25,6 +25,7 @@ import {
 import { companySectionPath, findSection } from "../../../config/companySections";
 import { validatePan, validateProofNumber, validateTan } from "../../../utils/companyValidators.js";
 import { cinYear, entityTypeFromCin, extractCompanyFields } from "../../../utils/companyOcrExtract.js";
+import { isoToText } from "../../../../../components/form/dateText.js";
 import { FILLED_RING, setPendingProofValues } from "../../../utils/pendingProofValues.js";
 import {
   listCompanyDocuments,
@@ -233,16 +234,22 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
         label: "Date of incorporation",
         destination: legal,
         extracted: found.incorporationDate,
+        extractedLabel: isoToText(found.incorporationDate),
         current: company.incorporationDate || "",
+        currentLabel: isoToText(company.incorporationDate || ""),
         error: found.incorporationDate > todayIst() ? "This date is in the future." : null,
         warning:
           year && year !== dateYear
             ? `The CIN gives ${year} as the year of incorporation, but this date is in ${dateYear}. Check which is right.`
             : null,
       });
+    } else {
+      rows.push({ field: "incorporationDate", label: "Date of incorporation", destination: legal, absent: found.missing.incorporationDate });
     }
 
-    if (found.registeredAddress) {
+    if (!found.registeredAddress) {
+      rows.push({ field: "registeredAddress", label: "Registered office address", destination: legal, absent: found.missing.registeredAddress });
+    } else {
       rows.push({
         field: "registeredAddress",
         label: "Registered office address",
@@ -557,7 +564,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
         <FieldGrid>
           <div className={highlight("name")}>
             <FormField
-              field={{ name: "name", label: "Display name", required: true, maxLength: 180 }}
+              field={{ name: "name", label: "Display name", rule: "orgName", required: true, maxLength: 180 }}
               value={values.name}
               error={errors.name}
               onChange={setField}

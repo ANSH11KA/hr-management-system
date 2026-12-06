@@ -15,6 +15,16 @@ import mongoose from "mongoose";
 //
 // recipientRole "hr": the HR inbox (recipient null = every HR user).
 // recipientRole "user": only `recipient`, whatever their role.
+// DSC custody (companyDscService): to the employee and to HR.
+export const DSC_NOTIFICATION_TYPES = Object.freeze([
+  "DSC_ISSUED",
+  "DSC_ISSUE_ACCEPTED",
+  "DSC_ISSUE_DECLINED",
+  "DSC_ISSUE_CANCELLED",
+  "DSC_RETURN_REQUESTED",
+  "DSC_RETURN_ACCEPTED",
+]);
+
 export const LEAVE_NOTIFICATION_TYPES = Object.freeze(["LEAVE_SUBMITTED", "LEAVE_APPROVED", "LEAVE_REJECTED", "LEAVE_CANCELLED"]);
 
 const isLateArrival = function () {
@@ -53,7 +63,7 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES],
       required: true,
       index: true,
     },

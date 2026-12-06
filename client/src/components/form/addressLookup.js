@@ -144,3 +144,18 @@ export const filterLocalities = (suggestions, query) => {
 // (several post offices and none chosen). Used by form validation.
 export const localityRequired = (lookup, address = {}) =>
   Boolean(lookup) && lookup.pin === String(address.pin || "").trim() && officesFor(lookup, address.district).length > 1;
+
+// City follows the district: when the district changes (picked from the
+// PIN's districts, or typed), City takes the new district if it is empty,
+// was filled automatically, or still equals the old district. A city the
+// user typed is kept. Returns the new city, or null to leave it.
+export const cityForDistrict = ({ city = "", previousDistrict = "", district = "", cityAuto = false }) => {
+  if (!String(district).trim()) return null;
+  const typed = String(city).trim();
+  if (typed && !cityAuto && words(typed) !== words(previousDistrict)) return null;
+  return words(typed) === words(district) ? null : district;
+};
+
+// Place fields: letters, spaces and . ' - ( ) & , only (no digits),
+// blocked while typing and checked on save (shared rule: fieldRules "place").
+export const PLACE_FIELDS = Object.freeze(["country", "state", "district", "locality", "city"]);

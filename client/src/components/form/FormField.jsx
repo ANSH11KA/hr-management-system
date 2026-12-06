@@ -3,6 +3,8 @@ import { CheckCircle2, Eye, EyeOff, TriangleAlert } from "lucide-react";
 
 import ChipFilter from "./ChipFilter";
 import Combobox from "./Combobox";
+import DateInput from "./DateInput";
+import { RULES, isRealDate, withLabel } from "../../shared/fieldRules.js";
 import FileDrop from "./FileDrop";
 
 // Config-driven form field (Company Profile spec §3).
@@ -117,6 +119,18 @@ function OcrTag() {
   );
 }
 
+function VerifiedTag({ source }) {
+  return (
+    <span
+      title={`Read from ${source} and checked. Editing removes this mark.`}
+      className="ml-auto inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-px text-[10px] font-semibold text-emerald-700"
+    >
+      <CheckCircle2 size={11} aria-hidden="true" />
+      Verified · {source}
+    </span>
+  );
+}
+
 function SecretInput({ id, value, onChange, readOnly, disabled, describedBy, invalid, field }) {
   const [visible, setVisible] = useState(false);
 
@@ -154,7 +168,14 @@ function SecretInput({ id, value, onChange, readOnly, disabled, describedBy, inv
 
 // fileProps: extra FileDrop props for kind "file" (accept, mimeTypes, limitsText).
 // className: extra classes on the field's outer box (e.g. a highlight ring).
-export default function FormField({ field, value, onChange, error, disabled = false, id: idProp, fileProps, className = "" }) {
+// onBlur(name): when focus leaves the control (validate on blur).
+// field.rule: a shared field rule (shared/fieldRules.js RULES key, e.g.
+//    "orgName", "place", "docNumber"): characters the field can't contain
+//    are blocked while typing, and its check runs when focus leaves the
+//    field (shown in red, aria-invalid) unless the form already gives an error.
+// mark: { state: "verified", source } (green border and "Verified · <source>")
+//    or { state: "check", reason } (amber border and the reason; an error wins).
+export default function FormField({ field, value, onChange, onBlur, error, mark, disabled = false, id: idProp, fileProps, className = "" }) {
   const layout = useContext(FieldLayoutContext);
   const style = sizeStyle(layout, field);
   const {
@@ -172,19 +193,38 @@ export default function FormField({ field, value, onChange, error, disabled = fa
     mono = false,
   } = field;
 
+  // Shared rule: block characters while typing, check on blur.
+  const rule = field.rule ? withLabel(RULES[field.rule], label) : null;
+  const [blurError, setBlurError] = useState("");
+  if (field.rule && !RULES[field.rule]) throw new Error(`Unknown field rule: ${field.rule}`);
+  const ruleError = !readOnly ? blurError : "";
+  error = error || ruleError || undefined;
+
   const id = idProp || `field-${name}`;
   const labelId = `${id}-label`;
   const messageId = `${id}-message`;
 
-  const message = error || hint;
-  const tone = error ? "error" : hintTone;
+  const checking = !error && mark?.state === "check";
+  const verified = !error && mark?.state === "verified";
+  const message = error || (checking ? `Check: ${mark.reason}` : hint);
+  const tone = error ? "error" : checking ? "warn" : hintTone;
   const toneStyle = HINT_TONES[tone];
   const describedBy = message ? messageId : undefined;
   const invalid = Boolean(error);
-  const set = (next) => onChange?.(name, next);
+  const set = (next) => {
+    if (blurError) setBlurError("");
+    if (rule && typeof next === "string") onChange?.(name, rule.clean(next));
+    else onChange?.(name, next);
+  };
 
   const controlClass = `field-control ${mono ? "font-mono" : ""} ${readOnly ? "field-readonly" : ""} ${
-    invalid ? "border-red-400 focus:border-red-500 focus:ring-red-100" : ""
+    invalid
+      ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+      : checking
+        ? "border-amber-400 focus:border-amber-500 focus:ring-amber-100"
+        : verified
+          ? "border-emerald-500 focus:border-emerald-600 focus:ring-emerald-100"
+          : ""
   }`;
 
   const common = {
@@ -194,6 +234,15 @@ export default function FormField({ field, value, onChange, error, disabled = fa
     required,
     "aria-describedby": describedBy,
     "aria-invalid": invalid || undefined,
+    onBlur:
+      onBlur || rule || kind === "date"
+        ? () => {
+            if (rule) setBlurError(rule.check(value ?? ""));
+            // A date typed incompletely or impossible (31/02/2020).
+            if (kind === "date" && value && !isRealDate(value)) setBlurError("Enter a real date as DD/MM/YYYY.");
+            onBlur?.(name);
+          }
+        : undefined,
   };
 
   let control;
@@ -329,6 +378,21 @@ export default function FormField({ field, value, onChange, error, disabled = fa
         </div>
       );
 
+    // DD/MM/YYYY, typed or picked from a calendar; the value stays ISO.
+    case "date":
+      control = (
+        <DateInput
+          {...common}
+          className={controlClass}
+          value={value ?? ""}
+          placeholder={placeholder || "DD/MM/YYYY"}
+          min={field.min}
+          max={field.max}
+          onChange={set}
+        />
+      );
+      break;
+
     default:
       control = (
         <input
@@ -363,7 +427,7 @@ export default function FormField({ field, value, onChange, error, disabled = fa
           {label}
           {required && <RequiredMark />}
         </span>
-        {ocr && <OcrTag />}
+        {verified ? <VerifiedTag source={mark.source} /> : ocr && <OcrTag />}
       </LabelTag>
 
       {control}

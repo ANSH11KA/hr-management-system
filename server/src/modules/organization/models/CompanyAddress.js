@@ -31,6 +31,14 @@ const companyAddressSchema = new mongoose.Schema(
     city: { type: String, trim: true, default: "" },
     pin: { type: String, trim: true, default: "" },
 
+    // The GST registration (a gstin CompanyRegistration) for this place of
+    // business, optional. The form suggests the GSTIN of the same state.
+    gstRegistration: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CompanyRegistration",
+      default: null,
+    },
+
     // Corporate office only: keep in sync with the registered address.
     sameAsRegistered: { type: Boolean, default: false },
 

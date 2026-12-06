@@ -1,5 +1,7 @@
 ﻿import crypto from "crypto";
 
+import { aadhaarLast4From } from "./aadhaar.js";
+
 const getEncryptionKey = () => {
   const key = process.env.EMPLOYEE_DATA_KEY;
 
@@ -84,13 +86,18 @@ export const decrypt = value => {
   }
 };
 
+// Aadhaar: only the last 4 digits are stored (utils/aadhaar.js);
+// personal.aadhaarLast4 may still hold the raw input here, and is
+// validated before this runs. The old full-number field is always blank.
 export const prepareSensitiveFields = (personal, bank) => ({
   personal: {
     ...personal,
+    aadhaarLast4: aadhaarLast4From(personal.aadhaarLast4).last4,
     panNumber: encrypt(personal.panNumber),
-    aadhaarNumber: encrypt(personal.aadhaarNumber),
+    aadhaarNumber: "",
     voterIdNumber: encrypt(personal.voterIdNumber),
     passportNumber: encrypt(personal.passportNumber),
+    drivingLicenceNumber: encrypt(personal.drivingLicenceNumber),
   },
 
   bank: {
@@ -100,17 +107,33 @@ export const prepareSensitiveFields = (personal, bank) => ({
 });
 
 
+// Last 4 Aadhaar digits of a stored employee: aadhaarLast4, or (records
+// from before it existed) the last 4 of the old encrypted full number.
+export const storedAadhaarLast4 = (personal = {}) => {
+  if (personal.aadhaarLast4) return personal.aadhaarLast4;
+  const legacy = String(decrypt(personal.aadhaarNumber) || "").replace(/\D/g, "");
+  return legacy.length === 12 ? legacy.slice(-4) : "";
+};
+
+// Never returns a full Aadhaar number: aadhaarNumber is removed and only
+// aadhaarLast4 is sent.
+const withoutFullAadhaar = (personal = {}) => {
+  const result = { ...personal, aadhaarLast4: storedAadhaarLast4(personal) };
+  delete result.aadhaarNumber;
+  return result;
+};
+
 export const decryptPrivateFields = employee => {
   const result = employee.toObject();
 
   result.personal = {
-    ...result.personal,
+    ...withoutFullAadhaar(result.personal),
     panNumber: decrypt(result.personal?.panNumber),
-    aadhaarNumber: decrypt(
-      result.personal?.aadhaarNumber
-    ),
     voterIdNumber: decrypt(
       result.personal?.voterIdNumber
+    ),
+    drivingLicenceNumber: decrypt(
+      result.personal?.drivingLicenceNumber
     ),
     passportNumber: decrypt(
       result.personal?.passportNumber
@@ -131,11 +154,11 @@ export const decryptEmployeeSubdocuments = employee => {
   const result = employee.toObject();
 
   result.personal = {
-    ...result.personal,
+    ...withoutFullAadhaar(result.personal),
     panNumber: "",
-    aadhaarNumber: "",
     voterIdNumber: "",
     passportNumber: "",
+    drivingLicenceNumber: "",
   };
 
   result.bank = {
@@ -144,6 +167,7 @@ export const decryptEmployeeSubdocuments = employee => {
   };
 
   delete result.salary;
+  delete result.annualCtc;
 
   return result;
 };

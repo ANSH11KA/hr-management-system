@@ -33,6 +33,7 @@ test("reads the fields of an MCA certificate of incorporation", () => {
     legalName: "ACME TECHNOLOGIES PRIVATE LIMITED",
     incorporationDate: "2019-06-25",
     registeredAddress: "",
+    missing: { incorporationDate: "", registeredAddress: "The registered office address isn't on this document." },
   });
 });
 
@@ -70,5 +71,9 @@ test("returns empty strings when nothing is found", () => {
     legalName: "",
     incorporationDate: "",
     registeredAddress: "",
+    missing: {
+      incorporationDate: "The date of incorporation isn't on this document.",
+      registeredAddress: "The registered office address isn't on this document.",
+    },
   });
 });

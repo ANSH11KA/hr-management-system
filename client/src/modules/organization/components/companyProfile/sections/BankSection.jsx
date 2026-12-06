@@ -12,15 +12,18 @@ import DocumentButton from "./DocumentButton";
 import useSectionBridge from "../../../hooks/useSectionBridge";
 import {
   createBankAccount,
+  getTaxSection,
   listBankAccounts,
+  listBanks,
   lookupIfsc,
   reviewBankAccount,
   serverFieldErrors,
   updateBankAccount,
   uploadCompanyDocument,
 } from "../../../services/companyProfileService";
-import { ACCOUNT_PURPOSES, ACCOUNT_TYPES, BANK_APPROVAL, BANK_VERIFICATION, labelOf } from "../../../config/companyOptions";
+import { ACCOUNT_TYPES, BANK_APPROVAL, BANK_VERIFICATION, labelOf } from "../../../config/companyOptions";
 import { validateIfsc } from "../../../utils/companyValidators.js";
+import { bankForIfsc, findBank, gstinOptions, ifscBankError, onlyGstin, purposeLabel, purposeOptions } from "../../../utils/bankRules.js";
 
 // 04 Bank accounts (spec §4/04). Maker-checker: every add or edit is a
 // request that a second user with organization.company.approve approves.
@@ -29,6 +32,8 @@ import { validateIfsc } from "../../../utils/companyValidators.js";
 const APPROVE_PERMISSION = "organization.company.approve";
 
 const EMPTY_FORM = {
+  serialNo: "",
+  gstRegistration: "",
   holderName: "",
   ifsc: "",
   bankName: "",
@@ -58,6 +63,8 @@ const sameUser = (a, b) => Boolean(a) && Boolean(b) && String(a?._id || a) === S
 const formFromAccount = (account) => {
   const source = { ...account, ...(account.pendingChange || {}) };
   return {
+    serialNo: source.serialNo || "",
+    gstRegistration: source.gstRegistration?._id || source.gstRegistration || "",
     holderName: source.holderName || "",
     ifsc: source.ifsc || "",
     bankName: source.bankName || "",
@@ -70,19 +77,50 @@ const formFromAccount = (account) => {
   };
 };
 
-const validateForm = (form, { editing, hasProof }) => {
+const SERIAL = /^[A-Za-z0-9][A-Za-z0-9 /_.-]{0,29}$/;
+
+// Account numbers: digits only, at most 18 (blocked while typing).
+const digitsOnly = (value) => String(value || "").replace(/\D/g, "").slice(0, 18);
+
+// Bank search over ~1,400 names: names starting with the text first, then
+// names or codes containing it; at most 50 shown.
+const filterBanks = (options, typed) => {
+  const needle = String(typed || "").trim().toLowerCase();
+  if (!needle) return options.slice(0, 50);
+  const starts = [];
+  const contains = [];
+  for (const option of options) {
+    const name = option.label.toLowerCase();
+    if (name.startsWith(needle)) starts.push(option);
+    else if (name.includes(needle) || option.detail.toLowerCase().includes(needle)) contains.push(option);
+  }
+  return [...starts, ...contains].slice(0, 50);
+};
+
+// Same rules as the server (companyBankService.validateRequest).
+const validateForm = (form, { editing, hasProof, banks }) => {
   const errors = {};
+  if (!form.bankName.trim()) errors.bankName = "Choose the bank.";
+  else if (banks && !findBank(banks, form.bankName)) errors.bankName = "Choose the bank from the list.";
+
+  if (!form.serialNo.trim()) errors.serialNo = "Enter the account serial no.";
+  else if (!SERIAL.test(form.serialNo.trim())) errors.serialNo = "Use up to 30 letters, digits, spaces or / - _ .";
+  if (!form.gstRegistration) errors.gstRegistration = "Select the GSTIN this account belongs to.";
+
   if (!form.holderName.trim()) errors.holderName = "Enter the account holder name.";
 
   const ifsc = validateIfsc(form.ifsc);
   if (!ifsc.ok) errors.ifsc = ifsc.error;
   else if (!ifsc.value) errors.ifsc = "Enter the IFSC.";
+  else if (banks && ifscBankError(banks, form.bankName, ifsc.value)) errors.ifsc = ifscBankError(banks, form.bankName, ifsc.value);
 
-  const number = form.accountNumber.replace(/\s+/g, "");
-  const confirm = form.confirmAccountNumber.replace(/\s+/g, "");
+  if (form.branch.trim().length > 300) errors.branch = "Must not exceed 300 characters.";
+
+  const number = form.accountNumber;
+  const confirm = form.confirmAccountNumber;
   if (number || !editing) {
     if (!number) errors.accountNumber = "Enter the account number.";
-    else if (!/^\d{6,20}$/.test(number)) errors.accountNumber = "Account number must be 6 to 20 digits.";
+    else if (!/^\d{9,18}$/.test(number)) errors.accountNumber = "Account number must be 9 to 18 digits.";
     else if (number !== confirm) errors.confirmAccountNumber = "The account numbers don't match.";
   }
 
@@ -91,19 +129,23 @@ const validateForm = (form, { editing, hasProof }) => {
 };
 
 // Field-by-field summary of a pending change for reviewers.
-const REVIEW_FIELDS = [
+const gstinLabel = (value) => (value?.number ? `${value.number}${value.state ? ` · ${value.state}` : ""}` : value ? "Selected" : "");
+
+const reviewFields = (company) => [
+  ["serialNo", "Serial no."],
+  ["gstRegistration", "GSTIN", gstinLabel],
   ["holderName", "Holder"],
   ["accountNumberMasked", "Account number"],
-  ["ifsc", "IFSC"],
   ["bankName", "Bank"],
-  ["branch", "Branch"],
+  ["ifsc", "IFSC"],
+  ["branch", "Branch address"],
   ["accountType", "Type", (value) => labelOf(ACCOUNT_TYPES, value)],
-  ["purposes", "Purpose", (value) => (value || []).map((item) => labelOf(ACCOUNT_PURPOSES, item)).join(", ")],
+  ["purposes", "Purpose", (value) => (value || []).map((item) => purposeLabel(company, item)).join(", ")],
   ["isPrimary", "Primary", (value) => (value ? "Yes" : "No")],
   ["proofDocument", "Proof", (value) => value?.file?.originalName || (value ? "New file" : "")],
 ];
 
-function PendingChange({ account }) {
+function PendingChange({ account, company }) {
   const change = account.pendingChange;
   if (!change) return null;
 
@@ -116,7 +158,7 @@ function PendingChange({ account }) {
     );
   }
 
-  const rows = REVIEW_FIELDS.filter(([key]) => change[key] !== undefined)
+  const rows = reviewFields(company).filter(([key]) => change[key] !== undefined)
     .map(([key, label, format = (value) => value ?? ""]) => {
       const before = account.isNew ? "" : String(format(account[key]) ?? "");
       const after = String(format(change[key]) ?? "");
@@ -145,7 +187,7 @@ function PendingChange({ account }) {
   );
 }
 
-function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEdit, onReview, onError }) {
+function AccountCard({ account, company, companyId, me, canManage, canApprove, busy, onEdit, onReview, onError }) {
   const closeable = canManage && !account.isNew && account.status !== "closed";
   const verification = BANK_VERIFICATION[account.verificationStatus] || BANK_VERIFICATION.pending;
   const approval = BANK_APPROVAL[account.approvalStatus] || BANK_APPROVAL.pending_approval;
@@ -177,13 +219,24 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
           {account.branch && <span className="font-sans"> · {account.branch}</span>}
         </p>
         <p className="text-xs text-slate-500">{account.holderName}</p>
+        <p className="text-xs text-slate-500">
+          {account.serialNo ? `Serial no. ${account.serialNo}` : null}
+          {account.serialNo && account.gstRegistration ? " · " : null}
+          {account.gstRegistration?.number ? `GSTIN ${account.gstRegistration.number}` : null}
+        </p>
+        {account.missing?.length > 0 && account.status !== "closed" && (
+          <p className="mt-1 text-xs font-medium text-amber-700">
+            {account.missing.map((field) => (field === "serialNo" ? "Serial no." : "GSTIN")).join(" and ")} missing: add{" "}
+            {account.missing.length > 1 ? "them" : "it"} at the next edit.
+          </p>
+        )}
       </div>
 
       {account.purposes?.length > 0 && (
         <ul className="flex flex-wrap gap-2" aria-label="Purpose">
           {account.purposes.map((purpose) => (
             <li key={purpose} className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700">
-              {labelOf(ACCOUNT_PURPOSES, purpose)}
+              {purposeLabel(company, purpose)}
             </li>
           ))}
         </ul>
@@ -192,9 +245,14 @@ function AccountCard({ account, companyId, me, canManage, canApprove, busy, onEd
       <div className="flex flex-wrap gap-2">
         <StatusBadge value={account.approvalStatus} label={approval.label} tone={approval.tone} />
         {!account.isNew && <StatusBadge value={account.verificationStatus} label={verification.label} tone={verification.tone} />}
+        {(account.ifscUnconfirmed || account.pendingChange?.ifscUnconfirmed) && (
+          <span title="The IFSC lookup was unavailable when this was saved, so the IFSC wasn't matched to the bank. Edit and save again to check it.">
+            <StatusBadge value="ifsc_unconfirmed" label="IFSC not confirmed" tone="warn" />
+          </span>
+        )}
       </div>
 
-      <PendingChange account={account} />
+      <PendingChange account={account} company={company} />
 
       <div className="text-xs text-slate-500">
         {account.requestedBy && pending && (
@@ -309,18 +367,33 @@ export default function BankSection({ company, setDirty, registerActions, onComp
   const [form, setForm] = useState(EMPTY_FORM);
   const [proofFile, setProofFile] = useState(null);
   const [errors, setErrors] = useState({});
+  // A lookup failure only (the branch address itself goes into its field).
   const [ifscHint, setIfscHint] = useState(null);
+  // The branch address the IFSC lookup filled: shown with a green tick
+  // until it's edited.
+  const [branchFromLookup, setBranchFromLookup] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // The bundled bank list and the company's GSTIN registrations.
+  const [banks, setBanks] = useState(null);
+  const [gstins, setGstins] = useState([]);
 
   useEffect(() => {
     let ignore = false;
     listBankAccounts(company._id)
       .then((items) => !ignore && setAccounts(items))
       .catch((error) => !ignore && setLoadError(errMsg(error)));
+    listBanks()
+      .then((items) => !ignore && setBanks(items))
+      .catch(() => !ignore && setBanks(null));
+    getTaxSection(company._id)
+      .then((data) => !ignore && setGstins((data.registrations || []).filter((item) => item.type === "gstin")))
+      .catch(() => {});
     return () => {
       ignore = true;
     };
   }, [company._id]);
+
+  const bankOptions = useMemo(() => (banks || []).map((bank) => ({ value: bank.name, label: bank.name, detail: bank.codes.join(", ") })), [banks]);
 
   const editingAccount = editor?.mode === "edit" ? editor.account : null;
   const initialForm = editingAccount ? formFromAccount(editingAccount) : EMPTY_FORM;
@@ -333,15 +406,20 @@ export default function BankSection({ company, setDirty, registerActions, onComp
     setProofFile(null);
     setErrors({});
     setIfscHint(null);
+    setBranchFromLookup("");
   };
 
   const openEditor = (account) => {
     setNotice(null);
     setEditor(account ? { mode: "edit", account } : { mode: "new" });
-    setForm(account ? formFromAccount(account) : EMPTY_FORM);
+    const next = account ? formFromAccount(account) : { ...EMPTY_FORM };
+    // The company's only GSTIN is selected automatically.
+    if (!next.gstRegistration) next.gstRegistration = onlyGstin(gstins);
+    setForm(next);
     setProofFile(null);
     setErrors({});
     setIfscHint(null);
+    setBranchFromLookup("");
   };
 
   const setField = (name, value) => {
@@ -362,16 +440,19 @@ export default function BankSection({ company, setDirty, registerActions, onComp
 
     let ignore = false;
     const timer = setTimeout(() => {
-      setIfscHint({ tone: undefined, text: "Looking up the branch…" });
       lookupIfsc(check.value)
         .then((result) => {
           if (ignore) return;
-          setForm((current) =>
-            current.ifsc.trim().toUpperCase() === check.value
-              ? { ...current, bankName: result.bank || current.bankName, branch: result.branch || current.branch }
-              : current
-          );
-          setIfscHint({ tone: "ok", text: [result.bank, result.branch, result.city].filter(Boolean).join(" · ") });
+          const address = result.branchAddress || [result.branch, result.city, result.state].filter(Boolean).join(", ");
+          setForm((current) => {
+            if (current.ifsc.trim().toUpperCase() !== check.value) return current;
+            // The full branch address goes into its field (editable). An
+            // empty bank is filled from the IFSC's code.
+            const bank = current.bankName || bankForIfsc(banks, check.value)?.name || "";
+            return { ...current, bankName: bank, branch: address || current.branch };
+          });
+          if (address) setBranchFromLookup(address);
+          setErrors((current) => ({ ...current, branch: undefined }));
         })
         .catch((error) => {
           if (!ignore) setIfscHint({ tone: "warn", text: errMsg(error) });
@@ -382,7 +463,7 @@ export default function BankSection({ company, setDirty, registerActions, onComp
       ignore = true;
       clearTimeout(timer);
     };
-  }, [ifscValue, editor]);
+  }, [ifscValue, editor, banks]);
 
   const replaceAccount = (account) =>
     setAccounts((current) => {
@@ -394,7 +475,7 @@ export default function BankSection({ company, setDirty, registerActions, onComp
     });
 
   const submit = async () => {
-    const validation = validateForm(form, { editing: Boolean(editingAccount), hasProof: Boolean(proofFile || existingProof) });
+    const validation = validateForm(form, { editing: Boolean(editingAccount), hasProof: Boolean(proofFile || existingProof), banks });
     if (Object.keys(validation).length) {
       setErrors(validation);
       throw new Error("Please fix the highlighted fields.");
@@ -409,12 +490,14 @@ export default function BankSection({ company, setDirty, registerActions, onComp
       }
 
       const payload = {
+        serialNo: form.serialNo.trim(),
+        gstRegistration: form.gstRegistration,
         holderName: form.holderName.trim(),
         ifsc: ifscValue,
         bankName: form.bankName.trim(),
         branch: form.branch.trim(),
-        accountNumber: form.accountNumber.replace(/\s+/g, ""),
-        confirmAccountNumber: form.confirmAccountNumber.replace(/\s+/g, ""),
+        accountNumber: form.accountNumber,
+        confirmAccountNumber: form.confirmAccountNumber,
         accountType: form.accountType,
         isPrimary: form.isPrimary,
         purposes: form.purposes,
@@ -525,6 +608,7 @@ Reason:`,
             <AccountCard
               key={account._id}
               account={account}
+              company={company}
               companyId={company._id}
               me={me}
               canManage={canManage}
@@ -590,13 +674,70 @@ Reason:`,
           </div>
 
 
+          {/* Row 1: bank, serial no., primary. Row 2: proof, GSTIN. */}
           <FieldGrid>
             <FormField
-              field={{ name: "holderName", label: "Account holder name", required: true, maxLength: 120 }}
-              value={form.holderName}
-              error={errors.holderName}
+              field={{
+                name: "bankName",
+                label: "Bank name",
+                kind: "combobox",
+                size: "l",
+                required: true,
+                maxLength: 120,
+                options: bankOptions,
+                filter: filterBanks,
+                placeholder: banks ? "Search banks" : "Loading banks…",
+                noOptionsText: "No bank by that name.",
+                emptyText: "No bank by that name.",
+              }}
+              value={form.bankName}
+              error={errors.bankName}
+              onChange={(name, value) => {
+                setField(name, value);
+                setErrors((current) => ({ ...current, ifsc: undefined }));
+              }}
+            />
+            <FormField
+              field={{ name: "serialNo", label: "Account serial no.", size: "s", required: true, maxLength: 30, hint: "Your company's own number." }}
+              value={form.serialNo}
+              error={errors.serialNo}
               onChange={setField}
             />
+            <FormField
+              field={{ name: "isPrimary", label: "Primary account", kind: "checkbox", size: "m", hint: "Only one account can be primary." }}
+              value={form.isPrimary}
+              onChange={setField}
+            />
+          </FieldGrid>
+
+          <FieldGrid>
+            <FormField
+              field={{ name: "proofDocument", label: "Cancelled cheque or bank letter", kind: "file", required: true, size: "l" }}
+              value={proofFile || storedFile(existingProof)}
+              error={errors.proofDocument}
+              fileProps={{ compact: true }}
+              onChange={(name, file) => {
+                setProofFile(file);
+                setErrors((current) => ({ ...current, proofDocument: undefined }));
+              }}
+            />
+            <FormField
+              field={{
+                name: "gstRegistration",
+                label: "GSTIN",
+                kind: "select",
+                size: "l",
+                required: true,
+                options: gstinOptions(gstins),
+                hint: gstins.length ? undefined : "Add the company's GSTIN under Tax registrations first.",
+              }}
+              value={form.gstRegistration}
+              error={errors.gstRegistration}
+              onChange={setField}
+            />
+          </FieldGrid>
+
+          <FieldGrid>
             <FormField
               field={{
                 name: "ifsc",
@@ -612,15 +753,28 @@ Reason:`,
               error={errors.ifsc}
               onChange={(name, value) => {
                 setIfscHint(null);
-                setField(name, value.toUpperCase());
+                const ifsc = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+                setField(name, ifsc);
+                const mismatch = banks && ifsc.length >= 4 ? ifscBankError(banks, form.bankName, ifsc) : "";
+                if (mismatch) setErrors((current) => ({ ...current, ifsc: mismatch }));
               }}
             />
             <FormField
-              field={{ name: "bankName", label: "Bank name", maxLength: 120 }}
-              value={form.bankName}
+              field={{ name: "branch", label: "Branch address", rule: "longAddress", kind: "textarea", size: "xl", rows: 3, maxLength: 300 }}
+              value={form.branch}
+              error={errors.branch}
+              mark={branchFromLookup && form.branch === branchFromLookup ? { state: "verified", source: "IFSC lookup" } : undefined}
               onChange={setField}
             />
-            <FormField field={{ name: "branch", label: "Branch", maxLength: 120 }} value={form.branch} onChange={setField} />
+          </FieldGrid>
+
+          <FieldGrid>
+            <FormField
+              field={{ name: "holderName", label: "Account holder name", rule: "orgName", required: true, maxLength: 120 }}
+              value={form.holderName}
+              error={errors.holderName}
+              onChange={setField}
+            />
             <FormField
               field={{
                 name: "accountNumber",
@@ -633,7 +787,7 @@ Reason:`,
               }}
               value={form.accountNumber}
               error={errors.accountNumber}
-              onChange={setField}
+              onChange={(name, value) => setField(name, digitsOnly(value))}
             />
             <FormField
               field={{
@@ -646,7 +800,7 @@ Reason:`,
               }}
               value={form.confirmAccountNumber}
               error={errors.confirmAccountNumber}
-              onChange={setField}
+              onChange={(name, value) => setField(name, digitsOnly(value))}
             />
             <FormField
               field={{ name: "accountType", label: "Account type", kind: "select", required: true, options: ACCOUNT_TYPES }}
@@ -655,25 +809,17 @@ Reason:`,
               onChange={setField}
             />
             <FormField
-              field={{ name: "isPrimary", label: "Primary account", kind: "checkbox", hint: "Only one account can be primary." }}
-              value={form.isPrimary}
-              onChange={setField}
-            />
-            <FormField
-              field={{ name: "purposes", label: "Purpose", kind: "chips", options: ACCOUNT_PURPOSES, fullWidth: true }}
+              field={{
+                name: "purposes",
+                label: "Purpose",
+                kind: "chips",
+                options: purposeOptions(company, editingAccount?.purposes || []),
+                fullWidth: true,
+                hint: "The list is set in 09 Settings.",
+              }}
               value={form.purposes}
               error={errors.purposes}
               onChange={setField}
-            />
-            <FormField
-              field={{ name: "proofDocument", label: "Cancelled cheque or bank letter", kind: "file", required: true, fullWidth: true }}
-              value={proofFile || storedFile(existingProof)}
-              error={errors.proofDocument}
-              fileProps={{ compact: true }}
-              onChange={(name, file) => {
-                setProofFile(file);
-                setErrors((current) => ({ ...current, proofDocument: undefined }));
-              }}
             />
           </FieldGrid>
 

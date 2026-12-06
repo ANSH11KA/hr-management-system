@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { chainHasReviewer } from "../../employees/services/reviewerChain.js";
 
 import LeaveRequest from "../models/LeaveRequest.js";
 
@@ -109,8 +110,10 @@ export const getSubordinateIds = async (managerId) => {
 //   - nobody reviews their own leave (HR included);
 //   - an HR applicant (applicantIsHr: can see everyone's leave) is reviewed
 //     by their manager (directly or further up), or by another HR user
-//     when they have no active manager; other HR users can't approve the
-//     leave of an HR colleague who has a manager;
+//     when nobody in their chain can review (applicantHasManager false: no
+//     active manager, or only ones without leave.review, e.g. an
+//     employee-role account); other HR users can't approve the leave of an
+//     HR colleague whose chain has a reviewer;
 //   - otherwise HR reviews anyone's;
 //   - a manager reviews leave of their direct and indirect reports, so a
 //     manager's own leave goes to their manager (or HR if they have none).
@@ -181,14 +184,15 @@ export const previewLeaveRequest = async ({ employeeId, leaveType, startDate, en
 };
 
 // Who the applicant is, for assertCanReviewLeave: an HR user (can see
-// everyone's leave) and whether they have an active manager.
+// everyone's leave) and whether someone in their manager chain can review
+// leave (chainHasReviewer); if nobody can, it escalates to HR.
 export const leaveApplicantContext = async (employeeId, session = null) => {
-  const employee = await Employee.findById(employeeId).select("user manager").session(session).lean();
-  const manager = employee?.manager
-    ? await Employee.findOne({ _id: employee.manager, employmentStatus: { $in: ["active", "probation"] } }).select("_id").session(session).lean()
-    : null;
+  const employee = await Employee.findById(employeeId).select("user").session(session).lean();
   const permissions = employee?.user ? await getUserPermissionCodes(employee.user) : [];
-  return { applicantIsHr: permissions.includes("leave.org.read"), applicantHasManager: Boolean(manager) };
+  const applicantIsHr = permissions.includes("leave.org.read");
+  // Only an HR applicant's rule depends on the chain.
+  const applicantHasManager = applicantIsHr ? await chainHasReviewer(employeeId, "leave.review", { session }) : false;
+  return { applicantIsHr, applicantHasManager };
 };
 
 // The reviewer's reports, when the rule needs them: always for a manager;

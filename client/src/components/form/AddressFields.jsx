@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from "react";
 
 import api, { errMsg } from "../../api";
 import FormField, { FieldGrid } from "./FormField";
+import { RULES, withLabel } from "../../shared/fieldRules.js";
 import {
   LOCALITY_SOURCE_LABELS,
+  PLACE_FIELDS,
+  cityForDistrict,
   filterLocalities,
   officeSuggestions,
   officesFor,
@@ -65,6 +68,8 @@ const fetchLocalities = (pin) => {
   return request;
 };
 
+const PLACE_LABELS = { country: "Country", state: "State", district: "District", locality: "Locality", city: "City" };
+
 const isIndia = (country) => !country || /^india$/i.test(String(country).trim());
 const validPin = (pin) => /^[1-9]\d{5}$/.test(String(pin || "").trim());
 
@@ -78,6 +83,8 @@ export default function AddressFields({
   onLookup,
   optional = false,
   lineMaxLength = 200,
+  // (key) => extra FormField props, e.g. { onBlur, mark }
+  fieldProps = () => ({}),
 }) {
   const pin = String(value.pin || "").trim();
   const wantsLookup = !readOnly && isIndia(value.country) && validPin(pin);
@@ -157,16 +164,55 @@ export default function AddressFields({
     ? "PIN lookup isn't available on this server. Type the address by hand."
     : pinResult?.error || "";
 
+  // Names from the PIN directory (state, districts, post offices) are
+  // accepted as they are: a few contain digits ("R K Puram Sect12",
+  // "24 Paraganas North").
+  const directoryNames = new Set(
+    [lookup?.state, ...(lookup?.districts || []), ...(lookup?.offices || []).map((office) => office.name), ...(suggested?.pin === pin ? suggested.items.map((item) => item.name) : [])]
+      .filter(Boolean)
+      .map((name) => String(name).trim().toUpperCase())
+  );
+  const fromDirectory = (text) => directoryNames.has(String(text || "").trim().toUpperCase());
+
+  // Place fields checked when focus leaves them (the form's own error wins).
+  const [placeErrors, setPlaceErrors] = useState({});
+  const checkPlace = (field) => {
+    const text = value[field] || "";
+    const message = fromDirectory(text) ? "" : withLabel(RULES.place, PLACE_LABELS[field]).check(text);
+    setPlaceErrors((current) => (current[field] === message ? current : { ...current, [field]: message }));
+  };
+  const placeProps = (field) => ({
+    ...fieldProps(field),
+    error: error(field) || placeErrors[field] || undefined,
+    onBlur: (name) => {
+      checkPlace(field);
+      fieldProps(field).onBlur?.(name);
+    },
+  });
+
   // A hand edit: the field is the user's from now on.
-  const edit = (field, fieldValue) => {
+  const edit = (field, typed) => {
+    // Letters only in place fields (directory names are kept as they are).
+    const fieldValue = PLACE_FIELDS.includes(field) && !fromDirectory(typed) ? RULES.place.clean(typed) : typed;
+    if (placeErrors[field]) setPlaceErrors((current) => ({ ...current, [field]: "" }));
     onChange(field, fieldValue);
-    if (autoFilled.has(field)) {
-      setAutoFilled((set) => {
-        const next = new Set(set);
-        next.delete(field);
-        return next;
+    const auto = new Set(autoFilled);
+    auto.delete(field);
+
+    // City follows the district (unless the user typed a city).
+    if (field === "district") {
+      const city = cityForDistrict({
+        city: value.city,
+        previousDistrict: value.district,
+        district: fieldValue,
+        cityAuto: autoFilled.has("city"),
       });
+      if (city !== null) {
+        onChange("city", city);
+        auto.add("city");
+      }
     }
+    if (auto.size !== autoFilled.size || [...auto].some((item) => !autoFilled.has(item))) setAutoFilled(auto);
   };
 
   const id = (field) => `${idPrefix}-${field}`;
@@ -205,20 +251,21 @@ export default function AddressFields({
         }}
         value={value.pin}
         error={error("pin")}
+        {...fieldProps("pin")}
         onChange={(name, fieldValue) => edit(name, fieldValue.trim())}
       />
       <FormField
         id={id("country")}
         field={{ name: "country", label: "Country", maxLength: 100, readOnly }}
         value={value.country}
-        error={error("country")}
+        {...placeProps("country")}
         onChange={edit}
       />
       <FormField
         id={id("state")}
         field={{ name: "state", label: "State", maxLength: 100, readOnly }}
         value={value.state}
-        error={error("state")}
+        {...placeProps("state")}
         onChange={edit}
       />
       {districts.length > 1 && !readOnly ? (
@@ -234,7 +281,7 @@ export default function AddressFields({
             hint: "This PIN covers more than one district.",
           }}
           value={value.district}
-          error={error("district")}
+        {...placeProps("district")}
           onChange={edit}
         />
       ) : (
@@ -242,7 +289,7 @@ export default function AddressFields({
           id={id("district")}
           field={{ name: "district", label: "District", maxLength: 100, readOnly }}
           value={value.district}
-          error={error("district")}
+        {...placeProps("district")}
           onChange={edit}
         />
       )}
@@ -262,28 +309,30 @@ export default function AddressFields({
           noOptionsText: "No suggestions for this PIN yet. Type the locality.",
         }}
         value={value.locality}
-        error={error("locality")}
+        {...placeProps("locality")}
         onChange={edit}
       />
       <FormField
         id={id("city")}
         field={{ name: "city", label: "City", maxLength: 100, readOnly }}
         value={value.city}
-        error={error("city")}
+        {...placeProps("city")}
         onChange={edit}
       />
       <FormField
         id={id("line1")}
-        field={{ name: "line1", label: "Address line 1", required: !optional, fullWidth: true, maxLength: lineMaxLength, readOnly }}
+        field={{ name: "line1", label: "Address line 1", rule: "address", required: !optional, fullWidth: true, maxLength: lineMaxLength, readOnly }}
         value={value.line1}
         error={error("line1")}
+        {...fieldProps("line1")}
         onChange={edit}
       />
       <FormField
         id={id("line2")}
-        field={{ name: "line2", label: "Address line 2", fullWidth: true, maxLength: lineMaxLength, readOnly }}
+        field={{ name: "line2", label: "Address line 2", rule: "address", fullWidth: true, maxLength: lineMaxLength, readOnly }}
         value={value.line2}
         error={error("line2")}
+        {...fieldProps("line2")}
         onChange={edit}
       />
     </FieldGrid>

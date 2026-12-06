@@ -1,4 +1,6 @@
-﻿export const isStr = value => typeof value === "string";
+﻿import { moveAadhaarInput } from "./aadhaar.js";
+
+export const isStr = value => typeof value === "string";
 
 export const hasOwn = (object, key) =>
   Object.prototype.hasOwnProperty.call(object, key);
@@ -42,18 +44,22 @@ export const parseArray = value => {
   }
 };
 
+// Aadhaar input (aadhaarLast4, or the older aadhaarNumber key) ends up in
+// aadhaarLast4, still raw; validateProfile / validateIdentity check it and
+// prepareSensitiveFields keeps only the last 4 digits (utils/aadhaar.js).
 export const normalizePersonal = personal => ({
-  ...personal,
+  ...moveAadhaarInput(personal),
   firstName: cleanText(personal.firstName),
   middleName: cleanText(personal.middleName),
   lastName: cleanText(personal.lastName),
   panNumber: cleanText(personal.panNumber).toUpperCase(),
-  aadhaarNumber: cleanText(personal.aadhaarNumber)
-    .replace(/\s/g, ""),
   voterIdNumber: cleanText(personal.voterIdNumber)
     .toUpperCase(),
   passportNumber: cleanText(personal.passportNumber)
     .toUpperCase(),
+  drivingLicenceNumber: cleanText(personal.drivingLicenceNumber)
+    .toUpperCase()
+    .replace(/[\s-]/g, ""),
 });
 
 export const normalizeBank = bank => ({
@@ -68,7 +74,7 @@ export const normalizeBank = bank => ({
 });
 
 export const normalizePersonalPatch = personal => {
-  const result = { ...personal };
+  const result = moveAadhaarInput(personal);
 
   for (const key of ["firstName", "middleName", "lastName"]) {
     if (hasOwn(personal, key)) {
@@ -78,11 +84,6 @@ export const normalizePersonalPatch = personal => {
 
   if (hasOwn(personal, "panNumber")) {
     result.panNumber = cleanText(personal.panNumber).toUpperCase();
-  }
-
-  if (hasOwn(personal, "aadhaarNumber")) {
-    result.aadhaarNumber = cleanText(personal.aadhaarNumber)
-      .replace(/\s/g, "");
   }
 
   if (hasOwn(personal, "voterIdNumber")) {

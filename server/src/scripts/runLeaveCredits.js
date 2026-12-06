@@ -15,10 +15,8 @@
 // scheduled yet. Safe to run more than once: credits are idempotent per
 // employee + month and per attendance day.
 import "../config/dns.js";
-import "dotenv/config";
-import mongoose from "mongoose";
-
-import { connectDB } from "../config/db.js";
+import "../config/loadEnv.js";
+import { runScript } from "../config/runScript.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../modules/leave/services/leavePolicyService.js";
 import { isValidDateStr } from "../shared/utils/time.js";
 
@@ -31,12 +29,21 @@ const dryRun = process.argv.includes("--dry-run");
 const only = argValue("--only");
 const since = argValue("--since");
 
-const main = async () => {
-  if (only !== null && !["el", "comp-off"].includes(only)) throw new Error("--only must be el or comp-off.");
-  if (since !== null && !isValidDateStr(since)) throw new Error("--since needs a date as YYYY-MM-DD.");
-  if (!process.env.MONGO_URI) throw new Error("MONGO_URI is not configured.");
-  await connectDB();
+// Checked before connecting.
+const argError =
+  only !== null && !["el", "comp-off"].includes(only)
+    ? "--only must be el or comp-off."
+    : since !== null && !isValidDateStr(since)
+      ? "--since needs a date as YYYY-MM-DD."
+      : !process.env.MONGO_URI
+        ? "MONGO_URI is not configured."
+        : "";
+if (argError) {
+  console.error(argError);
+  process.exit(1);
+}
 
+const main = async () => {
   if (only !== "comp-off") {
     const el = await runMonthlyCreditJob({ dryRun });
     console.log(el.skipped ? `Monthly EL: skipped. ${el.skipped}` : `Monthly EL${dryRun ? " [dry run]" : ""}: ${el.credits} credit(s) for ${el.employees} employee(s).`);
@@ -50,11 +57,4 @@ const main = async () => {
   }
 };
 
-try {
-  await main();
-} catch (error) {
-  console.error("Leave credit jobs failed:", error);
-  process.exitCode = 1;
-} finally {
-  await mongoose.disconnect();
-}
+await runScript("Leave credit jobs", main);

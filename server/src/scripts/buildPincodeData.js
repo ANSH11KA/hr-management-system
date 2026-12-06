@@ -24,7 +24,7 @@
 //       data file instead of rebuilding it.
 //
 // The output is written as JSON, gzipped when larger than 5 MB.
-import "dotenv/config";
+import "../config/loadEnv.js";
 import { existsSync } from "node:fs";
 import { readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { gunzipSync, gzipSync } from "node:zlib";

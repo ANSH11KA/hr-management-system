@@ -1,7 +1,7 @@
 
 // app.js
 import "./config/dns.js";
-import "dotenv/config";
+import "./config/loadEnv.js";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -61,6 +61,35 @@ app.use(
     legacyHeaders: false,
     message: {
       message: "Too many login attempts. Please try again in 15 minutes.",
+    },
+  })
+);
+
+// Invite links: looking up or using a token, per IP.
+app.use(
+  "/api/auth/invite",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      message: "Too many attempts. Please try again in 15 minutes.",
+    },
+  })
+);
+
+// DSC secret reveals ask for the user's password again: limit wrong tries.
+app.use(
+  "/api/organization/companies/:id/dscs/:dscId/reveal",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    skipSuccessfulRequests: true,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      message: "Too many attempts. Please try again in 15 minutes.",
     },
   })
 );

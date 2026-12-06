@@ -8,6 +8,7 @@ import {
 
 import * as auth from "../modules/auth/controllers/auth.js";
 import * as emp from "../modules/employees/controllers/employee.js";
+import * as employeeDraft from "../modules/employees/controllers/employeeDraft.js";
 import * as att from "../modules/attendance/controllers/attendance.js";
 import * as holiday from "../modules/attendance/controllers/holiday.js";
 import * as shift from "../modules/attendance/controllers/shift.js";
@@ -74,9 +75,24 @@ r.post("/auth/login", auth.login);
 r.post("/auth/manager-login", auth.managerLogin);
 r.get("/auth/me", protect, auth.me);
 
+// Set a password from an invite link (public, rate limited in app.js)
+r.get("/auth/invite/:token", auth.inviteInfo);
+r.post("/auth/invite/:token", auth.acceptInvite);
+
 // =====================================
 // EMPLOYEE MANAGEMENT
 // =====================================
+
+// Create employee drafts (autosaved form; employee.create)
+const createsEmployees = requirePermission("employee.create");
+r.get("/employee-drafts", protect, createsEmployees, employeeDraft.list);
+r.post("/employee-drafts", protect, createsEmployees, employeeDraft.create);
+r.get("/employee-drafts/:id", protect, createsEmployees, employeeDraft.get);
+r.put("/employee-drafts/:id", protect, createsEmployees, employeeDraft.save);
+r.delete("/employee-drafts/:id", protect, createsEmployees, employeeDraft.remove);
+
+// New set-password link for an employee who hasn't used theirs
+r.post("/employees/:id/invite", protect, createsEmployees, emp.regenerateInvite);
 
 // Permissions, not roles (defaults in modules/users/permissionDefaults.js
 // keep what each role could do before). Data scope stays in the
@@ -895,7 +911,19 @@ r.get(
 // 04 Bank accounts: maker-checker. Submitting needs manage; approving,
 // rejecting and verifying need organization.company.approve, and the
 // service refuses a reviewer who submitted the change.
-r.get("/organization/ifsc/:ifsc", protect, hrOnly, manageCompany, companyProfile.ifscLookup);
+// IFSC lookup: company bank accounts, and employee bank details on Create employee.
+r.get(
+  "/organization/ifsc/:ifsc",
+  protect,
+  requireAnyPermission("organization.company.manage", "employee.create"),
+  companyProfile.ifscLookup
+);
+r.get(
+  "/organization/banks",
+  protect,
+  requireAnyPermission("organization.company.manage", "employee.create"),
+  companyProfile.listBanks
+);
 // Any signed-in user: the address form also serves employee and location addresses.
 r.get("/organization/pincode/:pin", protect, companyProfile.pincodeLookup);
 r.get("/organization/pincode/:pin/localities", protect, companyProfile.pincodeLocalities);
@@ -955,6 +983,27 @@ r.put("/organization/companies/:id/portals", protect, hrOnly, manageCompany, com
 // 06 Signatories, 07 Contact, 09 Settings.
 r.get("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.getSignatories);
 r.put("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.saveSignatories);
+// DSC secrets: dsc.secret.read (nobody by default; grantPermission.js) and
+// the user's password again; every reveal is audited.
+r.post(
+  "/organization/companies/:id/dscs/:dscId/reveal",
+  protect,
+  hrOnly,
+  manageCompany,
+  requirePermission("dsc.secret.read"),
+  companyProfile.revealDscSecret
+);
+r.post("/organization/companies/:id/dscs/:dscId/clear-download-key", protect, hrOnly, manageCompany, companyProfile.clearDscDownloadKey);
+// DSC custody: HR issues, cancels a pending issue, accepts a return.
+r.post("/organization/companies/:id/dscs/:dscId/issue", protect, hrOnly, manageCompany, companyProfile.issueDsc);
+r.post("/organization/companies/:id/dscs/:dscId/cancel-issue", protect, hrOnly, manageCompany, companyProfile.cancelDscIssue);
+r.post("/organization/companies/:id/dscs/:dscId/accept-return", protect, hrOnly, manageCompany, companyProfile.acceptDscReturn);
+// My DSCs: the employee accepts or declines an issue, and returns a DSC.
+const ownDscs = requirePermission("dsc.own.manage");
+r.get("/dscs/me", protect, ownDscs, requireEmployeeProfile, companyProfile.myDscs);
+r.post("/dscs/:dscId/accept", protect, ownDscs, requireEmployeeProfile, companyProfile.acceptMyDsc);
+r.post("/dscs/:dscId/decline", protect, ownDscs, requireEmployeeProfile, companyProfile.declineMyDsc);
+r.post("/dscs/:dscId/return", protect, ownDscs, requireEmployeeProfile, companyProfile.returnMyDsc);
 r.put("/organization/companies/:id/contact", protect, hrOnly, manageCompany, companyProfile.saveContact);
 r.put("/organization/companies/:id/settings", protect, hrOnly, manageCompany, companyProfile.saveSettings);
 
