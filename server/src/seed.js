@@ -5,9 +5,11 @@
 //
 //   npm run seed                 asks you to type the database name before deleting
 //   npm run seed -- --yes        skips the question (still prints what it will delete)
-//   NODE_ENV=production          refused unless you also pass --force
+//   NODE_ENV=production, or the production database (npm run prod -- src/seed.js),
+//                                refused unless you also pass --force
+//   Runs against hrms_dev by default (config/loadEnv.js).
 import "./config/dns.js";
-import "dotenv/config";
+import "./config/loadEnv.js";
 import readline from "node:readline/promises";
 import { assertConnectedDatabase, assertDatabaseBeforeConnect } from "./config/dbGuard.js";
 import bcrypt from "bcryptjs";
@@ -22,8 +24,8 @@ const args = process.argv.slice(2);
 const force = args.includes("--force");
 const yes = args.includes("--yes");
 
-if (process.env.NODE_ENV === "production" && !force) {
-  console.error("Refusing to seed: NODE_ENV is production. Pass --force only if you really mean it.");
+if ((process.env.NODE_ENV === "production" || process.env.HRMS_TARGET === "production") && !force) {
+  console.error("Refusing to seed the production database. Pass --force only if you really mean it.");
   process.exit(1);
 }
 

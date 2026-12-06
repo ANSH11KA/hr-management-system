@@ -1,6 +1,6 @@
 
 import "../config/dns.js";
-import "dotenv/config";
+import "../config/loadEnv.js";
 import mongoose from "mongoose";
 
 import { connectDB } from "../config/db.js";

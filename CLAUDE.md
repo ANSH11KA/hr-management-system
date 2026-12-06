@@ -13,11 +13,17 @@ Full-stack HRMS (employees, attendance, daily activity reports, leave, tasks, pa
 
 ```bash
 # server/
-npm run dev                # nodemon, http://localhost:5000, dev database hrms_dev (see Environment)
+# Every command below uses the dev database hrms_dev (.env.development.local), unless noted.
+npm run dev                # nodemon, http://localhost:5000
 npm start
 npm run seed               # DESTRUCTIVE: wipes users/employees/attendance/DARs/leaves, then creates demo users
-                           # prompts for the DB name; `npm run seed -- --yes` skips the prompt; refuses in production without --force
+                           # prompts for the DB name; `npm run seed -- --yes` skips the prompt; refuses production without --force
 npm run init:permissions   # upserts the Permission/Role catalogue (src/scripts/initializePermissions.js)
+npm run migrate:aadhaar    # keep only the last 4 Aadhaar digits (-- --dry-run first)
+
+# PRODUCTION (asks you to type the database name first; see Environment)
+npm run dev:prod                          # the API on the production database
+npm run prod -- src/scripts/<script>.js   # a script on production, e.g. src/scripts/migrateAadhaarLast4.js --dry-run
 npm test                   # node --test test/*.test.js (server/test/)
 npm run smoke:dev          # API smoke test (scripts-dev/smoke.mjs) against hrms_dev only; needs npm run dev running; writes test data to hrms_dev
 
@@ -65,9 +71,13 @@ The server has a `node --test` suite in `server/test/`. The client has no tests.
 
 ### Environment
 
-`server/.env` (see `.env.example`): `PORT`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (comma-separated allowed origins; `localhost:5173` is added automatically outside production), `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS`, `EMPLOYEE_DATA_KEY` (base64 32-byte key used to encrypt sensitive employee fields in `modules/employees/utils/employeeEncryption.js`).
+Both server env files are git-ignored and have the same keys (see `.env.example`): `PORT`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (comma-separated allowed origins; `localhost:5173` is added automatically outside production), `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS`, `EMPLOYEE_DATA_KEY` (base64 32-byte key used to encrypt sensitive employee fields in `modules/employees/utils/employeeEncryption.js`).
 
-`server/.env.development.local` (git-ignored): `MONGO_URI` for the same cluster with database `hrms_dev`, and `EXPECTED_DB_NAME=hrms_dev`. `npm run dev` loads it first (`node --env-file`), then `.env` for everything else. To run a script against the dev database: `node --env-file=.env.development.local src/scripts/<script>.js` (or `src/seed.js --yes`). Every process that connects prints the database name first and refuses to connect if `EXPECTED_DB_NAME` is set and differs (`src/config/dbGuard.js`); production sets no `EXPECTED_DB_NAME`.
+- `server/.env.development.local`: the **default** for every local process (`npm run dev`, `npm start`, the seed, every script). Database `hrms_dev`, `EXPECTED_DB_NAME=hrms_dev`, its own `JWT_SECRET`; `EMPLOYEE_DATA_KEY` / `COMPANY_DATA_KEY` are the production ones (the dev data is encrypted with them).
+- `server/.env.production.local`: production (database `hrms`). Loaded only through `npm run dev:prod` or `npm run prod -- <script>` (`scripts-dev/prod.mjs`), which print the database name and ask you to type it; anything else that asks for production is refused. The seed refuses production even then, unless `--force`.
+- There is no `server/.env`. Loading is in `src/config/loadEnv.js` (rules in `envTarget.js`), imported first by `app.js`, `seed.js` and every script. When `MONGO_URI` is already in the environment (Render), no file is loaded.
+
+Every process that connects prints the database name first and refuses to connect if `EXPECTED_DB_NAME` is set and differs (`src/config/dbGuard.js`).
 
 `client/.env`: `VITE_API_URL` (e.g. `http://localhost:5000/api`). Embedded at build time; restart Vite after changes.
 

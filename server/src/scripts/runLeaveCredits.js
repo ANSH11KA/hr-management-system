@@ -15,7 +15,7 @@
 // scheduled yet. Safe to run more than once: credits are idempotent per
 // employee + month and per attendance day.
 import "../config/dns.js";
-import "dotenv/config";
+import "../config/loadEnv.js";
 import mongoose from "mongoose";
 
 import { connectDB } from "../config/db.js";

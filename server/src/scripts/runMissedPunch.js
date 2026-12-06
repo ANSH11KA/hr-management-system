@@ -8,7 +8,7 @@
 // Meant to run once a day after midnight IST (e.g. a Render Cron Job); not
 // scheduled yet. Safe to run more than once: flagged records are skipped.
 import "../config/dns.js";
-import "dotenv/config";
+import "../config/loadEnv.js";
 import mongoose from "mongoose";
 
 import { connectDB } from "../config/db.js";

@@ -8,7 +8,7 @@
 //    assigns them to it. Otherwise lists them; they keep applying to
 //    everyone until HR edits each one and picks a company.
 import "../config/dns.js";
-import "dotenv/config";
+import "../config/loadEnv.js";
 import mongoose from "mongoose";
 
 import { connectDB } from "../config/db.js";

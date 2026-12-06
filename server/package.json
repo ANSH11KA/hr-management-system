@@ -5,7 +5,9 @@
   "main": "src/app.js",
   "type": "module",
   "scripts": {
-    "dev": "nodemon --exec \"node --env-file=.env.development.local\" src/app.js",
+    "dev": "nodemon src/app.js",
+    "dev:prod": "node scripts-dev/prod.mjs nodemon src/app.js",
+    "prod": "node scripts-dev/prod.mjs node",
     "start": "node src/app.js",
     "seed": "node src/seed.js",
     "init:permissions": "node src/scripts/initializePermissions.js",
@@ -19,7 +21,9 @@
     "smoke:dev": "node --env-file=.env.development.local scripts-dev/smoke.mjs"
   },
   "nodemonConfig": {
-    "watch": ["src"]
+    "watch": [
+      "src"
+    ]
   },
   "engines": {
     "node": "22.x"

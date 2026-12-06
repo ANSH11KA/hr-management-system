@@ -120,15 +120,15 @@ cd hr-management-system
 ```bash
 cd server
 npm install
-cp .env.example .env      # Windows PowerShell: copy .env.example .env
-# edit .env with your values (see the table below)
+cp .env.example .env.development.local   # Windows PowerShell: copy .env.example .env.development.local
+# edit it: a development database (e.g. /hrms_dev), EXPECTED_DB_NAME=hrms_dev, your own secrets
 npm run seed              # creates the demo users, then the default roles and permissions
 npm run dev               # http://localhost:5000
 ```
 
 Expected output: `MongoDB connected` and `API running`.
 
-`npm run seed` finishes by running `npm run init:permissions`, which creates the default permissions and the `hr`, `manager` and `employee` roles and links users to them. On a database you do not want to seed (for example an existing or production database), run it on its own once:
+`npm run seed` finishes by running `npm run init:permissions`, which creates the default permissions and the `hr`, `manager` and `employee` roles and links users to them. On a database you do not want to seed (for example an existing or production database), run it on its own once (for production: `npm run prod -- src/scripts/initializePermissions.js`):
 
 ```bash
 npm run init:permissions  # safe to repeat; resets the three default roles to their default permissions
@@ -149,7 +149,7 @@ npm run dev               # http://localhost:5173
 
 ### Environment variables
 
-`server/.env`
+`server/.env.development.local` (used by default by every local command) and, only if you run against production locally, `server/.env.production.local` (used only through `npm run dev:prod` / `npm run prod -- <script>`, which ask you to type the database name). There is no `server/.env`. Render sets the variables itself.
 
 | Variable | Description |
 |---|---|

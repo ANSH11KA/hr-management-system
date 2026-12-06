@@ -7,7 +7,7 @@
 // already never returns it and clears it on the next save; this clears
 // the rest. Prints counts only, never a number.
 import "../config/dns.js";
-import "dotenv/config";
+import "../config/loadEnv.js";
 import mongoose from "mongoose";
 
 import { connectDB } from "../config/db.js";
