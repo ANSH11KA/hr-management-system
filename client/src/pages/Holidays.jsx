@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
 
 import api, { errMsg } from "../api";
 import Alert from "../components/shared/Alert";
@@ -10,11 +10,15 @@ import InfoBanner from "../components/form/InfoBanner";
 import { GST_STATE_CODES } from "../modules/organization/utils/companyValidators.js";
 import { listCompanies } from "../modules/organization/services/organizationService";
 
-// Holidays. HR (holiday.manage) adds and edits holidays per company,
-// optionally limited to states (matched to each employee's Location
-// state). Everyone else sees the holidays that apply to them.
+// Holidays. HR (holiday.manage) adds a holiday for one or several companies
+// at once (one record per company, sharing a group), optionally limited to
+// states (matched to each employee's Location state). A company that
+// already has a clashing holiday that day is skipped, and the page says
+// which. Edit and delete on a grouped holiday ask: only one company, or the
+// whole group. Everyone else sees the holidays that apply to them.
 
 const TYPES = ["Company", "National", "State", "Other"];
+const COMPANY_NOUN = { one: "company", many: "companies" };
 
 // State names for the "applies to" chips (GST state list, without the
 // non-state codes).
@@ -22,11 +26,11 @@ const STATES = [...new Set(Object.values(GST_STATE_CODES))]
   .filter((name) => !["Other Territory", "Centre Jurisdiction"].includes(name))
   .sort();
 
-const emptyForm = (company = "") => ({
+const emptyForm = (companyIds = []) => ({
   name: "",
   date: "",
   type: "Company",
-  company,
+  companyIds,
   states: [],
   description: "",
   isActive: true,
@@ -48,6 +52,150 @@ const weekday = (value) => {
   return new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
 };
 
+const plural = (count, noun = COMPANY_NOUN) => `${count} ${count === 1 ? noun.one : noun.many}`;
+
+// A row's companies (grouped list), or its one company (older answers).
+const rowCompanies = (item) =>
+  item.companies?.length
+    ? item.companies
+    : item.company
+      ? [{ _id: item.company._id || item.company, name: item.company.name || "", holidayId: item._id }]
+      : [];
+
+function CompanyChips({ companies }) {
+  if (!companies.length) return <span className="text-amber-700">Not set</span>;
+  return (
+    <ul className="flex max-w-[18rem] flex-wrap gap-1" aria-label="Companies">
+      {companies.map((company) => (
+        <li key={company.holidayId || company._id} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+          {company.name || "Unnamed company"}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Asks whether an edit or delete applies to one company of a group or to
+// all of them; for one company, which. A modal dialog: focus starts on the
+// first choice, Escape cancels.
+function ScopeDialog({ action, item, onChoose, onCancel }) {
+  const companies = rowCompanies(item);
+  const [scope, setScope] = useState("group");
+  const [holidayId, setHolidayId] = useState(companies[0]?.holidayId || item._id);
+  const firstRef = useRef(null);
+  const verb = action === "delete" ? "Delete" : "Edit";
+
+  useEffect(() => {
+    firstRef.current?.focus();
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={onCancel}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="holiday-scope-title"
+        className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+        onMouseDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onCancel();
+        }}
+      >
+        <h2 id="holiday-scope-title" className="text-base font-semibold text-slate-900">
+          {verb} {item.name}
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          {formatDate(item.date)} is a holiday for {plural(companies.length)} in this group.
+        </p>
+        <fieldset className="mt-4 space-y-3">
+          <legend className="sr-only">Which companies</legend>
+          <label className="flex items-start gap-2 text-sm text-slate-800">
+            <input ref={firstRef} type="radio" name="holiday-scope" className="mt-0.5" checked={scope === "group"} onChange={() => setScope("group")} />
+            <span>
+              All {companies.length} companies in this group
+              <span className="block text-xs text-slate-500">{companies.map((company) => company.name).join(", ")}</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm text-slate-800">
+            <input type="radio" name="holiday-scope" className="mt-0.5" checked={scope === "one"} onChange={() => setScope("one")} />
+            <span className="flex-1">
+              Only this company
+              {action === "edit" && (
+                <span className="block text-xs text-slate-500">It leaves the group and keeps its own details from then on.</span>
+              )}
+              <select
+                aria-label="Company"
+                className="field-control mt-2 h-9 text-sm"
+                value={holidayId}
+                disabled={scope !== "one"}
+                onChange={(event) => setHolidayId(event.target.value)}
+              >
+                {companies.map((company) => (
+                  <option key={company.holidayId} value={company.holidayId}>
+                    {company.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+        </fieldset>
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" className="btn-secondary h-10" onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={action === "delete" ? "btn-primary h-10 bg-red-600 hover:bg-red-700" : "btn-primary h-10"}
+            onClick={() => onChoose(scope, scope === "group" ? item._id : holidayId)}
+          >
+            {scope === "group" ? `${verb} all ${companies.length}` : `${verb} for this company`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// What a create did: the companies that got the holiday and the ones that
+// were skipped, with why.
+function CreateResult({ result, onClose }) {
+  const created = result.created ? rowCompanies(result.created) : [];
+  return (
+    <section
+      className={`rounded-xl border p-4 text-sm ${created.length ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}
+      aria-labelledby="holiday-result-title"
+      role="status"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <h2 id="holiday-result-title" className="font-semibold text-slate-900">
+          {result.name}: {created.length ? `added for ${plural(created.length)}` : "not added"}
+          {result.skipped.length ? `, skipped ${result.skipped.length}` : ""}
+        </h2>
+        <button type="button" className="rounded p-1 text-slate-500 hover:bg-white/60" aria-label="Dismiss" onClick={onClose}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      {created.length > 0 && (
+        <p className="mt-2 text-slate-700">
+          <span className="font-medium">Added:</span> {created.map((company) => company.name).join(", ")}
+        </p>
+      )}
+      {result.skipped.length > 0 && (
+        <div className="mt-2">
+          <p className="font-medium text-amber-800">Skipped (nothing changed for these):</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-amber-900">
+            {result.skipped.map((item) => (
+              <li key={item.company._id}>
+                {item.company.name || "A company"} {item.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function Holidays() {
   const [year, setYear] = useState(() => Number(todayIst().slice(0, 4)));
   const [companyFilter, setCompanyFilter] = useState("");
@@ -56,9 +204,12 @@ export default function Holidays() {
   const [reload, setReload] = useState(0);
   const [companies, setCompanies] = useState([]);
   const [msg, setMsg] = useState(null);
+  const [result, setResult] = useState(null); // last create: { name, created, skipped }
 
-  // Editor: null (closed), or { id?: string, values, errors }
+  // Editor: null (closed), or { id?, scope?, groupCompanies?, values, errors }
   const [editor, setEditor] = useState(null);
+  // Edit or delete of a grouped holiday waiting for "one or all": { action, item }
+  const [asking, setAsking] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const key = `${year}|${companyFilter}|${reload}`;
@@ -93,23 +244,45 @@ export default function Holidays() {
   const items = useMemo(() => data?.items || [], [data]);
   const nextHoliday = items.find((item) => item.isActive !== false && item.date >= today);
   const companyOptions = companies.map((company) => ({ value: company._id, label: company.name }));
-  const singleCompany = companies.length === 1 ? companies[0]._id : "";
+  // Only active companies can be picked (the server checks too).
+  const activeCompanies = companies.filter((company) => company.isActive !== false);
+  const pickable = activeCompanies.map((company) => ({ value: company._id, label: company.name }));
+  const singleCompany = activeCompanies.length === 1 ? [activeCompanies[0]._id] : [];
 
-  const openNew = () => setEditor({ values: emptyForm(companyFilter || singleCompany), errors: {} });
-  const openEdit = (item) =>
+  const openNew = () => {
+    const filtered = activeCompanies.some((company) => company._id === companyFilter) ? [companyFilter] : singleCompany;
+    setEditor({ values: emptyForm(filtered), errors: {} });
+  };
+
+  const valuesOf = (item) => ({
+    name: item.name,
+    date: item.date,
+    type: item.type || "Company",
+    states: item.states || [],
+    description: item.description || "",
+    isActive: item.isActive !== false,
+  });
+
+  // scope "group": every company of the row; "one": the record holidayId.
+  const openEdit = (item, scope = "one", holidayId = item._id) => {
+    const companiesOfRow = rowCompanies(item);
+    const one = companiesOfRow.find((company) => String(company.holidayId) === String(holidayId)) || companiesOfRow[0];
+    setResult(null);
     setEditor({
-      id: item._id,
-      values: {
-        name: item.name,
-        date: item.date,
-        type: item.type || "Company",
-        company: item.company?._id || item.company || "",
-        states: item.states || [],
-        description: item.description || "",
-        isActive: item.isActive !== false,
-      },
+      id: holidayId,
+      scope,
+      groupCompanies: scope === "group" ? companiesOfRow : null,
+      values: { ...valuesOf(item), ...(scope === "one" ? { company: one?._id || "" } : {}) },
       errors: {},
     });
+  };
+
+  const startEdit = (item) => (rowCompanies(item).length > 1 ? setAsking({ action: "edit", item }) : openEdit(item));
+  const startDelete = (item) => {
+    if (rowCompanies(item).length > 1) return setAsking({ action: "delete", item });
+    if (!window.confirm(`Delete ${item.name} (${formatDate(item.date)})?`)) return undefined;
+    return remove(item, "one", item._id);
+  };
 
   const setValue = (name, value) =>
     setEditor((current) => ({
@@ -121,32 +294,61 @@ export default function Holidays() {
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
+    if (!editor.id && !editor.values.companyIds.length) {
+      setEditor((current) => ({ ...current, errors: { ...current.errors, companyIds: "Select at least one company." } }));
+      return;
+    }
     setBusy(true);
     setMsg(null);
+    setResult(null);
+    const savedYear = Number(editor.values.date.slice(0, 4));
     try {
-      if (editor.id) await api.put(`/holidays/${editor.id}`, editor.values);
-      else await api.post("/holidays", editor.values);
-      setMsg({ type: "success", text: `${editor.values.name} ${editor.id ? "updated" : "added"}.` });
-      const savedYear = Number(editor.values.date.slice(0, 4));
+      if (editor.id) {
+        await api.put(`/holidays/${editor.id}`, editor.values, { params: { scope: editor.scope || "one" } });
+        setMsg({
+          type: "success",
+          text:
+            editor.scope === "group"
+              ? `${editor.values.name} updated for ${plural(editor.groupCompanies.length)}.`
+              : `${editor.values.name} updated.`,
+        });
+      } else {
+        const response = await api.post("/holidays", editor.values);
+        setResult({ name: editor.values.name, created: response.data.created, skipped: response.data.skipped || [] });
+      }
       setEditor(null);
-      if (savedYear !== year) setYear(savedYear);
+      if (savedYear && savedYear !== year) setYear(savedYear);
       setReload((value) => value + 1);
     } catch (error) {
-      const fields = error.response?.data?.fields;
-      if (fields) setEditor((current) => ({ ...current, errors: fields }));
-      setMsg({ type: "error", text: errMsg(error) });
+      const data = error.response?.data;
+      // Every company skipped: nothing was created; say which and why.
+      if (error.response?.status === 409 && Array.isArray(data?.skipped)) {
+        setResult({ name: editor.values.name, created: null, skipped: data.skipped });
+      } else {
+        if (data?.fields) setEditor((current) => ({ ...current, errors: data.fields }));
+        setMsg({ type: "error", text: errMsg(error) });
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const remove = async (item) => {
-    if (busy || !window.confirm(`Delete ${item.name} (${formatDate(item.date)})?`)) return;
+  const remove = async (item, scope, holidayId) => {
+    if (busy) return;
     setBusy(true);
     setMsg(null);
+    setResult(null);
     try {
-      await api.delete(`/holidays/${item._id}`);
-      setMsg({ type: "success", text: `${item.name} deleted.` });
+      const response = await api.delete(`/holidays/${holidayId}`, { params: { scope } });
+      const count = response.data?.deletedCount || 1;
+      const company = rowCompanies(item).find((entry) => String(entry.holidayId) === String(holidayId));
+      setMsg({
+        type: "success",
+        text:
+          scope === "group"
+            ? `${item.name} deleted for ${plural(count)}.`
+            : `${item.name} deleted${company?.name && rowCompanies(item).length > 1 ? ` for ${company.name}` : ""}.`,
+      });
       setReload((value) => value + 1);
     } catch (error) {
       setMsg({ type: "error", text: errMsg(error) });
@@ -182,9 +384,7 @@ export default function Holidays() {
       ),
     },
     { key: "type", header: "Type", render: (item) => item.type || "Company" },
-    ...(canManage
-      ? [{ key: "company", header: "Company", render: (item) => item.company?.name || <span className="text-amber-700">Not set</span> }]
-      : []),
+    ...(canManage ? [{ key: "company", header: "Companies", render: (item) => <CompanyChips companies={rowCompanies(item)} /> }] : []),
     {
       key: "states",
       header: "Applies to",
@@ -217,7 +417,7 @@ export default function Holidays() {
                   type="button"
                   className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                   aria-label={`Edit ${item.name}`}
-                  onClick={() => openEdit(item)}
+                  onClick={() => startEdit(item)}
                 >
                   <Pencil size={16} aria-hidden="true" />
                 </button>
@@ -225,7 +425,7 @@ export default function Holidays() {
                   type="button"
                   className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-700"
                   aria-label={`Delete ${item.name}`}
-                  onClick={() => remove(item)}
+                  onClick={() => startDelete(item)}
                   disabled={busy}
                 >
                   <Trash2 size={16} aria-hidden="true" />
@@ -236,6 +436,13 @@ export default function Holidays() {
         ]
       : []),
   ];
+
+  // The company of a single-record edit: active companies, plus its
+  // current one if that has since become inactive (so it still shows).
+  const editCompanyOptions =
+    editor?.scope === "one" && editor.values.company && !pickable.some((option) => option.value === editor.values.company)
+      ? [...pickable, ...companyOptions.filter((option) => option.value === editor.values.company).map((option) => ({ ...option, label: `${option.label} (inactive)` }))]
+      : pickable;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-8">
@@ -248,7 +455,7 @@ export default function Holidays() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Holidays</h1>
           <p className="mt-1 text-sm text-slate-500">
             {canManage
-              ? "Holidays per company. Limit one to states to apply it only to employees whose location is in those states."
+              ? "Holidays per company; add one for several companies at once. Limit one to states to apply it only to employees whose location is in those states."
               : "Holidays that apply to you. They don't count as working days for attendance or leave."}
           </p>
         </div>
@@ -274,6 +481,7 @@ export default function Holidays() {
       </div>
 
       <Alert msg={msg} />
+      {result && <CreateResult result={result} onClose={() => setResult(null)} />}
 
       {!canManage && data && (
         <InfoBanner>
@@ -293,10 +501,24 @@ export default function Holidays() {
         </InfoBanner>
       )}
 
+      {asking && (
+        <ScopeDialog
+          action={asking.action}
+          item={asking.item}
+          onCancel={() => setAsking(null)}
+          onChoose={(scope, holidayId) => {
+            const { action, item } = asking;
+            setAsking(null);
+            if (action === "edit") openEdit(item, scope, holidayId);
+            else remove(item, scope, holidayId);
+          }}
+        />
+      )}
+
       {editor && (
         <form onSubmit={save} className="card space-y-5 p-6" aria-labelledby="holiday-editor-title" noValidate>
           <h2 id="holiday-editor-title" className="text-base font-semibold text-slate-900">
-            {editor.id ? "Edit holiday" : "Add holiday"}
+            {!editor.id ? "Add holiday" : editor.scope === "group" ? `Edit holiday for all ${editor.groupCompanies.length} companies` : "Edit holiday"}
           </h2>
           <FieldGrid layout="grid">
             <FormField
@@ -311,12 +533,41 @@ export default function Holidays() {
               error={editor.errors.date}
               onChange={setValue}
             />
-            <FormField
-              field={{ name: "company", label: "Company", kind: "select", required: true, options: companyOptions }}
-              value={editor.values.company}
-              error={editor.errors.company}
-              onChange={setValue}
-            />
+            {!editor.id && (
+              <FormField
+                field={{
+                  name: "companyIds",
+                  label: "Companies",
+                  kind: "multiselect",
+                  required: true,
+                  options: pickable,
+                  noun: COMPANY_NOUN,
+                  placeholder: "Select companies",
+                  searchPlaceholder: "Search companies…",
+                  hint: pickable.length
+                    ? "One holiday for each selected company. Companies that already have a clashing holiday that day are skipped."
+                    : "No active companies. Activate or add a company first.",
+                }}
+                value={editor.values.companyIds}
+                error={editor.errors.companyIds}
+                onChange={setValue}
+              />
+            )}
+            {editor.id && editor.scope === "one" && (
+              <FormField
+                field={{ name: "company", label: "Company", kind: "select", required: true, options: editCompanyOptions }}
+                value={editor.values.company}
+                error={editor.errors.company}
+                onChange={setValue}
+              />
+            )}
+            {editor.id && editor.scope === "group" && (
+              <div className="min-w-0">
+                <p className="mb-1 text-sm font-medium text-slate-700">Companies</p>
+                <CompanyChips companies={editor.groupCompanies} />
+                <p className="mt-1 text-xs text-slate-500">The group keeps these companies. To change one, edit it on its own.</p>
+              </div>
+            )}
             <FormField
               field={{ name: "type", label: "Type", kind: "select", required: true, options: TYPES }}
               value={editor.values.type}
@@ -331,8 +582,8 @@ export default function Holidays() {
                 fullWidth: true,
                 options: STATES.map((name) => ({ value: name, label: name })),
                 hint: editor.values.states.length
-                  ? "Only employees whose work location is in these states get this holiday."
-                  : "None selected: every employee of the company gets this holiday.",
+                  ? "Only employees whose work location is in these states get this holiday, in every selected company."
+                  : "None selected: every employee of the selected companies gets this holiday.",
               }}
               value={editor.values.states}
               error={editor.errors.states}
@@ -355,7 +606,15 @@ export default function Holidays() {
               Cancel
             </button>
             <button type="submit" className="btn-primary h-10" disabled={busy}>
-              {busy ? "Saving…" : editor.id ? "Save holiday" : "Add holiday"}
+              {busy
+                ? "Saving…"
+                : editor.id
+                  ? editor.scope === "group"
+                    ? `Save for all ${editor.groupCompanies.length}`
+                    : "Save holiday"
+                  : editor.values.companyIds.length > 1
+                    ? `Add for ${plural(editor.values.companyIds.length)}`
+                    : "Add holiday"}
             </button>
           </div>
         </form>
