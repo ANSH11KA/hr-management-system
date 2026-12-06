@@ -25,6 +25,7 @@ import {
   syncChildren,
 } from "./companyProfileService.js";
 import { diffEntries, writeAudit } from "./companyAuditService.js";
+import { normaliseBankPurposes, purposesOf } from "../utils/bankPurposes.js";
 
 // Sections 06 Signatories & DSC, 07 Contact info and 09 Settings.
 
@@ -263,6 +264,7 @@ const SETTINGS_FIELDS = [
   "language",
   "workingDays",
   "description",
+  "bankAccountPurposes",
 ];
 
 const isIndia = (country) => /^(india|in|ind)$/i.test(String(country || "").trim());
@@ -324,6 +326,12 @@ export const normaliseSettings = (body = {}) => {
 export const saveSettingsSection = async (companyId, body = {}, userId) => {
   const company = await findCompanyOr404(companyId);
   const { errors, values } = normaliseSettings(body);
+  // Bank account purposes: only when sent (older clients don't).
+  if (body.bankAccountPurposes !== undefined) {
+    const purposes = normaliseBankPurposes(body.bankAccountPurposes, purposesOf(company));
+    Object.assign(errors, purposes.errors);
+    values.bankAccountPurposes = purposes.values;
+  }
   if (Object.keys(errors).length) throw fieldErrors(errors);
 
   const before = snapshot(company, SETTINGS_FIELDS);
@@ -337,8 +345,15 @@ export const saveSettingsSection = async (companyId, body = {}, userId) => {
       entity: "company",
       entityId: company._id,
       entityLabel: "Settings",
-      before: { ...before, workingDays: [...(before.workingDays || [])] },
-      after: snapshot(company, SETTINGS_FIELDS),
+      before: {
+        ...before,
+        workingDays: [...(before.workingDays || [])],
+        bankAccountPurposes: purposesOf({ bankAccountPurposes: before.bankAccountPurposes }).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
+      },
+      after: {
+        ...snapshot(company, SETTINGS_FIELDS),
+        bankAccountPurposes: purposesOf(company).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
+      },
       fields: SETTINGS_FIELDS,
     })
   );

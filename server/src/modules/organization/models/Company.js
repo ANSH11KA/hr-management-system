@@ -176,6 +176,12 @@ const companySchema = new mongoose.Schema(
     dateFormat: { type: String, enum: ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"], default: "DD/MM/YYYY" },
     language: { type: String, trim: true, default: "en" },
     description: { type: String, trim: true, default: "" },
+    // Bank account purposes (utils/bankPurposes.js). Unset: the five
+    // defaults. Keys never change; rows are disabled, not removed.
+    bankAccountPurposes: {
+      type: [{ _id: false, key: String, label: String, active: { type: Boolean, default: true } }],
+      default: undefined,
+    },
     // Set on the first Settings save; until then the section is "not started"
     // even though its fields have defaults.
     settingsSavedAt: { type: Date, default: null },

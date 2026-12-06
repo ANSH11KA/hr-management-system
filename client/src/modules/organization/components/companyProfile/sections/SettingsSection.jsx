@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Plus } from "lucide-react";
 
 import FormField, { FieldGrid } from "../../../../../components/form/FormField";
 import useSectionBridge from "../../../hooks/useSectionBridge";
@@ -13,6 +14,7 @@ import {
   WEEKDAYS,
   labelOf,
 } from "../../../config/companyOptions";
+import { purposesOf } from "../../../utils/bankRules.js";
 
 // 09 Settings (spec §4/09). workingDays uses the existing format:
 // JavaScript weekday numbers, 0 = Sunday … 6 = Saturday.
@@ -32,7 +34,11 @@ const fromCompany = (company) => ({
   language: company.language || "en",
   workingDays: Array.isArray(company.workingDays) ? [...company.workingDays].map(Number) : [1, 2, 3, 4, 5, 6],
   description: company.description || "",
+  // [{ key, label, active }]; a new row has no key until saved.
+  bankAccountPurposes: purposesOf(company),
 });
+
+const MAX_PURPOSES = 30;
 
 const sameDays = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 
@@ -82,6 +88,20 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
   };
 
   useSectionBridge({ dirty, save, cancel, setDirty, registerActions });
+
+  // Bank account purposes: rename, disable, add (never removed: accounts
+  // keep the purpose they were saved with).
+  const setPurpose = (index, change) => {
+    setValues((current) => ({
+      ...current,
+      bankAccountPurposes: current.bankAccountPurposes.map((item, i) => (i === index ? { ...item, ...change } : item)),
+    }));
+    setErrors((current) => ({ ...current, [`bankAccountPurposes.${index}.label`]: undefined, bankAccountPurposes: undefined }));
+  };
+  const addPurpose = () =>
+    setValues((current) => ({ ...current, bankAccountPurposes: [...current.bankAccountPurposes, { key: "", label: "", active: true }] }));
+  const removeNewPurpose = (index) =>
+    setValues((current) => ({ ...current, bankAccountPurposes: current.bankAccountPurposes.filter((_, i) => i !== index) }));
 
   const offDays = WEEKDAYS.filter((day) => !values.workingDays.includes(day.value)).map((day) => day.label);
 
@@ -162,6 +182,50 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             onChange={setField}
           />
         </FieldGrid>
+      </section>
+
+      <section aria-labelledby="settings-bank-purposes" className="card space-y-3 p-6">
+        <div>
+          <h3 id="settings-bank-purposes" className="cp-heading">
+            Bank account purposes
+          </h3>
+          <p className="mt-1 text-sm text-slate-500">
+            The choices in 04 Bank accounts. Rename or disable a purpose; a disabled one stays on accounts that already use it.
+          </p>
+        </div>
+        {errors.bankAccountPurposes && (
+          <p role="alert" className="text-sm text-red-600">
+            {errors.bankAccountPurposes}
+          </p>
+        )}
+        <ul className="space-y-2">
+          {values.bankAccountPurposes.map((item, index) => (
+            <li key={item.key || `new-${index}`} className="flex flex-wrap items-start gap-3">
+              <FormField
+                id={`bank-purpose-${index}`}
+                field={{ name: "label", label: `Purpose ${index + 1}`, size: "l", required: true, maxLength: 40 }}
+                value={item.label}
+                error={errors[`bankAccountPurposes.${index}.label`]}
+                onChange={(name, value) => setPurpose(index, { label: value })}
+              />
+              <label className="mt-7 inline-flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={item.active} onChange={(event) => setPurpose(index, { active: event.target.checked })} />
+                Active
+              </label>
+              {!item.key && (
+                <button type="button" className="btn-secondary mt-6 h-9" onClick={() => removeNewPurpose(index)}>
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {values.bankAccountPurposes.length < MAX_PURPOSES && (
+          <button type="button" className="btn-secondary inline-flex h-9 items-center gap-1" onClick={addPurpose}>
+            <Plus size={16} aria-hidden="true" />
+            Add purpose
+          </button>
+        )}
       </section>
     </div>
   );
