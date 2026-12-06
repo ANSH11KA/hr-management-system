@@ -117,6 +117,18 @@ function OcrTag() {
   );
 }
 
+function VerifiedTag({ source }) {
+  return (
+    <span
+      title={`Read from ${source} and checked. Editing removes this mark.`}
+      className="ml-auto inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-px text-[10px] font-semibold text-emerald-700"
+    >
+      <CheckCircle2 size={11} aria-hidden="true" />
+      Verified · {source}
+    </span>
+  );
+}
+
 function SecretInput({ id, value, onChange, readOnly, disabled, describedBy, invalid, field }) {
   const [visible, setVisible] = useState(false);
 
@@ -154,7 +166,10 @@ function SecretInput({ id, value, onChange, readOnly, disabled, describedBy, inv
 
 // fileProps: extra FileDrop props for kind "file" (accept, mimeTypes, limitsText).
 // className: extra classes on the field's outer box (e.g. a highlight ring).
-export default function FormField({ field, value, onChange, error, disabled = false, id: idProp, fileProps, className = "" }) {
+// onBlur(name): when focus leaves the control (validate on blur).
+// mark: { state: "verified", source } (green border and "Verified · <source>")
+//    or { state: "check", reason } (amber border and the reason; an error wins).
+export default function FormField({ field, value, onChange, onBlur, error, mark, disabled = false, id: idProp, fileProps, className = "" }) {
   const layout = useContext(FieldLayoutContext);
   const style = sizeStyle(layout, field);
   const {
@@ -176,15 +191,23 @@ export default function FormField({ field, value, onChange, error, disabled = fa
   const labelId = `${id}-label`;
   const messageId = `${id}-message`;
 
-  const message = error || hint;
-  const tone = error ? "error" : hintTone;
+  const checking = !error && mark?.state === "check";
+  const verified = !error && mark?.state === "verified";
+  const message = error || (checking ? `Check: ${mark.reason}` : hint);
+  const tone = error ? "error" : checking ? "warn" : hintTone;
   const toneStyle = HINT_TONES[tone];
   const describedBy = message ? messageId : undefined;
   const invalid = Boolean(error);
   const set = (next) => onChange?.(name, next);
 
   const controlClass = `field-control ${mono ? "font-mono" : ""} ${readOnly ? "field-readonly" : ""} ${
-    invalid ? "border-red-400 focus:border-red-500 focus:ring-red-100" : ""
+    invalid
+      ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+      : checking
+        ? "border-amber-400 focus:border-amber-500 focus:ring-amber-100"
+        : verified
+          ? "border-emerald-500 focus:border-emerald-600 focus:ring-emerald-100"
+          : ""
   }`;
 
   const common = {
@@ -194,6 +217,7 @@ export default function FormField({ field, value, onChange, error, disabled = fa
     required,
     "aria-describedby": describedBy,
     "aria-invalid": invalid || undefined,
+    onBlur: onBlur ? () => onBlur(name) : undefined,
   };
 
   let control;
@@ -363,7 +387,7 @@ export default function FormField({ field, value, onChange, error, disabled = fa
           {label}
           {required && <RequiredMark />}
         </span>
-        {ocr && <OcrTag />}
+        {verified ? <VerifiedTag source={mark.source} /> : ocr && <OcrTag />}
       </LabelTag>
 
       {control}

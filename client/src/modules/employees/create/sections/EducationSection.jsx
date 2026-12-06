@@ -2,25 +2,16 @@ import { Plus, Trash2 } from "lucide-react";
 
 import FormField, { FieldGrid } from "../../../../components/form/FormField";
 import { emptyEducation } from "../formModel";
+import Field from "./Field";
 import { SectionCard, StillNeeded } from "./SectionCard";
 
 // 6 Education & experience (optional).
-export default function EducationSection({ form, update, check }) {
+export default function EducationSection({ form, bind, update, needed }) {
   const { education } = form;
   const items = education.items;
 
   const setItems = (next) => update("education.items", next);
-  const setItem = (index, key, value) => setItems(items.map((item, i) => (i === index ? { ...item, [key]: value } : item)));
-
-  const prevField = (name, label, extra = {}) => (
-    <FormField
-      id={`previous-${name}`}
-      field={{ name, label, ...extra }}
-      value={education.previous[name]}
-      error={check.errors[`education.previous.${name}`]}
-      onChange={(_, value) => update(`education.previous.${name}`, value)}
-    />
-  );
+  const prevField = (name, label, extra = {}) => <Field bind={bind} path={`education.previous.${name}`} label={label} {...extra} />;
 
   return (
     <div className="space-y-4">
@@ -57,21 +48,14 @@ export default function EducationSection({ form, update, check }) {
               </div>
               <FieldGrid>
                 {[
-                  ["qualification", "Qualification", { required: true, placeholder: "e.g. B.Tech" }],
-                  ["specialization", "Specialisation", {}],
+                  ["qualification", "Qualification", { placeholder: "e.g. B.Tech", maxLength: 100 }],
+                  ["specialization", "Specialisation", { maxLength: 100 }],
                   ["institution", "Institution", { size: "l" }],
                   ["boardOrUniversity", "Board / university", { size: "l" }],
-                  ["passingYear", "Year of passing", { kind: "number", size: "xs", min: 1950 }],
-                  ["marks", "Marks / grade", { size: "xs" }],
+                  ["passingYear", "Year of passing", { size: "xs" }],
+                  ["marks", "Score (% or CGPA)", { size: "xs" }],
                 ].map(([name, label, extra]) => (
-                  <FormField
-                    key={name}
-                    id={`education-${index}-${name}`}
-                    field={{ name, label, ...extra }}
-                    value={item[name]}
-                    error={check.errors[`education.items.${index}.${name}`]}
-                    onChange={(_, value) => setItem(index, name, value)}
-                  />
+                  <Field key={name} bind={bind} path={`education.items.${index}.${name}`} label={label} {...extra} />
                 ))}
               </FieldGrid>
             </div>
@@ -80,13 +64,13 @@ export default function EducationSection({ form, update, check }) {
 
       <SectionCard title="Previous employment">
         <FieldGrid>
-          {prevField("companyName", "Last company", { size: "l" })}
-          {prevField("designation", "Designation")}
-          {prevField("experienceYears", "Total experience (years)", { kind: "number", min: 0, max: 60, step: 0.5, size: "s" })}
+          {prevField("companyName", "Last company", { size: "l", maxLength: 120 })}
+          {prevField("designation", "Designation", { maxLength: 80 })}
+          {prevField("experienceYears", "Total experience (years)", { size: "s", inputMode: "decimal", maxLength: 4 })}
         </FieldGrid>
       </SectionCard>
 
-      <StillNeeded check={check} />
+      <StillNeeded items={needed} />
     </div>
   );
 }

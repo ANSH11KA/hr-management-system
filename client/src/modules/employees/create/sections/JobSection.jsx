@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-import FormField, { FieldGrid } from "../../../../components/form/FormField";
+import { FieldGrid } from "../../../../components/form/FormField";
+import Field from "./Field";
 import { listCompanies } from "../../../organization/services/organizationService";
 import { listDepartments } from "../../../organization/services/departmentService";
 import { listDesignations } from "../../../organization/services/designationService";
@@ -13,7 +14,7 @@ const nameOf = (employee) =>
 
 // 4 Job & employment. Department and designation are free text with the
 // company's records as suggestions (the employee record keeps names).
-export default function JobSection({ form, update, check }) {
+export default function JobSection({ form, bind, update, needed }) {
   const { job } = form;
   const [companies, setCompanies] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -49,18 +50,19 @@ export default function JobSection({ form, update, check }) {
   }, [job.company]);
 
   const field = (name, label, extra = {}) => (
-    <FormField
-      id={`job-${name}`}
-      field={{ name, label, ...extra }}
-      value={job[name]}
-      error={check.errors[`job.${name}`]}
-      onChange={(_, value) => {
-        update(`job.${name}`, value);
-        if (name === "manager") {
-          const chosen = managers.find((manager) => manager._id === value);
-          update("job.managerName", chosen ? nameOf(chosen) : "");
-        }
-      }}
+    <Field
+      bind={bind}
+      path={`job.${name}`}
+      label={label}
+      onValue={
+        name === "manager"
+          ? (value) => {
+              const chosen = managers.find((manager) => manager._id === value);
+              update("job.managerName", chosen ? nameOf(chosen) : "");
+            }
+          : undefined
+      }
+      {...extra}
     />
   );
 
@@ -70,10 +72,11 @@ export default function JobSection({ form, update, check }) {
     <div className="space-y-4">
       <SectionCard title="Employment">
         <FieldGrid>
-          {field("employeeId", "Employee ID", { required: true, size: "s", mono: true, autoComplete: "off" })}
-          {field("joiningDate", "Date of joining", { kind: "date", required: true })}
-          {field("employmentType", "Employment type", { kind: "select", required: true, options: EMPLOYMENT_TYPES, size: "s" })}
-          {field("probationMonths", "Probation (months)", { kind: "number", min: 0, max: 24, size: "xs" })}
+          {field("employeeId", "Employee ID", { size: "s", mono: true, maxLength: 30 })}
+          {field("joiningDate", "Date of joining", { kind: "date" })}
+          {field("employmentType", "Employment type", { kind: "select", options: EMPLOYMENT_TYPES, size: "s" })}
+          {field("probationMonths", "Probation (months)", { size: "xs", hint: "0 to 24" })}
+          {field("noticeDays", "Notice period (days)", { size: "xs", hint: "0 to 180" })}
         </FieldGrid>
       </SectionCard>
 
@@ -84,8 +87,8 @@ export default function JobSection({ form, update, check }) {
             options: [{ value: "", label: companies.length ? "Select" : "No companies" }, ...companies.map((company) => ({ value: company._id, label: company.name || company.legalName }))],
             size: "l",
           })}
-          {field("department", "Department", { kind: "combobox", required: true, options: suggestions(departments) })}
-          {field("designation", "Designation", { kind: "combobox", options: suggestions(designations) })}
+          {field("department", "Department", { kind: "combobox", options: suggestions(departments), maxLength: 80 })}
+          {field("designation", "Designation", { kind: "combobox", options: suggestions(designations), maxLength: 80 })}
           {field("manager", "Reporting manager", {
             kind: "select",
             options: [{ value: "", label: "None" }, ...managers.map((manager) => ({ value: manager._id, label: `${nameOf(manager)} (${manager.employeeId})` }))],
@@ -95,11 +98,11 @@ export default function JobSection({ form, update, check }) {
         </FieldGrid>
       </SectionCard>
 
-      <SectionCard title="Pay" description="Monthly gross. Only HR and payroll can see it.">
-        <FieldGrid>{field("salary", "Monthly salary (₹)", { kind: "number", min: 0, size: "s" })}</FieldGrid>
+      <SectionCard title="Pay" description="Only HR and payroll can see it.">
+        <FieldGrid>{field("annualCtc", "Annual CTC (₹)", { size: "s", hint: "Whole rupees, e.g. 600000" })}</FieldGrid>
       </SectionCard>
 
-      <StillNeeded check={check} />
+      <StillNeeded items={needed} />
     </div>
   );
 }

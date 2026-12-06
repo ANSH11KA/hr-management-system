@@ -1,8 +1,8 @@
-import { Pencil } from "lucide-react";
+import { Pencil, TriangleAlert } from "lucide-react";
 
 import SectionStatusIcon from "../../../organization/components/companyProfile/SectionStatusIcon";
-import CrossChecks from "../components/CrossChecks";
-import { ATTENDANCE_MODES, SECTIONS, blockingItems, checkSection } from "../formModel";
+import { ATTENDANCE_MODES, SECTIONS } from "../formModel";
+import { focusField } from "./focusField";
 import { STATUS_ICON } from "./statusIcon";
 
 const text = (value) => String(value ?? "").trim();
@@ -22,8 +22,12 @@ const summary = (key, form, { files, photo, managerName }) => {
       ];
     case "identity":
       return [
-        ["Aadhaar", identity.aadhaarLast4 ? `XXXX XXXX ${identity.aadhaarLast4}` : ""],
+        ["Aadhaar", text(identity.aadhaarLast4) ? `XXXX XXXX ${text(identity.aadhaarLast4).slice(-4)}` : ""],
         ["PAN", identity.panNumber],
+        ["Passport", identity.passportNumber],
+        ["Voter ID", identity.voterId],
+        ["Driving licence", identity.drivingLicence],
+        ["Photo", photo ? photo.name : ""],
       ];
     case "contact":
       return [
@@ -41,7 +45,9 @@ const summary = (key, form, { files, photo, managerName }) => {
         ["Department", job.department],
         ["Designation", job.designation],
         ["Manager", managerName],
-        ["Salary", text(job.salary) ? `₹${Number(job.salary).toLocaleString("en-IN")}` : ""],
+        ["Probation", text(job.probationMonths) ? `${job.probationMonths} months` : ""],
+        ["Notice period", text(job.noticeDays) ? `${job.noticeDays} days` : ""],
+        ["Annual CTC", text(job.annualCtc) ? `₹${Number(job.annualCtc).toLocaleString("en-IN")}` : ""],
       ];
     case "bank":
       return [
@@ -59,7 +65,6 @@ const summary = (key, form, { files, photo, managerName }) => {
       ];
     case "documents":
       return [
-        ["Photo", photo ? photo.name : ""],
         ["Documents", files.map((entry) => entry.type || entry.file.name).join(", ")],
       ];
     case "login":
@@ -74,38 +79,62 @@ const summary = (key, form, { files, photo, managerName }) => {
   }
 };
 
-// 9 Review & create: a card per section, and what still blocks creating.
-export default function ReviewSection({ form, statuses, ctx, onEdit, managerName }) {
-  const blocking = blockingItems(form, ctx);
+// 9 Review & create: every remaining error and check (each links to its
+// field), then a card per section.
+//   problems: [{ section, path, label, message, kind: missing | error | check }]
+export default function ReviewSection({ form, statuses, ctx, problems, onEdit, managerName }) {
+  const blocking = problems.filter((p) => p.kind !== "check");
+  const checks = problems.filter((p) => p.kind === "check");
+  const open = (item) => {
+    onEdit(item.section);
+    focusField(item.path);
+  };
+  const titleOf = (key) => SECTIONS.find((section) => section.key === key)?.tab;
 
   return (
     <div className="space-y-4">
       {blocking.length > 0 ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
-          <p className="font-medium">Before you can create the employee</p>
-          <ul className="mt-1 space-y-1">
-            {blocking.map((entry) => (
-              <li key={entry.section}>
-                <button type="button" className="font-medium underline" onClick={() => onEdit(entry.section)}>
-                  {entry.title}
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900" role="status">
+          <p className="font-medium">
+            {blocking.length} {blocking.length === 1 ? "item" : "items"} to fix before you can create the employee
+          </p>
+          <ul className="mt-1 space-y-0.5">
+            {blocking.map((item) => (
+              <li key={item.path}>
+                <button type="button" className="text-left underline decoration-red-300 underline-offset-2 hover:text-red-950" onClick={() => open(item)}>
+                  <span className="font-medium">{titleOf(item.section)}</span> · {item.kind === "missing" ? item.message : `${item.label}: ${item.message}`}
                 </button>
-                : {entry.items.join("; ")}
               </li>
             ))}
           </ul>
         </div>
       ) : (
         <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
-          Everything required is filled in. Check the details, then create the employee.
+          Everything required is filled in and valid. Check the details, then create the employee.
         </p>
       )}
 
-      <CrossChecks form={form} />
+      {checks.length > 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+          <p className="flex items-center gap-1.5 font-medium">
+            <TriangleAlert size={15} aria-hidden="true" /> {checks.length} {checks.length === 1 ? "detail needs" : "details need"} your check
+          </p>
+          <ul className="mt-1 space-y-0.5">
+            {checks.map((item) => (
+              <li key={item.path}>
+                <button type="button" className="text-left underline decoration-amber-400 underline-offset-2 hover:text-amber-950" onClick={() => open(item)}>
+                  <span className="font-medium">{item.label}</span>: {item.message}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2">
         {SECTIONS.filter((section) => section.key !== "review").map((section) => {
           const rows = summary(section.key, form, { ...ctx, managerName }).filter(([, value]) => text(value));
-          const missing = checkSection(form, section.key, ctx).missing.length;
+          const missing = problems.some((p) => p.section === section.key);
           return (
             <section key={section.key} className="card space-y-3 p-4">
               <div className="flex items-center justify-between gap-2">

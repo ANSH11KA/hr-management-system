@@ -7,8 +7,21 @@ import useAppHeaderHeight from "../../../hooks/useAppHeaderHeight";
 import SectionStatusIcon from "../../organization/components/companyProfile/SectionStatusIcon";
 import InviteLink from "./components/InviteLink";
 import { createEmployee, deleteDraft, getDraft, listDrafts } from "./employeeCreateService";
-import { SECTIONS, allStatuses, canCreate, checkSection, emptyForm, formFromDraft, toCreatePayload } from "./formModel";
-import { setIn } from "./setIn";
+import {
+  SECTIONS,
+  cleanInput,
+  emptyForm,
+  fieldId,
+  fieldsFor,
+  formFromDraft,
+  getIn,
+  inputProps,
+  problems as listProblems,
+  sectionStatus,
+  toCreatePayload,
+} from "./formModel";
+import { applyVerified, chooseValue, editField, evaluate, fieldMarks, openChecks } from "./autoVerify";
+import { aadhaarFieldValue } from "../aadhaarInput";
 import useDraftAutosave from "./useDraftAutosave";
 import { STATUS_ICON } from "./sections/statusIcon";
 import PersonalSection from "./sections/PersonalSection";
@@ -22,6 +35,7 @@ import LoginSection from "./sections/LoginSection";
 import ReviewSection from "./sections/ReviewSection";
 
 const STATUS_TEXT = { done: "Done", attention: "Needs attention", not_started: "Not started" };
+const isRequired = (f, form) => (typeof f?.required === "function" ? f.required(form) : Boolean(f?.required));
 
 const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
@@ -31,9 +45,12 @@ const SAVE_TEXT = {
   saved: "Draft saved",
 };
 
-// /employees/new[?draft=<id>]: Create employee in 9 sections, autosaved as
-// a server-side draft. "Create employee" is enabled once every required
-// item is complete.
+// /employees/new[?draft=<id>]: Create employee in 9 sections (Identity
+// first: its documents fill and verify the other tabs), autosaved as a
+// server-side draft. Every field is checked with the shared rules: wrong
+// characters are blocked while typing, errors show after blur, and all of
+// them once Review is opened. "Create employee" is enabled when nothing
+// required is missing and nothing is invalid.
 export default function CreateEmployeePage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -41,7 +58,10 @@ export default function CreateEmployeePage() {
   const top = useAppHeaderHeight();
 
   const [form, setForm] = useState(emptyForm);
-  const [active, setActive] = useState("personal");
+  const [active, setActive] = useState("identity");
+  // Fields left at least once (their errors show); everything once Review is opened.
+  const [touched, setTouched] = useState({});
+  const [showAll, setShowAll] = useState(false);
   const [files, setFiles] = useState([]);
   const [photo, setPhoto] = useState(null);
   const [loading, setLoading] = useState(Boolean(draftParam));
@@ -53,7 +73,15 @@ export default function CreateEmployeePage() {
 
   const [today] = useState(istToday);
   const ctx = useMemo(() => ({ today, files, photo }), [today, files, photo]);
-  const statuses = useMemo(() => allStatuses(form, ctx), [form, ctx]);
+  const fields = useMemo(() => Object.fromEntries(fieldsFor(form).map((f) => [f.path, f])), [form]);
+  const rows = useMemo(() => evaluate(form, { today }), [form, today]);
+  const marks = useMemo(() => fieldMarks(form, rows), [form, rows]);
+  const problems = useMemo(() => {
+    const checks = openChecks(form, { today }).map((item) => ({ ...item, section: fields[item.path]?.section || "identity" }));
+    return [...listProblems(form, ctx), ...checks];
+  }, [form, ctx, today, fields]);
+  const errors = useMemo(() => Object.fromEntries(problems.filter((p) => p.kind !== "check").map((p) => [p.path, p.message])), [problems]);
+  const statuses = useMemo(() => Object.fromEntries(SECTIONS.map((section) => [section.key, sectionStatus(form, section.key, ctx)])), [form, ctx]);
 
   const autosave = useDraftAutosave(form, statuses, {
     enabled: !loading && !loadError && !created && !creating,
@@ -68,7 +96,7 @@ export default function CreateEmployeePage() {
     getDraft(draftParam)
       .then((draft) => {
         if (ignore) return;
-        const loaded = formFromDraft(draft.data);
+        const loaded = applyVerified(formFromDraft(draft.data), { today });
         adopt(draft._id, draft.revision, draft.data);
         setForm(loaded);
         setLoading(false);
@@ -109,15 +137,57 @@ export default function CreateEmployeePage() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [files, photo, autosave, created]);
 
-  const update = useCallback((path, value) => setForm((current) => setIn(current, path, value)), []);
+  // Every change HR makes: the field becomes theirs (documents won't
+  // overwrite it) and a Verified mark is removed and audited.
+  const update = useCallback((path, value) => setForm((current) => applyVerified(editField(current, path, value), { today })), [today]);
+  const touch = useCallback((path) => setTouched((current) => (current[path] ? current : { ...current, [path]: true })), []);
+
+  const onRead = useCallback(
+    (kind, read) => setForm((current) => applyVerified({ ...current, reads: { ...current.reads, [kind]: read } }, { today })),
+    [today]
+  );
+  const onChoose = useCallback((key, source) => setForm((current) => applyVerified(chooseValue(current, key, source, { today }), { today })), [today]);
+  // The IFSC lookup (Bank) stores the branch MICR, which verifies the cheque's.
+  const setFormVerified = useCallback((next) => setForm((current) => applyVerified(typeof next === "function" ? next(current) : next, { today })), [today]);
+
+  const bind = (path) => {
+    const f = fields[path];
+    const shown = showAll || touched[path];
+    return {
+      id: fieldId(path),
+      value: getIn(form, path),
+      required: isRequired(f, form),
+      input: inputProps(f),
+      error: shown ? errors[path] : undefined,
+      mark: marks[path],
+      onBlur: () => touch(path),
+      onChange: (value) => {
+        if (path === "identity.aadhaarLast4") {
+          update(path, aadhaarFieldValue(cleanInput(f, value)));
+          return;
+        }
+        update(path, cleanInput(f, value));
+      },
+    };
+  };
+  const neededIn = (key) => problems.filter((p) => p.section === key && p.kind !== "check" && (showAll || touched[p.path]));
 
   const index = SECTIONS.findIndex((section) => section.key === active);
   const go = (key) => {
+    // Leaving a section shows its errors, including missing required items.
+    setTouched((current) => {
+      const next = { ...current };
+      for (const p of problems) if (p.section === active) next[p.path] = true;
+      return next;
+    });
+    if (key === "review") setShowAll(true);
     setActive(key);
     window.scrollTo({ top: 0 });
   };
 
   const submit = async () => {
+    setShowAll(true);
+    if (problems.some((p) => p.kind !== "check")) return;
     setCreating(true);
     setCreateError(null);
     try {
@@ -195,9 +265,8 @@ export default function CreateEmployeePage() {
     );
   }
 
-  const check = checkSection(form, active, ctx);
-  const sectionProps = { form, update, setForm, check, today };
-  const ready = canCreate(form, ctx);
+  const sectionProps = { form, bind, update, setForm: setFormVerified, needed: neededIn(active), today };
+  const ready = !problems.some((p) => p.kind !== "check");
   const saveText =
     autosave.state.status === "error" || autosave.state.status === "conflict"
       ? autosave.state.message
@@ -272,15 +341,17 @@ export default function CreateEmployeePage() {
           {!SECTIONS[index].required && active !== "review" && <span className="ml-2 text-sm font-normal text-slate-500">optional</span>}
         </h2>
 
+        {active === "identity" && <IdentitySection {...sectionProps} rows={rows} onRead={onRead} onChoose={onChoose} photo={photo} setPhoto={setPhoto} />}
         {active === "personal" && <PersonalSection {...sectionProps} />}
-        {active === "identity" && <IdentitySection {...sectionProps} />}
         {active === "contact" && <ContactSection {...sectionProps} />}
         {active === "job" && <JobSection {...sectionProps} />}
         {active === "bank" && <BankSection {...sectionProps} />}
         {active === "education" && <EducationSection {...sectionProps} />}
-        {active === "documents" && <DocumentsSection files={files} setFiles={setFiles} photo={photo} setPhoto={setPhoto} check={check} />}
+        {active === "documents" && <DocumentsSection files={files} setFiles={setFiles} needed={neededIn("documents")} />}
         {active === "login" && <LoginSection {...sectionProps} />}
-        {active === "review" && <ReviewSection form={form} statuses={statuses} ctx={ctx} onEdit={go} managerName={form.job.managerName} />}
+        {active === "review" && (
+          <ReviewSection form={form} statuses={statuses} ctx={ctx} problems={problems} onEdit={(key) => setActive(key)} managerName={form.job.managerName} />
+        )}
 
         {createError && (
           <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
@@ -310,7 +381,7 @@ export default function CreateEmployeePage() {
                 type="button"
                 className="btn-primary"
                 disabled={!ready || creating}
-                title={ready ? undefined : "Complete the items listed above first."}
+                title={ready ? undefined : "Fix the items listed above first."}
                 onClick={submit}
               >
                 <UserPlus size={16} aria-hidden="true" /> {creating ? "Creating…" : "Create employee"}

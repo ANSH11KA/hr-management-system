@@ -78,6 +78,8 @@ export default function AddressFields({
   onLookup,
   optional = false,
   lineMaxLength = 200,
+  // (key) => extra FormField props, e.g. { onBlur, mark }
+  fieldProps = () => ({}),
 }) {
   const pin = String(value.pin || "").trim();
   const wantsLookup = !readOnly && isIndia(value.country) && validPin(pin);
@@ -205,6 +207,7 @@ export default function AddressFields({
         }}
         value={value.pin}
         error={error("pin")}
+        {...fieldProps("pin")}
         onChange={(name, fieldValue) => edit(name, fieldValue.trim())}
       />
       <FormField
@@ -212,6 +215,7 @@ export default function AddressFields({
         field={{ name: "country", label: "Country", maxLength: 100, readOnly }}
         value={value.country}
         error={error("country")}
+        {...fieldProps("country")}
         onChange={edit}
       />
       <FormField
@@ -219,6 +223,7 @@ export default function AddressFields({
         field={{ name: "state", label: "State", maxLength: 100, readOnly }}
         value={value.state}
         error={error("state")}
+        {...fieldProps("state")}
         onChange={edit}
       />
       {districts.length > 1 && !readOnly ? (
@@ -235,6 +240,7 @@ export default function AddressFields({
           }}
           value={value.district}
           error={error("district")}
+        {...fieldProps("district")}
           onChange={edit}
         />
       ) : (
@@ -243,6 +249,7 @@ export default function AddressFields({
           field={{ name: "district", label: "District", maxLength: 100, readOnly }}
           value={value.district}
           error={error("district")}
+        {...fieldProps("district")}
           onChange={edit}
         />
       )}
@@ -263,6 +270,7 @@ export default function AddressFields({
         }}
         value={value.locality}
         error={error("locality")}
+        {...fieldProps("locality")}
         onChange={edit}
       />
       <FormField
@@ -270,6 +278,7 @@ export default function AddressFields({
         field={{ name: "city", label: "City", maxLength: 100, readOnly }}
         value={value.city}
         error={error("city")}
+        {...fieldProps("city")}
         onChange={edit}
       />
       <FormField
@@ -277,6 +286,7 @@ export default function AddressFields({
         field={{ name: "line1", label: "Address line 1", required: !optional, fullWidth: true, maxLength: lineMaxLength, readOnly }}
         value={value.line1}
         error={error("line1")}
+        {...fieldProps("line1")}
         onChange={edit}
       />
       <FormField
@@ -284,6 +294,7 @@ export default function AddressFields({
         field={{ name: "line2", label: "Address line 2", fullWidth: true, maxLength: lineMaxLength, readOnly }}
         value={value.line2}
         error={error("line2")}
+        {...fieldProps("line2")}
         onChange={edit}
       />
     </FieldGrid>

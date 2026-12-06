@@ -1,79 +1,57 @@
-import { ShieldCheck } from "lucide-react";
-
-import FormField, { FieldGrid } from "../../../../components/form/FormField";
+import FileDrop from "../../../../components/form/FileDrop";
+import { FieldGrid } from "../../../../components/form/FormField";
+import { IMAGE_ACCEPT, IMAGE_MIME_TYPES } from "../../../../components/form/uploadLimits";
 import DocumentReader from "../components/DocumentReader";
-import CrossChecks from "../components/CrossChecks";
+import ReadResults from "../components/ReadResults";
+import Field from "./Field";
 import { SectionCard, StillNeeded } from "./SectionCard";
 
-const SOURCE_TEXT = {
-  "secure-qr": "from the Secure QR",
-  "legacy-qr": "from the QR",
-  ocr: "read from the card",
-  manual: "typed in",
-};
-
-// 2 Identity: Aadhaar (last 4 digits only) and PAN.
-export default function IdentitySection({ form, update, setForm, check }) {
-  const { identity } = form;
-
+// 1 Identity: the uploads (Aadhaar, PAN, cancelled cheque, photo). What
+// they say fills every tab, verified where the documents agree.
+export default function IdentitySection({ bind, rows, onRead, onChoose, photo, setPhoto, needed }) {
   return (
     <div className="space-y-4">
       <SectionCard
-        title="Aadhaar"
-        description="Only the last 4 digits are stored and shown. A full number read from the card is checked (Verhoeff) and then discarded."
+        title="Documents"
+        description="Read in your browser. Details that read cleanly, pass their checks and agree across documents are filled in and marked Verified; anything else is left for you to check."
       >
-        <DocumentReader kind="aadhaar" form={form} onApply={setForm} />
+        <div className="grid gap-4 md:grid-cols-3">
+          <DocumentReader kind="aadhaar" onRead={onRead} />
+          <DocumentReader kind="pan" onRead={onRead} />
+          <DocumentReader kind="cheque" onRead={onRead} />
+        </div>
+        <ReadResults rows={rows} onChoose={onChoose} />
+      </SectionCard>
+
+      <SectionCard title="Identity numbers" description="Only the last 4 Aadhaar digits are stored. A full number is checked (Verhoeff) and then cut to its last 4.">
         <FieldGrid>
-          <FormField
-            id="identity-aadhaarLast4"
-            field={{
-              name: "aadhaarLast4",
-              label: "Aadhaar, last 4 digits",
-              required: true,
-              size: "s",
-              inputMode: "numeric",
-              maxLength: 4,
-              mono: true,
-              autoComplete: "off",
-              hint: identity.aadhaarLast4
-                ? `XXXX XXXX ${identity.aadhaarLast4}${identity.aadhaarSource ? ` · ${SOURCE_TEXT[identity.aadhaarSource] || ""}` : ""}`
-                : "Don't type the full number.",
-            }}
-            value={identity.aadhaarLast4}
-            error={check.errors["identity.aadhaarLast4"]}
-            onChange={(_, value) => {
-              const digits = String(value).replace(/\D/g, "").slice(-4);
-              setForm((current) => ({ ...current, identity: { ...current.identity, aadhaarLast4: digits, aadhaarSource: "manual" } }));
-            }}
-          />
+          <Field bind={bind} path="identity.aadhaarLast4" label="Aadhaar" size="s" mono placeholder="XXXX XXXX 1234" />
+          <Field bind={bind} path="identity.panNumber" label="PAN" size="s" mono placeholder="ABCPE1234F" />
+          <Field bind={bind} path="identity.passportNumber" label="Passport number" size="s" mono placeholder="K1234567" />
+          <Field bind={bind} path="identity.voterId" label="Voter ID" size="s" mono placeholder="ABC1234567" />
+          <Field bind={bind} path="identity.drivingLicence" label="Driving licence" size="m" mono placeholder="MH0220110012345" />
         </FieldGrid>
       </SectionCard>
 
-      <SectionCard title="PAN" description="An individual's PAN: the 4th letter is P.">
-        <DocumentReader kind="pan" form={form} onApply={setForm} />
-        <FieldGrid>
-          <FormField
-            id="identity-panNumber"
-            field={{ name: "pan", label: "PAN", required: true, mono: true, maxLength: 10, autoComplete: "off", placeholder: "ABCPE1234F" }}
-            value={identity.panNumber}
-            error={check.errors["identity.panNumber"]}
-            onChange={(_, value) => update("identity.panNumber", String(value).toUpperCase().replace(/\s/g, ""))}
-          />
-        </FieldGrid>
-      </SectionCard>
-
-      <SectionCard
-        title="Cross-checks"
-        description="Compares what the documents say. A mismatch doesn't block creating the employee; check it with them."
-        aside={<ShieldCheck size={18} className="text-slate-400" aria-hidden="true" />}
-      >
-        <CrossChecks form={form} ids={["aadhaar-pan-name", "aadhaar-pan-dob"]} />
-        {!form.reads?.aadhaar && !form.reads?.pan && (
-          <p className="text-sm text-slate-500">Read both the Aadhaar and the PAN card to compare their name and date of birth.</p>
+      <SectionCard title="Profile photo" description="Optional. Kept in this tab until the employee is created.">
+        <FileDrop
+          id="profile-photo"
+          value={photo}
+          onChange={(file) => setPhoto(Array.isArray(file) ? file[0] : file)}
+          accept={IMAGE_ACCEPT}
+          mimeTypes={IMAGE_MIME_TYPES}
+          limitsText="JPG, PNG or WEBP · up to 5 MB"
+          prompt="Drop a photo"
+          compact
+        />
+        {photo && (
+          <button type="button" className="text-sm text-red-700 hover:underline" onClick={() => setPhoto(null)}>
+            Remove photo
+          </button>
         )}
       </SectionCard>
 
-      <StillNeeded check={check} />
+      <StillNeeded items={needed} />
     </div>
   );
 }
