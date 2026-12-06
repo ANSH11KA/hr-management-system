@@ -9,12 +9,79 @@ import { fmtDate, istTime } from "./regularisationDates";
 
 // Attendance regularisation: correct a past day.
 //   RegularisationForm   ask for one day (employee)
+//   FullDayRequestForm   ask HR to count a Half day as a Full day
 //   MyRegularisations    own requests, cancel pending ones
 //   RegularisationReview pending requests to approve / reject (reviewers)
 // Server rules: attendance/services/regularisationRules.js.
 
 const times = (checkInAt, checkOutAt) =>
   checkInAt ? `${istTime(checkInAt)}–${checkOutAt ? istTime(checkOutAt) : "?"}` : "No record";
+
+// What a request asks for.
+const asked = (item) => (item.type === "full_day" ? "Full day" : times(item.checkInAt, item.checkOutAt));
+
+// record: a Half day (real record). Only HR approves.
+export function FullDayRequestForm({ record, onClose, onSaved }) {
+  const [reason, setReason] = useState("");
+  const [errors, setErrors] = useState({});
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.post("/attendance/regularisations", { type: "full_day", date: record.date, reason });
+      onSaved(`Full-day request for ${fmtDate(record.date)} sent to HR.`);
+    } catch (error) {
+      setErrors(error.response?.data?.fields || {});
+      setMsg({ type: "error", text: errMsg(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="card space-y-4 p-5" aria-labelledby="full-day-title" noValidate>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="full-day-title" className="text-base font-semibold text-slate-900">
+            Count {fmtDate(record.date)} as a full day
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Now: {times(record.checkInAt, record.checkOutAt)} · Half Day. HR approves full-day requests.
+          </p>
+        </div>
+        <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close" onClick={onClose}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <Alert msg={msg} />
+      <FieldGrid layout="grid">
+        <FormField
+          field={{ name: "reason", label: "Reason", kind: "textarea", required: true, fullWidth: true, maxLength: 500, rows: 2 }}
+          value={reason}
+          error={errors.reason}
+          onChange={(_, value) => {
+            setReason(value);
+            setErrors((current) => ({ ...current, reason: undefined }));
+          }}
+        />
+      </FieldGrid>
+      {errors.date && <p className="text-sm text-red-700">{errors.date}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn-secondary h-10" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn-primary h-10" disabled={busy}>
+          {busy ? "Sending…" : "Send to HR"}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 // record: the day's attendance row (real or synthetic).
 export function RegularisationForm({ record, onClose, onSaved }) {
@@ -138,7 +205,7 @@ export function MyRegularisations({ reloadKey, onChanged }) {
         {(items || []).map((item) => (
           <li key={item._id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
             <span className="w-28 font-medium text-slate-800">{fmtDate(item.date)}</span>
-            <span className="text-slate-600">{times(item.checkInAt, item.checkOutAt)}</span>
+            <span className="text-slate-600">{asked(item)}</span>
             <StatusBadge value={item.status} />
             <span className="min-w-0 flex-1 truncate text-xs text-slate-500" title={item.reviewNote || item.reason}>
               {item.reviewNote ? `Reviewer: ${item.reviewNote}` : item.reason}
@@ -209,7 +276,8 @@ export function RegularisationReview({ onReviewed }) {
               </span>
               <span className="text-slate-700">{fmtDate(item.date)}</span>
               <span className="text-slate-500">Now: {times(item.current?.checkInAt, item.current?.checkOutAt)}</span>
-              <span className="font-medium text-indigo-700">Asked: {times(item.checkInAt, item.checkOutAt)}</span>
+              <span className="font-medium text-indigo-700">Asked: {asked(item)}</span>
+              {item.type === "full_day" && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">Full-day request</span>}
             </div>
             <p className="text-slate-600">{item.reason}</p>
             <div className="flex flex-wrap items-center gap-2">

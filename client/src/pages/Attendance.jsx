@@ -28,6 +28,7 @@ import { useAuth } from "../hooks/useAuth";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
 import {
+  FullDayRequestForm,
   MyRegularisations,
   RegularisationForm,
   RegularisationReview,
@@ -267,6 +268,10 @@ function RecordNotes({ record }) {
 
   if (hasFlag(record, "missed_punch")) {
     notes.push({ key: "missed", tone: "bg-rose-50 text-rose-700", text: "Missed punch" });
+  }
+
+  if (hasFlag(record, "full_day_approved")) {
+    notes.push({ key: "full-day", tone: "bg-emerald-50 text-emerald-700", text: "Full day approved by HR" });
   }
 
   if (!notes.length) return null;
@@ -603,6 +608,8 @@ export default function Attendance() {
 
   // Regularisation: the day being corrected, and a key to reload requests.
   const [regularising, setRegularising] = useState(null);
+  // A Half day the employee asks HR to count as a full day.
+  const [fullDayFor, setFullDayFor] = useState(null);
   const [regularisationKey, setRegularisationKey] = useState(0);
 
   const permissions = Array.isArray(user?.permissions) ? user.permissions : [];
@@ -613,13 +620,30 @@ export default function Attendance() {
 
   const regulariseButton = record =>
     canRequestRegularisation && canRegularise(getRecordDate(record)) ? (
-      <button
-        type="button"
-        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
-        onClick={() => setRegularising(record)}
-      >
-        Regularise
-      </button>
+      <span className="inline-flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+          onClick={() => {
+            setFullDayFor(null);
+            setRegularising(record);
+          }}
+        >
+          Regularise
+        </button>
+        {record.status === "Half Day" && !record.synthetic && (
+          <button
+            type="button"
+            className="rounded-lg border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-50"
+            onClick={() => {
+              setRegularising(null);
+              setFullDayFor(record);
+            }}
+          >
+            Request full day
+          </button>
+        )}
+      </span>
     ) : null;
 
   // Stores late arrival information returned by the backend.
@@ -1009,6 +1033,19 @@ export default function Attendance() {
           onClose={() => setRegularising(null)}
           onSaved={text => {
             setRegularising(null);
+            setMsg({ type: "ok", text });
+            setRegularisationKey(key => key + 1);
+          }}
+        />
+      )}
+
+      {fullDayFor && (
+        <FullDayRequestForm
+          key={fullDayFor._id}
+          record={{ ...fullDayFor, date: getRecordDate(fullDayFor) }}
+          onClose={() => setFullDayFor(null)}
+          onSaved={text => {
+            setFullDayFor(null);
             setMsg({ type: "ok", text });
             setRegularisationKey(key => key + 1);
           }}
