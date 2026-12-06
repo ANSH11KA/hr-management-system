@@ -52,6 +52,7 @@ import {
 } from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
 import InviteLinkDialog from "../modules/employees/create/components/InviteLinkDialog";
+import { aadhaarFieldValue, maskAadhaar, readAadhaarInput } from "../modules/employees/aadhaarInput";
 
 // --------------------------------------------------
 // CONSTANTS
@@ -634,6 +635,8 @@ const normalizeEmployee = employee => {
       ...clone(emptyForm.personal),
       ...personal,
       dateOfBirth: personal.dateOfBirth?.slice(0, 10) || "",
+      // The API returns only the last 4 digits; the field shows them masked.
+      aadhaarNumber: maskAadhaar(personal.aadhaarLast4),
     },
 
     contact: {
@@ -718,7 +721,13 @@ const buildFormData = (form, files, editing) => {
     JSON.stringify(form.projectManagers || [])
   );
 
-  ["personal", "contact", "bank", "socialMedia", "emergencyContact", "previousEmployment"].forEach(key => {
+  // Aadhaar: only the last 4 digits leave the browser (submit has checked
+  // the input with readAadhaarInput).
+  const personal = { ...form.personal, aadhaarLast4: readAadhaarInput(form.personal.aadhaarNumber).last4 };
+  delete personal.aadhaarNumber;
+  formData.append("personal", JSON.stringify(personal));
+
+  ["contact", "bank", "socialMedia", "emergencyContact", "previousEmployment"].forEach(key => {
     formData.append(key, JSON.stringify(form[key]));
   });
 
@@ -1476,6 +1485,13 @@ export default function Employees() {
     if (!form.personal.lastName.trim()) {
       setActiveTab("personal");
       setFormError("Last name is required.");
+      return;
+    }
+
+    const aadhaar = readAadhaarInput(form.personal.aadhaarNumber);
+    if (aadhaar.error) {
+      setActiveTab("personal");
+      setFormError(aadhaar.error);
       return;
     }
 
@@ -2517,7 +2533,10 @@ export default function Employees() {
                           { value: "Widowed", label: "Widowed" },
                         ])}
                         {verifiedField("PAN number", "personal.panNumber")}
-                        {verifiedField("Aadhaar number (masked)", "personal.aadhaarNumber")}
+                        {verifiedField("Aadhaar (only the last 4 digits are kept)", "personal.aadhaarNumber", {
+                          placeholder: "XXXX XXXX 1234",
+                          onChange: value => updateField("personal.aadhaarNumber", aadhaarFieldValue(value)),
+                        })}
                         {field("Voter ID", "personal.voterIdNumber")}
                         {field("Passport number", "personal.passportNumber")}
                       </>

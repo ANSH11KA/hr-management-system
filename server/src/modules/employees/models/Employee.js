@@ -152,9 +152,11 @@ const employeeSchema = new mongoose.Schema(
       maritalStatus: { type: String, default: "" },
       fatherName: { type: String, trim: true, maxlength: 120, default: "" },
 
-      // Only the last 4 digits of the Aadhaar number are kept (Create
-      // employee). aadhaarNumber below is the older, encrypted full number,
-      // still set by the edit form.
+      // Only the last 4 digits of the Aadhaar number are kept
+      // (utils/aadhaar.js). aadhaarNumber below held the full number
+      // (encrypted) before this; it can no longer be written, is never
+      // returned, and is cleared when an employee is saved or by
+      // scripts/migrateAadhaarLast4.js.
       aadhaarLast4: {
         type: String,
         default: "",
@@ -171,6 +173,9 @@ const employeeSchema = new mongoose.Schema(
         type: String,
         select: false,
         default: "",
+        // Whatever is assigned, nothing is stored (old values are only
+        // read, to derive the last 4 digits, until they're cleared).
+        set: () => "",
       },
       voterIdNumber: {
         type: String,

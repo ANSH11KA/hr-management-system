@@ -3,6 +3,8 @@
 // attendance mode and biometric consent. Pure; each returns
 // { values, errors } where errors maps field paths to messages.
 
+import { aadhaarLast4From, moveAadhaarInput } from "./aadhaar.js";
+
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 const bool = (value) => value === true || value === "true";
 
@@ -10,13 +12,15 @@ export const ATTENDANCE_MODES = Object.freeze(["web", "biometric", "web_and_biom
 export const CONSENT_METHODS = Object.freeze(["signed_form", "digital"]);
 export const usesBiometric = (mode) => mode === "biometric" || mode === "web_and_biometric";
 
-// Identity: only the last 4 digits of Aadhaar; a full number is refused
-// (the form keeps only the last 4). PAN must be an individual's.
-export const validateIdentity = (personal = {}) => {
+// Identity: only the last 4 digits of Aadhaar are kept. A full number is
+// accepted only to check it (Verhoeff), then reduced to its last 4
+// (utils/aadhaar.js). PAN must be an individual's.
+export const validateIdentity = (input = {}) => {
+  const personal = moveAadhaarInput(input);
   const errors = {};
-  const aadhaarLast4 = text(personal.aadhaarLast4);
-  if (aadhaarLast4 && !/^\d{4}$/.test(aadhaarLast4)) errors["personal.aadhaarLast4"] = "Enter the last 4 digits of the Aadhaar number.";
-  if (text(personal.aadhaarNumber)) errors["personal.aadhaarNumber"] = "Only the last 4 digits of the Aadhaar number are stored.";
+  const aadhaar = aadhaarLast4From(personal.aadhaarLast4);
+  if (aadhaar.error) errors["personal.aadhaarLast4"] = aadhaar.error;
+  const aadhaarLast4 = aadhaar.last4;
 
   const pan = text(personal.panNumber).toUpperCase();
   if (pan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)) errors["personal.panNumber"] = "Invalid PAN.";

@@ -61,10 +61,10 @@ describe("invite links", () => {
 });
 
 describe("identity on create", () => {
-  test("Aadhaar: last 4 digits only; a full number is refused", () => {
+  test("Aadhaar: last 4 digits kept; a full number only if its check digit is right (test/aadhaar.test.js)", () => {
     assert.deepEqual(validateIdentity({ aadhaarLast4: "1234" }).errors, {});
     assert.ok(validateIdentity({ aadhaarLast4: "12345" }).errors["personal.aadhaarLast4"]);
-    assert.ok(validateIdentity({ aadhaarNumber: "234567890123" }).errors["personal.aadhaarNumber"]);
+    assert.ok(validateIdentity({ aadhaarNumber: "234567890123" }).errors["personal.aadhaarLast4"], "wrong check digit");
     assert.equal(validateIdentity({ aadhaarLast4: "1234" }).values.aadhaarNumber, "", "never stored");
   });
 

@@ -46,6 +46,7 @@ import {
   prepareSensitiveFields,
   decryptPrivateFields,
   decryptEmployeeSubdocuments,
+  storedAadhaarLast4,
 } from "../utils/employeeEncryption.js";
 
 import {
@@ -660,9 +661,10 @@ export const updateEmployee = wrap(async (req, res) => {
     currentPersonal.panNumber
   );
 
-  currentPersonal.aadhaarNumber = decrypt(
-    currentPersonal.aadhaarNumber
-  );
+  // Aadhaar: only the last 4 digits. A record from before aadhaarLast4
+  // gets it from the old full number, which this save then clears.
+  currentPersonal.aadhaarLast4 = storedAadhaarLast4(currentPersonal);
+  delete currentPersonal.aadhaarNumber;
 
   currentPersonal.voterIdNumber = decrypt(
     currentPersonal.voterIdNumber

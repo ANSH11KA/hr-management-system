@@ -1,5 +1,6 @@
 
 import { cleanText, isStr } from "./employeeUtils.js";
+import { aadhaarLast4From } from "./aadhaar.js";
 
 export const validateProfile = (personal, bank, education) => {
   if (
@@ -16,12 +17,10 @@ export const validateProfile = (personal, bank, education) => {
     return "Invalid PAN number.";
   }
 
-  if (
-    personal.aadhaarNumber &&
-    !/^[0-9]{12}$/.test(personal.aadhaarNumber)
-  ) {
-    return "Aadhaar number must contain 12 digits.";
-  }
+  // Last 4 digits, masked, or a full number checked and then reduced to
+  // its last 4 (utils/aadhaar.js).
+  const aadhaar = aadhaarLast4From(personal.aadhaarLast4);
+  if (aadhaar.error) return aadhaar.error;
 
   if (
     bank.ifscCode &&
