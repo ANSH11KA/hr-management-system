@@ -41,6 +41,13 @@ import {
 
 import api, { errMsg } from "../api";
 import StatusBadge from "../components/shared/StatusBadge";
+import AddressFields from "../components/form/AddressFields";
+import EmploymentLifecycle from "../components/employees/EmploymentLifecycle";
+import {
+  EMPLOYEE_ADDRESS_KEYS,
+  storedKey,
+  toAddressValue,
+} from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
 
 // --------------------------------------------------
@@ -191,6 +198,7 @@ const emptyForm = {
     alternatePhone: "",
     currentAddress: {
       addressLine: "",
+      addressLine2: "",
       locality: "",
       city: "",
       district: "",
@@ -200,6 +208,7 @@ const emptyForm = {
     },
     permanentAddress: {
       addressLine: "",
+      addressLine2: "",
       locality: "",
       city: "",
       district: "",
@@ -899,6 +908,10 @@ export default function Employees() {
   const [ocrMessageTarget, setOcrMessageTarget] = useState("identity");
   const [ocrErrorTarget, setOcrErrorTarget] = useState("identity");
   const [verifiedFields, setVerifiedFields] = useState({});
+
+  // Remounts the address forms after the address is replaced wholesale
+  // (copy current to permanent), so the PIN lookup treats it as opened.
+  const [addressKey, setAddressKey] = useState(0);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrProgress, setOcrProgress] = useState(0);
   const [ocrError, setOcrError] = useState("");
@@ -1067,6 +1080,7 @@ export default function Employees() {
   const openCreate = () => {
     setEditingId(null);
     setForm(clone(emptyForm));
+    setAddressKey(key => key + 1);
     setConfirmAccountNumber("");
     setActiveTab("account");
     resetFiles();
@@ -1091,6 +1105,7 @@ export default function Employees() {
 
       const normalizedForm = normalizeEmployee(fullEmployee);
       setForm(normalizedForm);
+      setAddressKey(key => key + 1);
 
       setActiveTab("personal");
       resetFiles();
@@ -1726,6 +1741,23 @@ export default function Employees() {
       options={options}
     />
   );
+
+  // Current / permanent address with the shared PIN-lookup form.
+  const addressFields = which => {
+    const address = form.contact?.[which] || {};
+    return (
+      <AddressFields
+        key={`${which}-${addressKey}`}
+        idPrefix={`employee-${which}`}
+        optional
+        lineMaxLength={300}
+        value={toAddressValue(address, EMPLOYEE_ADDRESS_KEYS)}
+        onChange={(name, value) =>
+          updateField(`contact.${which}.${storedKey(name, EMPLOYEE_ADDRESS_KEYS)}`, value)
+        }
+      />
+    );
+  };
 
   const verifiedField = (label, path, props = {}) => (
     <div className="min-w-0">
@@ -2503,38 +2535,26 @@ export default function Employees() {
 
                     <div>
                       <SectionHeading title="Current address" />
-                      {sectionGrid(
-                        <>
-                          {verifiedField("Address line", "contact.currentAddress.addressLine")}
-                          {verifiedField("Locality / Area", "contact.currentAddress.locality")}
-                          {verifiedField("City", "contact.currentAddress.city")}
-                          {verifiedField("District", "contact.currentAddress.district")}
-                          {verifiedField("State", "contact.currentAddress.state")}
-                          {verifiedField("PIN code", "contact.currentAddress.pincode", {
-                            inputMode: "numeric",
-                            maxLength: 6,
-                          })}
-                          {verifiedField("Country", "contact.currentAddress.country")}
-                        </>
-                      )}
+                      {addressFields("currentAddress")}
+                      <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(verifiedFields["contact.currentAddress"])}
+                          onChange={event =>
+                            setVerifiedFields(previous => ({
+                              ...previous,
+                              "contact.currentAddress": event.target.checked,
+                            }))
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        Address verified manually
+                      </label>
                     </div>
 
                     <div>
                       <SectionHeading title="Permanent address" />
-                      {sectionGrid(
-                        <>
-                          {field("Address line", "contact.permanentAddress.addressLine")}
-                          {field("Locality / Area", "contact.permanentAddress.locality")}
-                          {field("City", "contact.permanentAddress.city")}
-                          {field("District", "contact.permanentAddress.district")}
-                          {field("State", "contact.permanentAddress.state")}
-                          {field("PIN code", "contact.permanentAddress.pincode", {
-                            inputMode: "numeric",
-                            maxLength: 6,
-                          })}
-                          {field("Country", "contact.permanentAddress.country")}
-                        </>
-                      )}
+                      {addressFields("permanentAddress")}
                     </div>
 
                     <button
@@ -2547,16 +2567,7 @@ export default function Employees() {
                             permanentAddress: { ...previous.contact.currentAddress },
                           },
                         }));
-                        setVerifiedFields(previous => ({
-                          ...previous,
-                          "contact.permanentAddress.addressLine": false,
-                          "contact.permanentAddress.locality": false,
-                          "contact.permanentAddress.city": false,
-                          "contact.permanentAddress.district": false,
-                          "contact.permanentAddress.state": false,
-                          "contact.permanentAddress.pincode": false,
-                          "contact.permanentAddress.country": false,
-                        }));
+                        setAddressKey(key => key + 1);
                       }}
                       className="text-sm font-semibold text-indigo-600 hover:text-indigo-800"
                     >
@@ -3569,6 +3580,18 @@ export default function Employees() {
                     </div>
                   </div>
 
+                  {isAdmin && (
+                    <div>
+                      <SectionHeading title="Employment lifecycle" />
+                      <EmploymentLifecycle
+                        key={previewEmployee._id}
+                        employeeId={previewEmployee._id}
+                        canManage
+                        onChanged={() => setReloadKey(key => key + 1)}
+                      />
+                    </div>
+                  )}
+
                   <div>
                     <SectionHeading title="Personal information" />
 
@@ -3602,6 +3625,7 @@ export default function Employees() {
                           <p className="text-sm text-slate-600">
                             {[
                               address?.addressLine,
+                              address?.addressLine2,
                               address?.locality,
                               address?.city,
                               address?.district,

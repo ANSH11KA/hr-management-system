@@ -1,8 +1,21 @@
 
 import mongoose from "mongoose";
 
+// One document per employee. Balances now come from the ledger
+// (LeaveTransaction, per leave type); this document is only a lock:
+// leaveBalanceService.lockLedger increments ledgerVersion inside each
+// transaction that reads a balance and writes to the ledger, so two such
+// transactions for one employee conflict and one is retried.
+// The other counters belong to the single-balance model used before leave
+// types and are no longer updated.
 const leaveBalanceSchema = new mongoose.Schema(
   {
+    ledgerVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     employee: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Employee",

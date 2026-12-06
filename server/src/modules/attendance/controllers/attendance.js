@@ -6,6 +6,7 @@ import {
   myHistoryService,
   listAllService,
 } from "../services/attendanceService.js";
+import { loadShiftForEmployee, publicShift } from "../services/shiftRules.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
 // =====================================
@@ -93,11 +94,17 @@ export const myHistory = wrap(async (req, res) => {
   }
 
   const result = await myHistoryService(
-    req.employee._id,
+    req.employee,
     req.query.month
   );
 
-  return res.status(result.statusCode).json(result.data);
+  if (result.statusCode !== 200) {
+    return res.status(result.statusCode).json(result.data);
+  }
+
+  // The shift that applies today, for the page's targets.
+  const shift = publicShift(await loadShiftForEmployee(req.employee));
+  return res.json({ ...result.data, shift });
 });
 
 // =====================================
@@ -106,9 +113,15 @@ export const myHistory = wrap(async (req, res) => {
 // =====================================
 
 export const listAll = wrap(async (req, res) => {
+  // Scope from permissions (set by requireAnyPermission): everyone with
+  // attendance.org.read, otherwise the user's direct and indirect reports.
+  const scope = (req.permissions || []).includes("attendance.org.read")
+    ? "hr"
+    : "manager";
+
   const result = await listAllService(
     req.query,
-    req.user.role,
+    scope,
     req.employee?._id
   );
 

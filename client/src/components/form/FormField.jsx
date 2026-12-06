@@ -10,17 +10,18 @@ import FileDrop from "./FileDrop";
 // field: {
 //   name, label, kind, required, ocr, readOnly, options, hint, hintTone,
 //   fullWidth, placeholder, mono, multiple (file), rows (textarea),
-//   autoComplete, inputMode, maxLength, size (xs | s | m | l | xl | full)
+//   autoComplete, inputMode, maxLength, min, max, step (time / number),
+//   size (xs | s | m | l | xl | full)
 // }
-// kind: text | email | tel | url | date | secret | select | textarea |
-//       file | chips | checkbox | combobox
+// kind: text | email | tel | url | date | time | number | secret | select |
+//       textarea | file | chips | checkbox | combobox
 // combobox: free text with suggestions; options [{ value, label, tag,
 //   detail }], optional filter(options, text), emptyText, noOptionsText.
 // hintTone: ok | warn | error
 //
 // onChange(name, value). `error` overrides the hint and is shown in red.
 
-const INPUT_TYPES = { text: "text", email: "email", tel: "tel", url: "url", date: "date" };
+const INPUT_TYPES = { text: "text", email: "email", tel: "tel", url: "url", date: "date", time: "time", number: "number" };
 
 // Field widths (the one size map every form follows). Inside a FieldGrid
 // (a left-aligned flex-wrap row) each field gets a fixed width from its
@@ -34,6 +35,8 @@ const SIZE_BY_KIND = {
   url: "l",
   tel: "s",
   date: "s",
+  time: "s",
+  number: "s",
   select: "m",
   combobox: "m",
   secret: "m",
@@ -337,6 +340,9 @@ export default function FormField({ field, value, onChange, error, disabled = fa
           autoComplete={field.autoComplete}
           inputMode={field.inputMode}
           maxLength={field.maxLength}
+          min={field.min}
+          max={field.max}
+          step={field.step}
           onChange={(event) => set(event.target.value)}
         />
       );

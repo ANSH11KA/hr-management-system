@@ -27,6 +27,13 @@ import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
+import {
+  FullDayRequestForm,
+  MyRegularisations,
+  RegularisationForm,
+  RegularisationReview,
+} from "../components/attendance/Regularisation";
+import { canRegularise } from "../components/attendance/regularisationDates";
 
 const TZ = "Asia/Kolkata";
 
@@ -219,6 +226,77 @@ const getLiveAttendance = (record, now = Date.now()) => {
     lunchMinutes,
   };
 };
+
+const OFF_DAY_LABELS = {
+  weekly_off: "weekly off",
+  holiday: "holiday",
+  leave: "approved leave",
+};
+
+const HALF_LABELS = {
+  FirstHalf: "first half",
+  SecondHalf: "second half",
+};
+
+const hasFlag = (record, flag) =>
+  Array.isArray(record?.flags) && record.flags.includes(flag);
+
+// Leave on the day and HR flags, shown under the status.
+function RecordNotes({ record }) {
+  const leave = record.leave;
+  const notes = [];
+
+  if (leave?.dayType === "HalfDay") {
+    const half = HALF_LABELS[leave.halfDaySession];
+    notes.push({
+      key: "leave",
+      tone: "bg-sky-50 text-sky-700",
+      text: `Half-day leave${half ? ` (${half})` : ""}`,
+    });
+  } else if (leave && record.status !== "Leave") {
+    notes.push({ key: "leave", tone: "bg-sky-50 text-sky-700", text: "On approved leave" });
+  }
+
+  if (hasFlag(record, "worked_on_off_day")) {
+    const reason = OFF_DAY_LABELS[record.offDayReason];
+    notes.push({
+      key: "off-day",
+      tone: "bg-violet-50 text-violet-700",
+      text: `Worked on ${reason || "an off day"}`,
+    });
+  }
+
+  if (hasFlag(record, "missed_punch")) {
+    notes.push({ key: "missed", tone: "bg-rose-50 text-rose-700", text: "Missed punch" });
+  }
+
+  if (hasFlag(record, "full_day_approved")) {
+    notes.push({ key: "full-day", tone: "bg-emerald-50 text-emerald-700", text: "Full day approved by HR" });
+  }
+
+  if (!notes.length) return null;
+
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {notes.map(note => (
+        <span
+          key={note.key}
+          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${note.tone}`}
+        >
+          {note.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// Check-out cell text when there is no check-out.
+const missingCheckOut = record =>
+  !record.checkInAt
+    ? null
+    : hasFlag(record, "missed_punch")
+      ? "Missed punch"
+      : "Pending";
 
 function TimeInfo({ label, value }) {
   return (
@@ -525,11 +603,54 @@ export default function Attendance() {
   const [actionLoading, setActionLoading] = useState("");
   const [todayRecord, setTodayRecord] = useState(null);
 
+  // The employee's shift today (from /attendance/me).
+  const [currentShift, setCurrentShift] = useState(null);
+
+  // Regularisation: the day being corrected, and a key to reload requests.
+  const [regularising, setRegularising] = useState(null);
+  // A Half day the employee asks HR to count as a full day.
+  const [fullDayFor, setFullDayFor] = useState(null);
+  const [regularisationKey, setRegularisationKey] = useState(0);
+
+  const permissions = Array.isArray(user?.permissions) ? user.permissions : [];
+  const canRequestRegularisation =
+    employee && permissions.includes("attendance.regularise");
+  const canReviewRegularisation =
+    teamView && permissions.includes("attendance.regularisation.review");
+
+  const regulariseButton = record =>
+    canRequestRegularisation && canRegularise(getRecordDate(record)) ? (
+      <span className="inline-flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+          onClick={() => {
+            setFullDayFor(null);
+            setRegularising(record);
+          }}
+        >
+          Regularise
+        </button>
+        {record.status === "Half Day" && !record.synthetic && (
+          <button
+            type="button"
+            className="rounded-lg border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-50"
+            onClick={() => {
+              setRegularising(null);
+              setFullDayFor(record);
+            }}
+          >
+            Request full day
+          </button>
+        )}
+      </span>
+    ) : null;
+
   // Stores late arrival information returned by the backend.
   const [lateWarning, setLateWarning] = useState(null);
 
   // Refresh the live attendance timer every 30 seconds.
-  const [liveTime, setLiveTime] = useState(Date.now());
+  const [liveTime, setLiveTime] = useState(() => Date.now());
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -603,6 +724,7 @@ export default function Attendance() {
             );
 
             setTodayRecord(record || null);
+            setCurrentShift(todayData?.shift || null);
           }
         } else {
           if (!ignore) {
@@ -660,7 +782,9 @@ export default function Attendance() {
       }
 
       const messages = {
-        "check-in": "You have successfully checked in.",
+        "check-in": response.data?.offDayReason
+          ? response.data.message
+          : "You have successfully checked in.",
         "lunch-out": "Your lunch break has started.",
         "lunch-in": "Your lunch break has ended.",
         "check-out": "You have successfully checked out.",
@@ -805,14 +929,21 @@ export default function Attendance() {
   const workingMinutes = liveAttendance.workingMinutes;
   const lunchMinutes = liveAttendance.lunchMinutes;
 
+  // Targets: the rules today's record was judged by, else today's shift,
+  // else the built-in defaults.
+  const shiftRules = todayRecord?.shiftSnapshot || currentShift || {};
+  const fullDayMinutes = shiftRules.fullDayMinutes || 480;
+  const halfDayMinutes = shiftRules.halfDayMinutes ?? 240;
+  const maxBreakMinutes = shiftRules.maxBreakMinutes ?? 60;
+
   const workingProgress = Math.min(
     100,
-    Math.round((workingMinutes / 480) * 100)
+    Math.round((workingMinutes / fullDayMinutes) * 100)
   );
 
   const remainingMinutes = Math.max(
     0,
-    480 - workingMinutes
+    fullDayMinutes - workingMinutes
   );
 
   const attendanceStage = !hasCheckedIn
@@ -891,6 +1022,43 @@ export default function Attendance() {
         onClose={() => setLateWarning(null)}
       />
 
+      {canReviewRegularisation && (
+        <RegularisationReview onReviewed={() => setReloadKey(key => key + 1)} />
+      )}
+
+      {regularising && (
+        <RegularisationForm
+          key={regularising._id}
+          record={{ ...regularising, date: getRecordDate(regularising) }}
+          onClose={() => setRegularising(null)}
+          onSaved={text => {
+            setRegularising(null);
+            setMsg({ type: "ok", text });
+            setRegularisationKey(key => key + 1);
+          }}
+        />
+      )}
+
+      {fullDayFor && (
+        <FullDayRequestForm
+          key={fullDayFor._id}
+          record={{ ...fullDayFor, date: getRecordDate(fullDayFor) }}
+          onClose={() => setFullDayFor(null)}
+          onSaved={text => {
+            setFullDayFor(null);
+            setMsg({ type: "ok", text });
+            setRegularisationKey(key => key + 1);
+          }}
+        />
+      )}
+
+      {canRequestRegularisation && (
+        <MyRegularisations
+          reloadKey={regularisationKey}
+          onChanged={() => setRegularisationKey(key => key + 1)}
+        />
+      )}
+
       {/* ======================================
           EMPLOYEE ATTENDANCE DASHBOARD
       ====================================== */}
@@ -927,6 +1095,13 @@ export default function Attendance() {
                 <p className="mt-1 text-sm text-slate-500">
                   {fmtDate(todayIST())} · Indian Standard Time
                 </p>
+
+                {currentShift && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {currentShift.name}: {currentShift.startTime}–{currentShift.endTime}
+                    {currentShift.lateAfter ? ` · late after ${currentShift.lateAfter}` : ""}
+                  </p>
+                )}
               </div>
 
               {hasCheckedIn && (
@@ -972,7 +1147,7 @@ export default function Attendance() {
                   </p>
 
                   <p className="mt-1 text-xs text-indigo-600">
-                    Target: 8 hours
+                    Target: {dur(fullDayMinutes)}
                   </p>
                 </div>
 
@@ -990,7 +1165,7 @@ export default function Attendance() {
                   </p>
 
                   <p className="mt-1 text-xs text-sky-600">
-                    Permitted duration: 1 hour
+                    Permitted duration: {dur(maxBreakMinutes)}
                   </p>
                 </div>
 
@@ -1008,7 +1183,7 @@ export default function Attendance() {
                   </p>
 
                   <p className="mt-1 text-xs text-emerald-600">
-                    To reach 8 working hours
+                    To reach {dur(fullDayMinutes)} of work
                   </p>
                 </div>
 
@@ -1038,8 +1213,8 @@ export default function Attendance() {
 
                 <div className="mt-2 flex justify-between text-xs text-slate-400">
                   <span>0 hours</span>
-                  <span>4 hours - Half Day</span>
-                  <span>8 hours - Full Day</span>
+                  <span>{dur(halfDayMinutes)} - Half Day</span>
+                  <span>{dur(fullDayMinutes)} - Full Day</span>
                 </div>
               </div>
 
@@ -1614,6 +1789,12 @@ export default function Attendance() {
                       Status
                     </th>
 
+                    {canRequestRegularisation && (
+                      <th className="px-5 py-4">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    )}
+
                   </tr>
                 </thead>
 
@@ -1719,9 +1900,15 @@ export default function Attendance() {
                               {fmt(record.checkOutAt)}
                             </div>
                           ) : record.checkInAt ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                hasFlag(record, "missed_punch")
+                                  ? "bg-rose-50 text-rose-700"
+                                  : "bg-amber-50 text-amber-700"
+                              }`}
+                            >
                               <AlertCircle size={13} />
-                              Pending
+                              {missingCheckOut(record)}
                             </span>
                           ) : (
                             <span className="text-slate-400">-</span>
@@ -1743,7 +1930,14 @@ export default function Attendance() {
 
                         <td className="px-5 py-4">
                           <StatusBadge value={record.status} />
+                          <RecordNotes record={record} />
                         </td>
+
+                        {canRequestRegularisation && (
+                          <td className="px-5 py-4 text-right">
+                            {regulariseButton(record)}
+                          </td>
+                        )}
 
                       </tr>
                     );
@@ -1852,10 +2046,13 @@ export default function Attendance() {
 
                           {record.checkOutAt
                             ? fmt(record.checkOutAt)
-                            : record.checkInAt
-                              ? "Pending"
-                              : "-"}
+                            : missingCheckOut(record) || "-"}
                         </p>
+                      </div>
+
+                      <div className="col-span-2 flex flex-wrap items-center justify-between gap-2">
+                        <RecordNotes record={record} />
+                        {regulariseButton(record)}
                       </div>
 
                       <div>

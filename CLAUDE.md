@@ -13,11 +13,13 @@ Full-stack HRMS (employees, attendance, daily activity reports, leave, tasks, pa
 
 ```bash
 # server/
-npm run dev                # nodemon src/app.js, http://localhost:5000
+npm run dev                # nodemon, http://localhost:5000, dev database hrms_dev (see Environment)
 npm start
 npm run seed               # DESTRUCTIVE: wipes users/employees/attendance/DARs/leaves, then creates demo users
                            # prompts for the DB name; `npm run seed -- --yes` skips the prompt; refuses in production without --force
 npm run init:permissions   # upserts the Permission/Role catalogue (src/scripts/initializePermissions.js)
+npm test                   # node --test test/*.test.js (server/test/)
+npm run smoke:dev          # API smoke test (scripts-dev/smoke.mjs) against hrms_dev only; needs npm run dev running; writes test data to hrms_dev
 
 # client/
 npm run dev                # http://localhost:5173
@@ -25,11 +27,47 @@ npm run build
 npx eslint .               # ESLint is configured (eslint.config.js) but has no npm script
 ```
 
-There is no automated test suite in either project.
+The server has a `node --test` suite in `server/test/`. The client has no tests.
+
+## Working rules
+
+### Usual pre-push checks
+
+"Push with the usual checks" means running all of these first:
+
+1. `git fetch`, then confirm the branch isn't behind its remote.
+2. Server tests: `node --test` in `server/`.
+3. Client build: `npm run build` in `client/`.
+4. ESLint on changed client files only: `npx eslint <changed files>`. The 54 older client lint errors are known and get fixed separately, so they don't block a push.
+5. Server import check: import only `src/routes/index.js`.
+6. Secrets scan of the lines added in the diff (keys, tokens, passwords, `.env` contents).
+7. No file being pushed is larger than 50 MB.
+
+### Pushing
+
+- Push the current branch only.
+- Never force-push.
+- Never push to `main`.
+
+### Safety during checks
+
+- Never run scripts in `server/src/scripts/`, and never connect to a database, unless explicitly asked.
+
+### Committing
+
+- On Windows/PowerShell, commit with a message file (`git commit -F <file>`), not inline `-m` text.
+- Commit each finished step separately.
+
+### Specs
+
+- `docs/COMPANY_PROFILE_SPEC.md`
+- `docs/COMPANY_PROFILE.md`
 
 ### Environment
 
 `server/.env` (see `.env.example`): `PORT`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (comma-separated allowed origins; `localhost:5173` is added automatically outside production), `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS`, `EMPLOYEE_DATA_KEY` (base64 32-byte key used to encrypt sensitive employee fields in `modules/employees/utils/employeeEncryption.js`).
+
+`server/.env.development.local` (git-ignored): `MONGO_URI` for the same cluster with database `hrms_dev`, and `EXPECTED_DB_NAME=hrms_dev`. `npm run dev` loads it first (`node --env-file`), then `.env` for everything else. To run a script against the dev database: `node --env-file=.env.development.local src/scripts/<script>.js` (or `src/seed.js --yes`). Every process that connects prints the database name first and refuses to connect if `EXPECTED_DB_NAME` is set and differs (`src/config/dbGuard.js`); production sets no `EXPECTED_DB_NAME`.
 
 `client/.env`: `VITE_API_URL` (e.g. `http://localhost:5000/api`). Embedded at build time; restart Vite after changes.
 

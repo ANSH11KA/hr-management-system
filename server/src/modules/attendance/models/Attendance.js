@@ -1,6 +1,22 @@
 
 import mongoose from "mongoose";
 
+import { ATTENDANCE_FLAGS, OFF_DAY_REASONS } from "../services/attendanceDays.js";
+
+const shiftSnapshotSchema = new mongoose.Schema(
+  {
+    name: String,
+    startTime: String,
+    endTime: String,
+    graceMinutes: Number,
+    halfDayMinutes: Number,
+    fullDayMinutes: Number,
+    maxBreakMinutes: Number,
+    isNightShift: Boolean,
+  },
+  { _id: false }
+);
+
 const attendanceSchema = new mongoose.Schema(
   {
     employee: {
@@ -83,6 +99,42 @@ const attendanceSchema = new mongoose.Schema(
     isLate: {
       type: Boolean,
       default: false,
+    },
+
+    // Shift in force at check-in, and a copy of its rules, so editing the
+    // shift later doesn't change how this day was judged. Records from
+    // before shifts existed have neither (the built-in default applies).
+    shift: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Shift",
+      default: null,
+    },
+
+    shiftSnapshot: {
+      type: shiftSnapshotSchema,
+      default: null,
+    },
+
+    // Exceptions for HR (services/attendanceDays.js):
+    //   missed_punch       never checked out (set by the missed-punch job)
+    //   worked_on_off_day  checked in on a weekly off, holiday or approved
+    //                      full-day leave; offDayReason says which
+    flags: {
+      type: [{ type: String, enum: ATTENDANCE_FLAGS }],
+      default: [],
+    },
+
+    offDayReason: {
+      type: String,
+      enum: [...OFF_DAY_REASONS, null],
+      default: null,
+    },
+
+    // The approved regularisation that last set this day's times.
+    regularisation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "AttendanceRegularisation",
+      default: null,
     },
 
     status: {

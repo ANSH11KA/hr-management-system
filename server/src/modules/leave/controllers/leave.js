@@ -9,11 +9,10 @@ import {
   decideLeave,
   overrideLeaveDecision,
   cancelLeaveRequest,
+  previewLeaveRequest,
 } from "../services/leaveService.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
-
-const VALID_LEAVE_TYPES = ["Casual", "Sick", "Earned", "Unpaid"];
 
 const VALID_STATUSES = [
   "Pending",
@@ -50,12 +49,18 @@ const parseLocalDate = (value, endOfDay = false) => {
   );
 };
 
+// Reviewer scope from permissions (routes set req.permissions):
+// leave.org.read reviews and lists everyone ("hr" in the review history),
+// otherwise direct and indirect reports ("manager").
+const scopeRole = (req) => (req.permissions?.includes("leave.org.read") ? "hr" : "manager");
+
 // Return known service errors as HTTP responses.
 // Unknown errors are forwarded to the central error handler.
 const handleServiceError = (res, error) => {
   if (error.statusCode) {
     return res.status(error.statusCode).json({
       message: error.message,
+      ...(error.fields ? { fields: error.fields } : {}),
     });
   }
 
@@ -73,12 +78,7 @@ export const applyLeave = wrap(async (req, res) => {
     halfDaySession = null,
   } = req.body;
 
-  if (!VALID_LEAVE_TYPES.includes(leaveType)) {
-    return res.status(400).json({
-      message: "Invalid leave type.",
-    });
-  }
-
+  // The leave type is checked by the service (active LeaveType codes).
   if (!["FullDay", "HalfDay"].includes(dayType)) {
     return res.status(400).json({
       message: "Invalid leave duration.",
@@ -162,6 +162,25 @@ export const applyLeave = wrap(async (req, res) => {
   }
 });
 
+// What a request would cost now (paid days and LOP), before applying.
+// GET /leaves/preview?leaveType=EL&startDate=&endDate=&dayType=
+export const previewLeave = wrap(async (req, res) => {
+  const { leaveType, startDate, endDate, dayType = "FullDay" } = req.query;
+  if (!["FullDay", "HalfDay"].includes(dayType)) {
+    return res.status(400).json({ message: "Invalid leave duration." });
+  }
+  const start = parseLocalDate(startDate);
+  const end = parseLocalDate(dayType === "HalfDay" ? startDate : endDate, true);
+  if (!start || !end || end < start) {
+    return res.status(400).json({ message: "Enter valid start and end dates in YYYY-MM-DD format." });
+  }
+  try {
+    return res.json(await previewLeaveRequest({ employeeId: req.employee._id, leaveType, startDate: start, endDate: end, dayType }));
+  } catch (error) {
+    return handleServiceError(res, error);
+  }
+});
+
 // Employee views their own leave requests.
 export const myLeaves = wrap(async (req, res) => {
   const leaves = await getMyLeaves(req.employee._id);
@@ -169,7 +188,7 @@ export const myLeaves = wrap(async (req, res) => {
   return res.json(leaves);
 });
 
-// Admin views all leaves; manager views their reporting hierarchy.
+// leave.org.read: all leaves; leave.team.read: the reporting hierarchy.
 export const listLeaves = wrap(async (req, res) => {
   const filter = {};
 
@@ -185,7 +204,13 @@ export const listLeaves = wrap(async (req, res) => {
     filter.status = status;
   }
 
-  if (req.user.role === "manager") {
+  if (scopeRole(req) === "manager") {
+    if (!req.employee) {
+      return res.status(403).json({
+        message: "Employee profile not found. Please contact HR.",
+      });
+    }
+
     const subordinateIds = await getSubordinateIds(
       req.employee._id
     );
@@ -260,7 +285,7 @@ const updatedLeave = await decideLeave({
   status,
   reviewNote: reviewNote.trim(),
   userId: req.user._id,
-  reviewerRole: req.user.role,
+  reviewerRole: scopeRole(req),
   managerEmployeeId: req.employee?._id || null,
   reviewerEmployeeId: req.employee?._id || null,
 });
@@ -279,12 +304,7 @@ export const overrideLeave = wrap(async (req, res) => {
   const { id } = req.params;
   const { status, reason } = req.body;
 
-  if (req.user.role !== "hr") {
-    return res.status(403).json({
-      message: "Only HR can override leave decisions.",
-    });
-  }
-
+  // The route requires leave.override.
   if (!mongoose.isValidObjectId(id)) {
     return res.status(400).json({
       message: "Invalid leave request ID.",
@@ -318,7 +338,7 @@ export const overrideLeave = wrap(async (req, res) => {
       status,
       reason: reason.trim(),
       userId: req.user._id,
-      reviewerRole: req.user.role,
+      reviewerRole: "hr",
       reviewerEmployeeId: req.employee?._id || null,
     });
 
@@ -331,7 +351,7 @@ export const overrideLeave = wrap(async (req, res) => {
   }
 });
 
-// Employee cancels their own pending leave request.
+// Employee cancels their own leave: pending, or approved before it starts.
 export const cancelLeave = wrap(async (req, res) => {
   const { id } = req.params;
 
@@ -344,7 +364,8 @@ export const cancelLeave = wrap(async (req, res) => {
   try {
     const leave = await cancelLeaveRequest(
       id,
-      req.employee._id
+      req.employee._id,
+      req.user._id
     );
 
     return res.json({

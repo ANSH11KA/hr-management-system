@@ -6,6 +6,17 @@ import mongoose from "mongoose";
 //                   attendance details are required
 //   COMPANY_EXPIRY  Company Profile expiry reminder, one per recipient user,
 //                   with a link to the section to fix it
+//   COMP_OFF_MISMATCH  a day credited with comp-off was corrected and is now
+//                   worth less than credited (HR inbox; the credit is not
+//                   debited automatically). One per day and new worth.
+//   LEAVE_*         leave request events (leave/services/leaveNotifications.js):
+//                   to the applicant or the approver (recipientRole "user"),
+//                   or to every HR user when the applicant has no manager
+//
+// recipientRole "hr": the HR inbox (recipient null = every HR user).
+// recipientRole "user": only `recipient`, whatever their role.
+export const LEAVE_NOTIFICATION_TYPES = Object.freeze(["LEAVE_SUBMITTED", "LEAVE_APPROVED", "LEAVE_REJECTED", "LEAVE_CANCELLED"]);
+
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
 };
@@ -34,7 +45,7 @@ const notificationSchema = new mongoose.Schema(
 
     recipientRole: {
       type: String,
-      enum: ["hr"],
+      enum: ["hr", "user"],
       required: true,
       default: "hr",
       index: true,
@@ -42,9 +53,15 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY"],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES],
       required: true,
       index: true,
+    },
+
+    leaveRequest: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "LeaveRequest",
+      default: null,
     },
 
     title: {
@@ -108,6 +125,15 @@ const notificationSchema = new mongoose.Schema(
         default: false,
       },
 
+      // COMP_OFF_MISMATCH.
+      compOffWorth: { type: Number, default: null },
+      compOffCredited: { type: Number, default: null },
+
+      // LEAVE_*.
+      leaveType: { type: String, default: "" },
+      startDate: { type: String, default: "" },
+      endDate: { type: String, default: "" },
+
       // COMPANY_EXPIRY.
       companyName: { type: String, default: "" },
       itemLabel: { type: String, default: "" },
@@ -152,6 +178,12 @@ notificationSchema.index(
 );
 
 notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 }, { name: "notification_inbox" });
+
+// One comp-off mismatch notification per day and new worth.
+notificationSchema.index(
+  { type: 1, attendance: 1, "data.compOffWorth": 1 },
+  { unique: true, partialFilterExpression: { type: "COMP_OFF_MISMATCH" }, name: "unique_comp_off_mismatch" }
+);
 
 const Notification = mongoose.models.Notification || mongoose.model("Notification", notificationSchema);
 

@@ -10,8 +10,11 @@ import * as auth from "../modules/auth/controllers/auth.js";
 import * as emp from "../modules/employees/controllers/employee.js";
 import * as att from "../modules/attendance/controllers/attendance.js";
 import * as holiday from "../modules/attendance/controllers/holiday.js";
+import * as shift from "../modules/attendance/controllers/shift.js";
+import * as regularisation from "../modules/attendance/controllers/regularisation.js";
 import * as rep from "../modules/reports/controllers/report.js";
 import * as lv from "../modules/leave/controllers/leave.js";
+import * as leavePolicy from "../modules/leave/controllers/leavePolicy.js";
 import * as task from "../modules/tasks/controllers/task.js";
 import * as taskAssignment from "../modules/tasks/controllers/taskAssignment.js";
 import * as payroll from "../modules/payroll/controllers/payroll.js";
@@ -29,7 +32,7 @@ import * as designation from "../modules/organization/controllers/designation.js
 import * as jobLevel from "../modules/organization/controllers/jobLevel.js";
 import * as location from "../modules/organization/controllers/location.js";
 import * as employeeTransfer from "../modules/organization/controllers/employeeTransfer.js";
-import { requirePermission } from "../middleware/permission.js";
+import { requireAnyPermission, requirePermission } from "../middleware/permission.js";
 
 import { policyUpload } from "../middleware/policyUpload.js";
 import { dashboard } from "../modules/dashboard/controllers/dashboard.js";
@@ -75,62 +78,74 @@ r.get("/auth/me", protect, auth.me);
 // EMPLOYEE MANAGEMENT
 // =====================================
 
-// Create employee (Admin)
+// Permissions, not roles (defaults in modules/users/permissionDefaults.js
+// keep what each role could do before). Data scope stays in the
+// controllers: only HR sees every employee; others see themselves and,
+// as managers, their reports.
+
+// Create employee (HR)
 r.post(
   "/employees",
   protect,
-  admin,
+  requirePermission("employee.create"),
   employeeUpload,
   emp.createEmployee
 );
 
-// Update employee (Admin)
+// Update employee (HR)
 r.put(
   "/employees/:id",
   protect,
-  admin,
+  requirePermission("employee.update"),
   employeeUpload,
   emp.updateEmployee
 );
 
-// List employees (Admin / Manager)
+// List employees (HR: all; managers: their reports)
 r.get(
   "/employees",
   protect,
-  adminOrManager,
+  requirePermission("employee.read"),
   requireManagerProfile,
   emp.listEmployees
 );
 
-// Employee profile picture
+// Employee profile picture (self, reports, HR)
 r.get(
   "/employees/:id/profile-picture",
   protect,
+  requirePermission("employee.profile.read"),
   emp.getEmployeeProfilePicture
 );
 
-// Download employee documents (Admin)
+// Download employee documents (HR)
 r.get(
   "/employees/:id/documents/:documentId",
   protect,
-  admin,
+  requirePermission("employee.documents.read"),
   emp.downloadEmployeeDocument
 );
 
-// Get individual employee
+// Get individual employee (self, reports, HR)
 r.get(
   "/employees/:id",
   protect,
+  requirePermission("employee.profile.read"),
   emp.getEmployee
 );
 
-// Deactivate employee (Admin)
+// Deactivate employee (HR)
 r.patch(
   "/employees/:id/deactivate",
   protect,
-  admin,
+  requirePermission("employee.deactivate"),
   emp.deactivateEmployee
 );
+
+// Employment lifecycle: confirm, extend probation, notice, exit (HR)
+const manageLifecycle = requirePermission("employee.lifecycle.manage");
+r.get("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycle);
+r.post("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycleAction);
 
 // =====================================
 // ATTENDANCE MANAGEMENT
@@ -140,7 +155,7 @@ r.patch(
 r.post(
   "/attendance/check-in",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.check_in"),
   requireEmployeeProfile,
   att.checkIn
 );
@@ -149,7 +164,7 @@ r.post(
 r.post(
   "/attendance/check-out",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.check_out"),
   requireEmployeeProfile,
   att.checkOut
 );
@@ -158,16 +173,17 @@ r.post(
 r.get(
   "/attendance/me",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.own.read"),
   requireEmployeeProfile,
   att.myHistory
 );
 
-// Organization attendance (Admin / Manager)
+// Organization attendance (attendance.org.read) or team attendance
+// (attendance.team.read: direct and indirect reports)
 r.get(
   "/attendance",
   protect,
-  adminOrManager,
+  requireAnyPermission("attendance.org.read", "attendance.team.read"),
   requireManagerProfile,
   att.listAll
 );
@@ -176,7 +192,7 @@ r.get(
 r.post(
   "/attendance/lunch-out",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.lunch"),
   requireEmployeeProfile,
   att.lunchOut
 );
@@ -185,23 +201,46 @@ r.post(
 r.post(
   "/attendance/lunch-in",
   protect,
-  managerOrEmployee,
+  requirePermission("attendance.lunch"),
   requireEmployeeProfile,
   att.lunchIn
 );
+
+// Regularisation: correct a past day (own requests; reviewers approve)
+const regulariseOwn = requirePermission("attendance.regularise");
+const reviewRegularisations = requirePermission("attendance.regularisation.review");
+r.post("/attendance/regularisations", protect, regulariseOwn, requireEmployeeProfile, regularisation.create);
+r.get("/attendance/regularisations/me", protect, regulariseOwn, requireEmployeeProfile, regularisation.mine);
+r.patch("/attendance/regularisations/:id/cancel", protect, regulariseOwn, requireEmployeeProfile, regularisation.cancel);
+r.get("/attendance/regularisations", protect, reviewRegularisations, regularisation.list);
+r.patch("/attendance/regularisations/:id/review", protect, reviewRegularisations, regularisation.review);
 
 // =====================================
 // HOLIDAYS
 // =====================================
 
-// Everyone: managers of holidays see all; others see those that apply to them.
-r.get("/holidays", protect, holiday.list);
+// holiday.read (every default role): managers of holidays see all; others
+// see those that apply to them.
+r.get("/holidays", protect, requirePermission("holiday.read"), holiday.list);
 
 // HR (holiday.manage)
 const manageHolidays = requirePermission("holiday.manage");
 r.post("/holidays", protect, manageHolidays, holiday.create);
 r.put("/holidays/:id", protect, manageHolidays, holiday.update);
 r.delete("/holidays/:id", protect, manageHolidays, holiday.remove);
+
+// =====================================
+// SHIFTS (shift.manage)
+// =====================================
+
+const manageShifts = requirePermission("shift.manage");
+r.get("/shifts", protect, manageShifts, shift.list);
+r.post("/shifts", protect, manageShifts, shift.create);
+r.put("/shifts/:id", protect, manageShifts, shift.update);
+r.delete("/shifts/:id", protect, manageShifts, shift.remove);
+r.get("/shifts/:id/assignments", protect, manageShifts, shift.assignments);
+r.put("/shifts/:id/assignments", protect, manageShifts, shift.assign);
+r.get("/shifts/:id/candidates", protect, manageShifts, shift.candidates);
 
 // =====================================
 // TASK TEMPLATES
@@ -424,76 +463,73 @@ r.patch(
 );
 
 // =====================================
-// LEAVE MANAGEMENT
+// LEAVE MANAGEMENT (permissions; default roles keep the access the role
+// checks gave: managers and employees apply, managers and HR review)
 // =====================================
 
-// Apply for leave (Employee / Manager). A manager's leave is reviewed by
-// their own manager, or HR if they have none (leaveService.assertCanReviewLeave).
-r.post(
-  "/leaves",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  lv.applyLeave
-);
+const applyLeave = requirePermission("leave.apply");
+// Scope: leave.org.read = everyone, otherwise direct and indirect reports
+// (requireAnyPermission sets req.permissions for the handlers).
+const readLeaves = requireAnyPermission("leave.org.read", "leave.team.read");
+const reviewLeave = requireAnyPermission("leave.review");
+const manageLeavePolicy = requirePermission("leave.policy.manage");
 
-// Own leave history (Manager / Employee)
-r.get(
-  "/leaves/me",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  lv.myLeaves
-);
+// Apply for leave. A manager's leave is reviewed by their own manager, or
+// HR if they have none (leaveService.assertCanReviewLeave).
+r.post("/leaves", protect, applyLeave, requireEmployeeProfile, lv.applyLeave);
 
-// Cancel own pending leave (Employee / Manager)
-r.patch(
-  "/leaves/:id/cancel",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  lv.cancelLeave
-);
+// What a request would cost (paid days and LOP) before applying
+r.get("/leaves/preview", protect, applyLeave, requireEmployeeProfile, lv.previewLeave);
 
-// List leave requests (Admin / Manager)
-r.get(
-  "/leaves",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  lv.listLeaves
-);
+// Own leave history
+r.get("/leaves/me", protect, requirePermission("leave.own.read"), requireEmployeeProfile, lv.myLeaves);
 
-// Approve leave (Admin or reporting Manager)
-r.patch(
-  "/leaves/:id/approve",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  (req, res, next) => {
-    req.body.status = "Approved";
-    return lv.decide(req, res, next);
-  }
-);
-// Reject leave (Admin or reporting Manager)
-r.patch(
-  "/leaves/:id/reject",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  (req, res, next) => {
-    req.body.status = "Rejected";
-    return lv.decide(req, res, next);
-  }
-);
+// Cancel own leave: pending, or approved before it starts
+r.patch("/leaves/:id/cancel", protect, requirePermission("leave.cancel"), requireEmployeeProfile, lv.cancelLeave);
 
-// HR: Override an already approved or rejected leave decision
-r.patch(
-  "/leaves/:id/override",
-  protect,
-  admin,
-  lv.overrideLeave
-);
+// List leave requests (scope as above)
+r.get("/leaves", protect, readLeaves, requireManagerProfile, lv.listLeaves);
+
+// Approve / reject (leave.review; anyone's with leave.org.read, otherwise
+// reports only)
+r.patch("/leaves/:id/approve", protect, reviewLeave, requireManagerProfile, (req, res, next) => {
+  req.body.status = "Approved";
+  return lv.decide(req, res, next);
+});
+r.patch("/leaves/:id/reject", protect, reviewLeave, requireManagerProfile, (req, res, next) => {
+  req.body.status = "Rejected";
+  return lv.decide(req, res, next);
+});
+
+// Override an already approved or rejected leave decision
+r.patch("/leaves/:id/override", protect, requirePermission("leave.override"), lv.overrideLeave);
+
+// =====================================
+// LEAVE TYPES, BALANCES AND POLICY (docs/LEAVE_POLICY.md)
+// =====================================
+
+// Leave types: everyone signed in reads; leave.policy.manage configures
+r.get("/leave-types", protect, leavePolicy.types);
+r.put("/leave-types/:code", protect, manageLeavePolicy, leavePolicy.updateType);
+
+// Own balances and ledger
+r.get("/leave-balances/me", protect, requirePermission("leave.own.read"), requireEmployeeProfile, leavePolicy.myBalances);
+
+// Balances (scope as for leave requests)
+r.get("/leave-balances", protect, readLeaves, requireManagerProfile, leavePolicy.balances);
+r.get("/leave-balances/:employeeId/ledger", protect, readLeaves, requireManagerProfile, leavePolicy.ledger);
+
+// Adjust a balance with a reason (audited)
+r.post("/leave-balances/:employeeId/adjust", protect, requirePermission("leave.balance.adjust"), leavePolicy.adjust);
+
+// Policy start date and backfill, re-evaluation, LOP feed, audit
+r.get("/leave-policy/settings", protect, manageLeavePolicy, leavePolicy.settings);
+r.post("/leave-policy/backfill/preview", protect, manageLeavePolicy, leavePolicy.backfillPreview);
+r.post("/leave-policy/backfill/apply", protect, manageLeavePolicy, leavePolicy.backfillApply);
+r.get("/leave-policy/reevaluation", protect, manageLeavePolicy, leavePolicy.reevaluationPreview);
+r.post("/leave-policy/reevaluation/apply", protect, manageLeavePolicy, leavePolicy.reevaluationApply);
+r.get("/leave-policy/lop", protect, manageLeavePolicy, leavePolicy.lop);
+r.get("/leave-policy/audit", protect, manageLeavePolicy, leavePolicy.audit);
 
 // =====================================
 // PAYROLL MANAGEMENT
@@ -541,22 +577,21 @@ r.get(
 );
 
 // =====================================
-// HR NOTIFICATIONS
+// NOTIFICATIONS
 // =====================================
 
-// HR: Get all notifications and unread count
+// Own notifications and unread count (HR also sees the shared HR inbox;
+// notifications/controllers/notification.js inboxFilter)
 r.get(
   "/notifications",
   protect,
-  admin,
   notification.getNotifications
 );
 
-// HR: Mark notification as read
+// Mark one of them as read
 r.patch(
   "/notifications/:id/read",
   protect,
-  admin,
   notification.markNotificationRead
 );
 

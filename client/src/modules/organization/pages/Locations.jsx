@@ -21,6 +21,12 @@ import {
 import { listCompanies } from "../services/organizationService";
 import { listBusinessUnits } from "../services/businessUnitService";
 import { errMsg } from "../../../api";
+import AddressFields from "../../../components/form/AddressFields";
+import {
+  LOCATION_ADDRESS_KEYS,
+  storedKey,
+  toAddressValue,
+} from "../../../components/form/addressMapping";
 
 const EMPTY_FORM = {
   company: "",
@@ -490,29 +496,19 @@ export default function Locations() {
 
           <div>
             <h3 className="mb-3 font-semibold text-gray-800">Address</h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              {[
-                ["addressLine1", "Address Line 1"],
-                ["addressLine2", "Address Line 2"],
-                ["city", "City"],
-                ["district", "District"],
-                ["locality", "Locality"],
-                ["state", "State"],
-                ["postalCode", "Postal Code"],
-                ["country", "Country"],
-              ].map(([name, label]) => (
-                <div key={name}>
-                  <label className={labelClass}>{label}</label>
-                  <input
-                    name={name}
-                    className={inputClass}
-                    value={form[name]}
-                    onChange={handleChange}
-                    maxLength={name.startsWith("addressLine") ? 250 : 100}
-                  />
-                </div>
-              ))}
-            </div>
+            <AddressFields
+              key={editingId || "new"}
+              idPrefix="location-address"
+              optional
+              lineMaxLength={250}
+              value={toAddressValue(form, LOCATION_ADDRESS_KEYS)}
+              onChange={(field, value) =>
+                setForm((previous) => ({
+                  ...previous,
+                  [storedKey(field, LOCATION_ADDRESS_KEYS)]: value,
+                }))
+              }
+            />
           </div>
 
           <div>

@@ -140,6 +140,58 @@ describe("who reviews a leave request", () => {
     );
   });
 
+  describe("an HR user's own leave", () => {
+    const hrApplicant = "64b0000000000000000000f2";
+    const hrsManager = "64b0000000000000000000a3";
+
+    test("with a manager: their manager (or above) approves, other HR users can't", () => {
+      const withManager = { leaveEmployeeId: hrApplicant, applicantIsHr: true, applicantHasManager: true };
+      assert.doesNotThrow(() =>
+        assertCanReviewLeave({ ...withManager, reviewerRole: "manager", reviewerEmployeeId: hrsManager, subordinateIds: [hrApplicant] })
+      );
+      assert.doesNotThrow(
+        () => assertCanReviewLeave({ ...withManager, reviewerRole: "hr", reviewerEmployeeId: hrsManager, subordinateIds: [hrApplicant] }),
+        "a manager who is also HR"
+      );
+      assert.throws(
+        () => assertCanReviewLeave({ ...withManager, reviewerRole: "hr", reviewerEmployeeId: hrPerson, subordinateIds: [] }),
+        forbidden(/approved by their manager/)
+      );
+      assert.throws(() => assertCanReviewLeave({ ...withManager, reviewerRole: "hr" }), forbidden(/approved by their manager/), "HR without a profile");
+      assert.throws(
+        () => assertCanReviewLeave({ ...withManager, reviewerRole: "manager", reviewerEmployeeId: manager, subordinateIds: [employee] }),
+        forbidden(/approved by their manager/),
+        "a manager outside their chain"
+      );
+    });
+
+    test("without a manager: another HR user approves", () => {
+      const noManager = { leaveEmployeeId: hrApplicant, applicantIsHr: true, applicantHasManager: false };
+      assert.doesNotThrow(() => assertCanReviewLeave({ ...noManager, reviewerRole: "hr", reviewerEmployeeId: hrPerson }));
+      assert.throws(
+        () => assertCanReviewLeave({ ...noManager, reviewerRole: "manager", reviewerEmployeeId: manager, subordinateIds: [employee] }),
+        forbidden(/reporting employees/)
+      );
+    });
+
+    test("never themselves, with or without a manager", () => {
+      for (const applicantHasManager of [true, false]) {
+        assert.throws(
+          () =>
+            assertCanReviewLeave({
+              leaveEmployeeId: hrApplicant,
+              applicantIsHr: true,
+              applicantHasManager,
+              reviewerRole: "hr",
+              reviewerEmployeeId: hrApplicant,
+              subordinateIds: [hrApplicant],
+            }),
+          forbidden(/your own leave/)
+        );
+      }
+    });
+  });
+
   test("employees review nothing", () => {
     assert.throws(
       () => assertCanReviewLeave({ leaveEmployeeId: manager, reviewerRole: "employee", reviewerEmployeeId: employee }),

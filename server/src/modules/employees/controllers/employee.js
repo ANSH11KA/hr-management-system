@@ -16,6 +16,10 @@ import {
   getManagerHierarchy,
   safeEmployeePopulate,
 } from "../services/employeeService.js";
+import { createEmployeeWithAccount } from "../services/onboarding.js";
+import { applyLifecycleAction, getLifecycle } from "../services/lifecycleService.js";
+import { initialEmployment } from "../services/lifecycleRules.js";
+import { todayStr } from "../../../shared/utils/time.js";
 
 import {
   isStr,
@@ -276,77 +280,82 @@ export const createEmployee = wrap(async (req, res) => {
     body.documentTypes
   );
 
-  let user;
-  let employee;
-
   try {
-    user = await User.create({
-      name,
-      email: email.trim().toLowerCase(),
-      role: accountRole,
-      passwordHash: await bcrypt.hash(
-        password,
-        10
-      ),
-    });
+    // User and Employee in one transaction (services/onboarding.js).
+    const { employee } = await createEmployeeWithAccount({
+      userData: {
+        name,
+        email: email.trim().toLowerCase(),
+        role: accountRole,
+        passwordHash: await bcrypt.hash(
+          password,
+          10
+        ),
+      },
 
-    employee = await Employee.create({
-      employeeId: employeeId.trim(),
-      user: user._id,
+      employeeData: {
+        employeeId: employeeId.trim(),
 
-      // Legacy organization fields (preserved)
-      phone: cleanText(phone) || undefined,
-      department: department.trim(),
-      designation: cleanText(designation),
-      joiningDate: new Date(joiningDate),
-      manager: manager || null,
+        // Legacy organization fields (preserved)
+        phone: cleanText(phone) || undefined,
+        department: department.trim(),
+        designation: cleanText(designation),
+        joiningDate: new Date(joiningDate),
+        manager: manager || null,
 
-      // Structured organization references
-      company: organization.company,
-      businessUnitId: organization.businessUnitId,
-      departmentId: organization.departmentId,
-      subDepartmentId: organization.subDepartmentId,
-      designationId: organization.designationId,
-      jobLevelId: organization.jobLevelId,
-      locationId: organization.locationId,
+        // Structured organization references
+        company: organization.company,
+        businessUnitId: organization.businessUnitId,
+        departmentId: organization.departmentId,
+        subDepartmentId: organization.subDepartmentId,
+        designationId: organization.designationId,
+        jobLevelId: organization.jobLevelId,
+        locationId: organization.locationId,
 
-      // Additional reporting relationships
-      functionalManager: organization.functionalManager,
-      projectManagers: organization.projectManagers,
-      siteManager: organization.siteManager,
+        // Additional reporting relationships
+        functionalManager: organization.functionalManager,
+        projectManagers: organization.projectManagers,
+        siteManager: organization.siteManager,
 
-      personal: encrypted.personal,
-      contact,
-      bank: encrypted.bank,
-      socialMedia,
-      education,
-      emergencyContact,
-      previousEmployment,
+        personal: encrypted.personal,
+        contact,
+        bank: encrypted.bank,
+        socialMedia,
+        education,
+        emergencyContact,
+        previousEmployment,
 
-      employmentType:
-        employmentType || "Full-time",
+        employmentType:
+          employmentType || "Full-time",
 
-      workLocation: cleanText(workLocation),
+        workLocation: cleanText(workLocation),
 
-      probationMonths:
-        Number(probationMonths) || 0,
+        probationMonths:
+          Number(probationMonths) || 0,
 
-      salary:
-        salary === "" || salary == null
-          ? null
-          : Number(salary),
+        // Probation when probationMonths > 0, else confirmed from joining.
+        ...initialEmployment({
+          joiningDate: todayStr(new Date(joiningDate)),
+          probationMonths,
+        }),
 
-      profilePicture: profileFile
-        ? uploadedFileMetadata(profileFile)
-        : undefined,
+        salary:
+          salary === "" || salary == null
+            ? null
+            : Number(salary),
 
-      documents: documentFiles.map(
-        (file, index) =>
-          uploadedDocumentMetadata(
-            file,
-            documentTypes[index]
-          )
-      ),
+        profilePicture: profileFile
+          ? uploadedFileMetadata(profileFile)
+          : undefined,
+
+        documents: documentFiles.map(
+          (file, index) =>
+            uploadedDocumentMetadata(
+              file,
+              documentTypes[index]
+            )
+        ),
+      },
     });
 
     await safeEmployeePopulate(employee);
@@ -356,16 +365,7 @@ export const createEmployee = wrap(async (req, res) => {
       employee: decryptPrivateFields(employee),
     });
   } catch (error) {
-    if (employee?._id) {
-      await Employee.findByIdAndDelete(
-        employee._id
-      );
-    }
-
-    if (user?._id) {
-      await User.findByIdAndDelete(user._id);
-    }
-
+    // Nothing was written; only the uploaded files need removing.
     await cleanupUploadedFiles(req.files);
 
     throw error;
@@ -433,7 +433,9 @@ export const listEmployees = wrap(async (req, res) => {
     ];
   }
 
-  if (req.user.role === "manager") {
+  // Only HR lists everyone; anyone else with employee.read (managers by
+  // default) sees their direct and indirect reports.
+  if (req.user.role !== "hr") {
     if (!req.employee) {
       return res.status(403).json({
         message: "Manager profile not found.",
@@ -1068,6 +1070,18 @@ export const deactivateEmployee = wrap(async (req, res) => {
   return res.json({
     message: "Employee deactivated successfully.",
   });
+});
+
+// --------------------------------------------------
+// EMPLOYMENT LIFECYCLE (HR)
+// --------------------------------------------------
+
+export const lifecycle = wrap(async (req, res) => {
+  res.json(await getLifecycle(req.params.id));
+});
+
+export const lifecycleAction = wrap(async (req, res) => {
+  res.json(await applyLifecycleAction(req.params.id, req.body, req.user));
 });
 
 // --------------------------------------------------

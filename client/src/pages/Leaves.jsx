@@ -30,9 +30,12 @@ import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
+import LeaveBalanceCards from "../components/leave/LeaveBalanceCards";
+import LeavePreview from "../components/leave/LeavePreview";
+import { useLeaveTypes } from "../hooks/useLeaveTypes";
 
 const emptyForm = {
-  leaveType: "Casual",
+  leaveType: "EL",
   startDate: "",
   endDate: "",
   dayType: "FullDay",
@@ -41,8 +44,6 @@ const emptyForm = {
 };
 
 const TABS = ["All", "Pending", "Approved", "Rejected", "Cancelled"];
-
-const leaveTypes = ["Casual", "Sick", "Earned", "Unpaid"];
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -259,12 +260,15 @@ const AllocationDetails = ({ row }) => {
 
 export default function Leaves() {
   const { user } = useAuth();
+  const leaveTypes = useLeaveTypes();
 
-  const admin = user?.role === "hr";
+  const isHrRole = user?.role === "hr";
   const isManagerRole = user?.role === "manager";
-  // Managers switch between their team's requests and their own leave
-  // (applied like any employee; approved by their own manager or HR).
+  // HR and managers switch between the requests they review and their own
+  // leave (applied like any employee; a manager's or HR user's leave is
+  // approved by their own manager, or HR if they don't report to anyone).
   const [managerView, setManagerView] = useState("team");
+  const admin = isHrRole && managerView === "team";
   const manager = isManagerRole && managerView === "team";
   const reviewer = admin || manager;
 
@@ -614,12 +618,16 @@ export default function Leaves() {
       setBusyId(null);
     }
   };
-  // Employee cancellation.
-  const cancel = async (id) => {
+  // Employee cancellation: pending, or approved before it starts (the
+  // paid days go back to the balance).
+  const cancel = async (row) => {
     if (busyId) return;
+    const id = row._id;
 
     const confirmed = window.confirm(
-      "Are you sure you want to cancel this leave request?"
+      row.status === "Approved"
+        ? "Cancel this approved leave? Its paid days go back to your balance."
+        : "Are you sure you want to cancel this leave request?"
     );
 
     if (!confirmed) return;
@@ -684,8 +692,8 @@ export default function Leaves() {
     ? "Manage employee leave applications and monitor leave decisions across the organization."
     : manager
       ? "Monitor leave requests submitted by employees in your reporting hierarchy."
-      : isManagerRole
-        ? "Apply for your own leave. It is approved by your manager, or by HR if you don't report to anyone."
+      : isManagerRole || isHrRole
+        ? `Apply for your own leave. It is approved by your manager, or by ${isHrRole ? "another HR user" : "HR"} if you don't report to anyone.`
         : "Apply for leave, review your application history and track request status.";
 
   const today = new Date().toLocaleDateString("en-CA", {
@@ -717,10 +725,10 @@ export default function Leaves() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isManagerRole && (
+          {(isManagerRole || isHrRole) && (
             <div role="group" aria-label="Leave view" className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
               {[
-                ["team", "Team requests"],
+                ["team", isHrRole ? "All requests" : "Team requests"],
                 ["mine", "My leave"],
               ].map(([value, label]) => (
                 <button
@@ -866,32 +874,8 @@ export default function Leaves() {
             />
           </div>
 
-          {/* Earned leave policy */}
-          <div className="rounded-2xl border border-indigo-100 bg-indigo-50 p-4 sm:p-5">
-            <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600">
-                <Wallet size={20} />
-              </span>
-
-              <div>
-                <h3 className="font-bold text-indigo-900">
-                  Earned Leave Policy
-                </h3>
-
-                <p className="mt-1 text-sm leading-6 text-indigo-800">
-                  Employees receive 1 earned leave day per month.
-                  Unused earned leave carries forward without a
-                  balance cap. If approved leave exceeds the available
-                  earned leave balance, the remaining days are unpaid.
-                </p>
-
-                <p className="mt-2 text-xs text-indigo-700">
-                  Your live leave balance will be displayed here after
-                  the leave-balance API is connected.
-                </p>
-              </div>
-            </div>
-          </div>
+          {/* Leave balances and policy summary */}
+          <LeaveBalanceCards reloadKey={reloadKey} />
 
           {/* Apply leave form */}
           <form
@@ -931,9 +915,9 @@ export default function Leaves() {
                     updateForm("leaveType", event.target.value)
                   }
                 >
-                  {leaveTypes.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
+                  {leaveTypes.active.map((type) => (
+                    <option key={type.code} value={type.code}>
+                      {type.name}{type.paid ? "" : " (loss of pay)"}
                     </option>
                   ))}
                 </select>
@@ -1059,6 +1043,13 @@ export default function Leaves() {
                   </div>
                 </div>
               )}
+
+              <LeavePreview
+                leaveType={form.leaveType}
+                startDate={form.startDate}
+                endDate={form.endDate}
+                dayType={form.dayType}
+              />
 
               <div className="sm:col-span-2 lg:col-span-3">
                 <label className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -1301,6 +1292,12 @@ export default function Leaves() {
             const isPending =
               getStatus(row.status) === "pending";
 
+            // Approved leave can be cancelled until the day it starts.
+            const canCancel =
+              isPending ||
+              (row.status === "Approved" &&
+                new Date(row.startDate).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) > today);
+
             const isBusy = busyId === row._id;
 
             return (
@@ -1326,7 +1323,7 @@ export default function Leaves() {
                         <h3 className="font-bold text-slate-900">
                           {reviewer
                             ? employeeName
-                            : `${row.leaveType} Leave`}
+                            : leaveTypes.label(row.leaveType)}
                         </h3>
 
                         <StatusBadge value={row.status || "Pending"} />
@@ -1365,7 +1362,7 @@ export default function Leaves() {
 
                   <div className="flex flex-wrap items-center gap-2 lg:justify-end">
                     <span className="rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">
-                      {row.leaveType} leave
+                      {leaveTypes.label(row.leaveType)}
                     </span>
 
                     <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">
@@ -1400,7 +1397,7 @@ export default function Leaves() {
                       Leave type
                     </p>
                     <p className="mt-1 text-sm font-bold text-slate-800">
-                      {row.leaveType}
+                      {leaveTypes.label(row.leaveType)}
                     </p>
                   </div>
 
@@ -1595,11 +1592,11 @@ export default function Leaves() {
                         </>
                       )}
 
-                      {!reviewer && isPending && (
+                      {!reviewer && canCancel && (
                         <button
                           type="button"
                           disabled={isBusy || !!busyId}
-                          onClick={() => cancel(row._id)}
+                          onClick={() => cancel(row)}
                           className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {isBusy ? (
@@ -1610,7 +1607,7 @@ export default function Leaves() {
                           ) : (
                             <Ban size={15} />
                           )}
-                          Cancel request
+                          {isPending ? "Cancel request" : "Cancel leave"}
                         </button>
                       )}
 

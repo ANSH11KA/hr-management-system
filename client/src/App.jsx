@@ -12,7 +12,10 @@ import Employees from "./pages/Employees";
 import Attendance from "./pages/Attendance";
 import Reports from "./pages/Reports";
 import Leaves from "./pages/Leaves";
+import LeaveBalances from "./pages/LeaveBalances";
+import LeavePolicyAdmin from "./pages/LeavePolicyAdmin";
 import Holidays from "./pages/Holidays";
+import Shifts from "./pages/Shifts";
 import Profile from "./pages/Profile";
 import Tasks from "./pages/Tasks";
 import EmployeePolicies from "./pages/EmployeePolicies";
@@ -53,6 +56,7 @@ export default function App() {
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/leaves" element={<Leaves />} />
+              <Route path="/leave-balances" element={<LeaveBalances />} />
               <Route path="/holidays" element={<Holidays />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/profile" element={<Profile />} />
@@ -60,6 +64,8 @@ export default function App() {
               {/* HR / Admin Only */}
               <Route element={<ProtectedRoute role="hr" />}>
                 <Route path="/employees" element={<Employees />} />
+                <Route path="/shifts" element={<Shifts />} />
+                <Route path="/leave-policy" element={<LeavePolicyAdmin />} />
                 <Route path="/payroll" element={<Payroll />} />
                 <Route path="/policies" element={<Policies />} />
                 <Route path="/hr-performance" element={<HRPerformance />} />
