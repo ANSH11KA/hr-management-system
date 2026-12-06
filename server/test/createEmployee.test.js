@@ -201,3 +201,20 @@ describe("models", () => {
     assert.equal(User.schema.path("mustSetPassword").options.default, false);
   });
 });
+
+describe("IFSC lookup for employee bank details", () => {
+  const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+
+  test("passes the branch MICR through (to cross-check the cheque)", async () => {
+    const { createIfscLookup } = await import("../src/modules/organization/services/ifscLookup.js");
+    const lookup = createIfscLookup({ baseUrl: "https://example.test", fetchImpl: async () => ok({ BANK: "HDFC Bank", BRANCH: "Indiranagar", MICR: "560240005" }) });
+    assert.equal((await lookup("HDFC0001234")).micr, "560240005");
+    const noMicr = createIfscLookup({ baseUrl: "https://example.test", fetchImpl: async () => ok({ BANK: "X", MICR: "NA" }) });
+    assert.equal((await noMicr("HDFC0005678")).micr, "");
+  });
+
+  test("route: company managers or anyone who creates employees", () => {
+    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    assert.match(routes, /"\/organization\/ifsc\/:ifsc",\s*protect,\s*requireAnyPermission\("organization\.company\.manage", "employee\.create"\)/);
+  });
+});

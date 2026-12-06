@@ -911,7 +911,13 @@ r.get(
 // 04 Bank accounts: maker-checker. Submitting needs manage; approving,
 // rejecting and verifying need organization.company.approve, and the
 // service refuses a reviewer who submitted the change.
-r.get("/organization/ifsc/:ifsc", protect, hrOnly, manageCompany, companyProfile.ifscLookup);
+// IFSC lookup: company bank accounts, and employee bank details on Create employee.
+r.get(
+  "/organization/ifsc/:ifsc",
+  protect,
+  requireAnyPermission("organization.company.manage", "employee.create"),
+  companyProfile.ifscLookup
+);
 // Any signed-in user: the address form also serves employee and location addresses.
 r.get("/organization/pincode/:pin", protect, companyProfile.pincodeLookup);
 r.get("/organization/pincode/:pin/localities", protect, companyProfile.pincodeLocalities);

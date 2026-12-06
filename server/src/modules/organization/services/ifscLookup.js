@@ -74,6 +74,7 @@ export const createIfscLookup = ({
       branch: String(data.BRANCH || data.branch || "").trim(),
       city: String(data.CITY || data.city || "").trim(),
       state: String(data.STATE || data.state || "").trim(),
+      micr: /^\d{9}$/.test(String(data.MICR || data.micr || "").trim()) ? String(data.MICR || data.micr).trim() : "",
     };
 
     remember(code, value, ttlMs);
