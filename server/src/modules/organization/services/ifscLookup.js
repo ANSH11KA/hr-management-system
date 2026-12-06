@@ -9,6 +9,30 @@ import { validateIfsc } from "../utils/companyValidators.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 
+// The dataset has no PIN field; the address usually ends with it.
+export const branchPin = (address) => {
+  const matches = String(address || "").match(/(?<!\d)[1-9]\d{2}\s?\d{3}(?!\d)/g);
+  return matches ? matches[matches.length - 1].replace(/\s/g, "") : "";
+};
+
+// "Branch, address, city, district, state, PIN" without repeating a part
+// the address already contains (case-insensitive).
+export const composeBranchAddress = ({ branch = "", address = "", city = "", district = "", state = "" }) => {
+  const base = String(address || "").replace(/\s+/g, " ").trim().replace(/[,\s]+$/, "");
+  const lower = base.toLowerCase();
+  const parts = [base];
+  for (const part of [city, district, state]) {
+    const value = String(part || "").trim();
+    if (value && !lower.includes(value.toLowerCase()) && !parts.some((p) => p.toLowerCase() === value.toLowerCase())) parts.push(value);
+  }
+  const pin = branchPin(base);
+  let result = parts.filter(Boolean).join(", ");
+  // Keep the PIN last.
+  if (pin && !result.endsWith(pin)) result = `${result.replace(new RegExp(`[,\\s-]*${pin}`), "")}, ${pin}`;
+  if (!base && branch) result = [branch, ...parts.slice(1)].join(", ");
+  return result.slice(0, 300);
+};
+
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
 export const createIfscLookup = ({
@@ -68,13 +92,25 @@ export const createIfscLookup = ({
       throw httpError(503, "IFSC lookup returned an unexpected answer. Enter the bank and branch by hand.");
     }
 
+    const field = (upper, lower) => String(data[upper] || data[lower] || "").trim();
+    const address = field("ADDRESS", "address");
+    const city = field("CITY", "city");
+    const district = field("DISTRICT", "district");
+    const state = field("STATE", "state");
     const value = {
       ifsc: code,
-      bank: String(data.BANK || data.bank || "").trim(),
-      branch: String(data.BRANCH || data.branch || "").trim(),
-      city: String(data.CITY || data.city || "").trim(),
-      state: String(data.STATE || data.state || "").trim(),
-      micr: /^\d{9}$/.test(String(data.MICR || data.micr || "").trim()) ? String(data.MICR || data.micr).trim() : "",
+      bank: field("BANK", "bank"),
+      // The bank's own code in the dataset (sub-member banks have IFSCs
+      // under their sponsor's code).
+      bankCode: /^[A-Z]{4}$/.test(field("BANKCODE", "bankCode")) ? field("BANKCODE", "bankCode") : "",
+      branch: field("BRANCH", "branch"),
+      address,
+      city,
+      district,
+      state,
+      pin: branchPin(address),
+      branchAddress: composeBranchAddress({ branch: field("BRANCH", "branch"), address, city, district, state }),
+      micr: /^\d{9}$/.test(field("MICR", "micr")) ? field("MICR", "micr") : "",
     };
 
     remember(code, value, ttlMs);

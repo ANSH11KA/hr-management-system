@@ -918,6 +918,12 @@ r.get(
   requireAnyPermission("organization.company.manage", "employee.create"),
   companyProfile.ifscLookup
 );
+r.get(
+  "/organization/banks",
+  protect,
+  requireAnyPermission("organization.company.manage", "employee.create"),
+  companyProfile.listBanks
+);
 // Any signed-in user: the address form also serves employee and location addresses.
 r.get("/organization/pincode/:pin", protect, companyProfile.pincodeLookup);
 r.get("/organization/pincode/:pin/localities", protect, companyProfile.pincodeLocalities);

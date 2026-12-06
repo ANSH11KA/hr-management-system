@@ -27,6 +27,7 @@ import { localitiesFor } from "../services/localityService.js";
 import * as documentService from "../services/companyDocumentService.js";
 import { COMPANY_DOCUMENT_DIR } from "../services/companyDocumentService.js";
 import * as sectionsService from "../services/companySectionsService.js";
+import { BANKS, BANK_LIST_VERSION } from "../utils/indianBanks.js";
 
 // --------------------------------------------------
 // 06 Signatories, 07 Contact, 09 Settings
@@ -111,6 +112,13 @@ export const getAuditLog = wrap(async (req, res) => {
 export const ifscLookup = wrap(async (req, res) => {
   res.json(await lookupIfsc(req.params.ifsc));
 });
+
+// GET /organization/banks: the bundled list of Indian banks and their
+// codes (Razorpay's IFSC dataset); cached by the browser for a day.
+export const listBanks = (req, res) => {
+  res.set("Cache-Control", "private, max-age=86400");
+  res.json({ version: BANK_LIST_VERSION, banks: BANKS });
+};
 
 // GET /organization/pincode/:pin: state, districts and post offices from
 // the bundled PIN directory.

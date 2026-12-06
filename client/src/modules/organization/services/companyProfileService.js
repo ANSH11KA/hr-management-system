@@ -70,6 +70,19 @@ export const reviewBankAccount = async (companyId, accountId, action, body = {})
 
 export const lookupIfsc = async (ifsc) => (await api.get(`/organization/ifsc/${encodeURIComponent(ifsc)}`)).data;
 
+// The bundled list of Indian banks ([{ name, codes }]), loaded once per page.
+let banksRequest = null;
+export const listBanks = () => {
+  banksRequest ||= api
+    .get("/organization/banks")
+    .then((response) => response.data.banks)
+    .catch((error) => {
+      banksRequest = null;
+      throw error;
+    });
+  return banksRequest;
+};
+
 // --- 05 Portals ------------------------------------------------------------
 export const getPortalSection = async (companyId) => (await api.get(`${companyUrl(companyId)}/portals`)).data;
 
