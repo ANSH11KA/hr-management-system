@@ -13,9 +13,9 @@
 // Prints a pass/fail table; exit code 1 if anything failed.
 // SMOKE_API_URL overrides http://localhost:5000/api.
 import "../src/config/dns.js";
-import mongoose from "mongoose";
 
 import { connectDB } from "../src/config/db.js";
+import { finishScript } from "../src/config/runScript.js";
 import { dbNameFromUri } from "../src/config/dbGuard.js";
 import User from "../src/modules/users/models/User.js";
 import Role from "../src/modules/users/models/Role.js";
@@ -30,7 +30,7 @@ if (process.env.EXPECTED_DB_NAME !== DEV_DB || dbNameFromUri(process.env.MONGO_U
   console.error(`Refusing to run: the smoke test only runs against ${DEV_DB}. Use npm run smoke:dev (loads .env.development.local).`);
   process.exit(1);
 }
-await connectDB();
+await connectDB({ script: true });
 
 const API = process.env.SMOKE_API_URL || "http://localhost:5000/api";
 
@@ -114,7 +114,8 @@ try {
   await fetch(API.replace(/\/api$/, "/"));
 } catch {
   console.error(`Refusing to run: no API at ${API}. Start it first with npm run dev.`);
-  await mongoose.disconnect();
+  process.exitCode = 1;
+  await finishScript();
   process.exit(1);
 }
 const hr = await login("hr@demo.com");
@@ -127,7 +128,8 @@ const emp = await login("emp@demo.com");
   const local = await User.findOne({ email: "hr@demo.com" }).select("_id").lean();
   if (!local || apiUserId !== String(local._id)) {
     console.error(`Refusing to run: the API at ${API} is not using ${DEV_DB} (start it with npm run dev).`);
-    await mongoose.disconnect();
+    process.exitCode = 1;
+    await finishScript();
     process.exit(1);
   }
 }
@@ -659,7 +661,6 @@ await check("Audit", "leave audit lists backfill and adjustment", async () => {
 });
 
 // ---------- Report ----------
-await mongoose.disconnect();
 const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
 const w = Object.fromEntries(cols.map((c) => [c, Math.min(width(c), c === "detail" ? 90 : 70)]));
@@ -668,3 +669,4 @@ for (const r of results) console.log(cols.map((c) => r[c].slice(0, w[c]).padEnd(
 const failed = results.filter((r) => r.result === "FAIL").length;
 console.log(`\n${results.length - failed} passed, ${failed} failed (run ${RUN})`);
 process.exitCode = failed ? 1 : 0;
+await finishScript();

@@ -9,9 +9,7 @@
 // scheduled yet. Safe to run more than once: flagged records are skipped.
 import "../config/dns.js";
 import "../config/loadEnv.js";
-import mongoose from "mongoose";
-
-import { connectDB } from "../config/db.js";
+import { runScript } from "../config/runScript.js";
 import { runMissedPunchJob } from "../modules/attendance/services/missedPunchJob.js";
 import { isValidDateStr } from "../shared/utils/time.js";
 
@@ -19,11 +17,15 @@ const dryRun = process.argv.includes("--dry-run");
 const sinceIndex = process.argv.indexOf("--since");
 const since = sinceIndex === -1 ? null : process.argv[sinceIndex + 1];
 
-const main = async () => {
-  if (since !== null && !isValidDateStr(since)) throw new Error("--since needs a date as YYYY-MM-DD.");
-  if (!process.env.MONGO_URI) throw new Error("MONGO_URI is not configured.");
-  await connectDB();
+// Checked before connecting.
+const argError =
+  since !== null && !isValidDateStr(since) ? "--since needs a date as YYYY-MM-DD." : !process.env.MONGO_URI ? "MONGO_URI is not configured." : "";
+if (argError) {
+  console.error(argError);
+  process.exit(1);
+}
 
+const main = async () => {
   const result = await runMissedPunchJob({ since, dryRun });
   console.log(
     dryRun
@@ -32,11 +34,4 @@ const main = async () => {
   );
 };
 
-try {
-  await main();
-} catch (error) {
-  console.error("Missed-punch job failed:", error);
-  process.exitCode = 1;
-} finally {
-  await mongoose.disconnect();
-}
+await runScript("Missed-punch job", main);

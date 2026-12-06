@@ -73,7 +73,9 @@ describe("entry points", () => {
 
   test("the seed checks seedRefusal before connecting, refuses --force, and has no fixed password", () => {
     const seed = read("../src/seed.js");
-    assert.ok(seed.indexOf("seedRefusal(process.env") < seed.indexOf("mongoose.connect("), "checked before connecting");
+    const connects = seed.indexOf("connectDB({ script: true })");
+    assert.ok(connects > 0, "connects through the script connection");
+    assert.ok(seed.indexOf("seedRefusal(process.env") < connects, "checked before connecting");
     assert.match(seed, /args\.includes\("--force"\)\) \{\s*console\.error\(`Refusing to seed/);
     assert.match(seed, /crypto\.randomBytes\(/);
     assert.doesNotMatch(seed, /bcrypt\.hash\("/, "no literal password");

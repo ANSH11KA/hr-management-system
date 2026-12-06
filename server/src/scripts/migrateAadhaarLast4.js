@@ -8,18 +8,13 @@
 // the rest. Prints counts only, never a number.
 import "../config/dns.js";
 import "../config/loadEnv.js";
-import mongoose from "mongoose";
-
-import { connectDB } from "../config/db.js";
+import { runScript } from "../config/runScript.js";
 import Employee from "../modules/employees/models/Employee.js";
 import { storedAadhaarLast4 } from "../modules/employees/utils/employeeEncryption.js";
 
 const dryRun = process.argv.includes("--dry-run");
 
 const main = async () => {
-  if (!process.env.MONGO_URI) throw new Error("MONGO_URI is not configured.");
-  await connectDB();
-
   // Raw collection: the model's setter blanks aadhaarNumber on assignment.
   const cursor = Employee.collection.find(
     { "personal.aadhaarNumber": { $nin: ["", null] } },
@@ -49,9 +44,8 @@ const main = async () => {
   if (unreadable) console.log(`${unreadable} couldn't be decrypted or weren't 12 digits: their last 4 is left as it was.`);
 };
 
-main()
-  .catch((error) => {
-    console.error(error.message);
-    process.exitCode = 1;
-  })
-  .finally(() => mongoose.disconnect());
+if (!process.env.MONGO_URI) {
+  console.error("MONGO_URI is not configured.");
+  process.exit(1);
+}
+await runScript("Aadhaar migration", main);

@@ -1,9 +1,11 @@
-
+// Upserts the permission catalogue and the default roles, and links users
+// to their default role.
+//   npm run init:permissions
+//   npm run init:permissions -- --dry-run   reads only: what would change
 import "../config/dns.js";
 import "../config/loadEnv.js";
-import mongoose from "mongoose";
 
-import { connectDB } from "../config/db.js";
+import { runScript } from "../config/runScript.js";
 import User from "../modules/users/models/User.js";
 import Role from "../modules/users/models/Role.js";
 import Permission from "../modules/users/models/Permission.js";
@@ -17,8 +19,48 @@ import {
 const permissionDefinitions = PERMISSION_DEFINITIONS;
 const rolePermissionCodes = DEFAULT_ROLE_PERMISSIONS;
 
+const dryRun = process.argv.includes("--dry-run");
+
+// Reads only: what a real run would create or change.
+const preview = async () => {
+  const existing = await Permission.find({ code: { $in: permissionDefinitions.map(([, code]) => code) } })
+    .select("code name module action isActive")
+    .lean();
+  const byCode = new Map(existing.map((permission) => [permission.code, permission]));
+  const missing = permissionDefinitions.filter(([, code]) => !byCode.has(code)).map(([, code]) => code);
+  const changed = permissionDefinitions
+    .filter(([name, code, module, action]) => {
+      const current = byCode.get(code);
+      return current && (current.name !== name || current.module !== module || current.action !== action || current.isActive === false);
+    })
+    .map(([, code]) => code);
+  console.log(`[dry run] Permissions: ${permissionDefinitions.length} in the catalogue; ${missing.length} would be created, ${changed.length} updated.`);
+  for (const code of missing) console.log(`  + ${code}`);
+  for (const code of changed) console.log(`  ~ ${code}`);
+
+  const codeById = new Map(existing.map((permission) => [String(permission._id), permission.code]));
+  for (const [code, wanted] of Object.entries(rolePermissionCodes)) {
+    const role = await Role.findOne({ code }).select("permissions").lean();
+    if (!role) {
+      console.log(`[dry run] Role ${code}: would be created with ${wanted.length} permissions.`);
+      continue;
+    }
+    const has = new Set((role.permissions || []).map((id) => codeById.get(String(id))).filter(Boolean));
+    const added = wanted.filter((item) => !has.has(item));
+    const removed = [...has].filter((item) => !wanted.includes(item));
+    console.log(`[dry run] Role ${code}: ${wanted.length} permissions; +${added.length} -${removed.length}.${added.length ? ` Adds: ${added.join(", ")}.` : ""}${removed.length ? ` Removes: ${removed.join(", ")}.` : ""}`);
+  }
+
+  let unlinked = 0;
+  for (const code of Object.keys(rolePermissionCodes)) {
+    const role = await Role.findOne({ code }).select("_id").lean();
+    unlinked += await User.countDocuments(role ? { role: code, roles: { $ne: role._id } } : { role: code });
+  }
+  console.log(`[dry run] ${unlinked} user account(s) would be linked to their default role. Nothing was written.`);
+};
+
 const initializePermissions = async () => {
-  await connectDB();
+  if (dryRun) return preview();
 
   console.log("Creating/updating permissions...");
 
@@ -84,11 +126,4 @@ const initializePermissions = async () => {
   console.log("Permission initialization completed.");
 };
 
-try {
-  await initializePermissions();
-} catch (error) {
-  console.error("Permission initialization failed:", error);
-  process.exitCode = 1;
-} finally {
-  await mongoose.disconnect();
-}
+await runScript("Permission initialization", initializePermissions, { timeoutMs: 10 * 60 * 1000 });

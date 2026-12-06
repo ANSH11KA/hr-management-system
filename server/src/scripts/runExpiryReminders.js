@@ -10,9 +10,7 @@
 //   --dry-run   list what would be sent; writes nothing
 import "../config/dns.js";
 import "../config/loadEnv.js";
-import mongoose from "mongoose";
-
-import { connectDB } from "../config/db.js";
+import { runScript } from "../config/runScript.js";
 import { ensureNotificationIndexes } from "../modules/notifications/models/Notification.js";
 import {
   collectExpiringItems,
@@ -24,9 +22,6 @@ import { todayStr } from "../shared/utils/time.js";
 const dryRun = process.argv.includes("--dry-run");
 
 const main = async () => {
-  if (!process.env.MONGO_URI) throw new Error("MONGO_URI is not configured.");
-  await connectDB();
-
   const today = todayStr();
 
   if (dryRun) {
@@ -48,11 +43,8 @@ const main = async () => {
   );
 };
 
-try {
-  await main();
-} catch (error) {
-  console.error("Expiry reminders failed:", error);
-  process.exitCode = 1;
-} finally {
-  await mongoose.disconnect();
+if (!process.env.MONGO_URI) {
+  console.error("MONGO_URI is not configured.");
+  process.exit(1);
 }
+await runScript("Expiry reminders", main);

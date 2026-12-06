@@ -19,7 +19,7 @@ import { ENV_TARGET } from "../config/loadEnv.js";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 
-import { connectDB } from "../config/db.js";
+import { runScript } from "../config/runScript.js";
 import User from "../modules/users/models/User.js";
 import { OLD_SEED_PASSWORD, parseResetArgs, resetPasswordError, resetTargetError } from "../modules/users/services/passwordReset.js";
 
@@ -103,13 +103,5 @@ const reset = async (email) => {
   console.log(`Password changed for ${user.email}.`);
 };
 
-try {
-  await connectDB();
-  if (args.mode === "list-default") await listDefault();
-  else await reset(args.email);
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
-} finally {
-  await mongoose.disconnect();
-}
+// No overall time limit: it waits while you type the password.
+await runScript("resetPassword", () => (args.mode === "list-default" ? listDefault() : reset(args.email)), { timeoutMs: null });
