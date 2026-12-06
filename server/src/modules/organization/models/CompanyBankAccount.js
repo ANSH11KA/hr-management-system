@@ -27,6 +27,7 @@ const accountDetailsFields = {
   accountNumberLast4: { type: String },
   accountNumberHash: { type: String },
   ifsc: { type: String, trim: true, uppercase: true },
+  ifscUnconfirmed: { type: Boolean },
   bankName: { type: String, trim: true },
   branch: { type: String, trim: true },
   accountType: { type: String, enum: ACCOUNT_TYPES },
@@ -68,6 +69,9 @@ const companyBankAccountSchema = new mongoose.Schema(
     // HMAC of the number, to reject duplicates without decrypting.
     accountNumberHash: { type: String, required: true },
     ifsc: { type: String, trim: true, uppercase: true, required: true },
+    // The IFSC lookup was down at save time, so the IFSC couldn't be
+    // matched to the bank: saved anyway and shown with an amber flag.
+    ifscUnconfirmed: { type: Boolean, default: false },
     bankName: { type: String, trim: true, default: "" },
     // The branch's full address (filled from the IFSC lookup, editable).
     branch: { type: String, trim: true, default: "" },

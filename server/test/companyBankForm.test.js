@@ -196,7 +196,14 @@ describe("validateRequest", () => {
     };
     assert.deepEqual(await fields(body({ bankName: sub.name, ifsc: "HDFC0CABC12" }), { lookupIfsc: yes }), {});
     assert.match((await fields(body({ bankName: sub.name, ifsc: "HDFC0CABC12" }), { lookupIfsc: no })).ifsc, /belongs to HDFC Bank/);
-    assert.match((await fields(body({ bankName: sub.name, ifsc: "HDFC0CABC12" }), { lookupIfsc: down })).ifsc, /Couldn't confirm/);
+    // Lookup down at save time: saved anyway, with the amber flag.
+    assert.deepEqual(await fields(body({ bankName: sub.name, ifsc: "HDFC0CABC12" }), { lookupIfsc: down }), {});
+    const unconfirmed = await validateRequest(COMPANY, body({ bankName: sub.name, ifsc: "HDFC0CABC12" }), { lookupIfsc: down });
+    assert.equal(unconfirmed.ifscUnconfirmed, true);
+    const confirmed = await validateRequest(COMPANY, body({ bankName: sub.name, ifsc: "HDFC0CABC12" }), { lookupIfsc: yes });
+    assert.equal(confirmed.ifscUnconfirmed, false);
+    assert.equal((await validateRequest(COMPANY, body())).ifscUnconfirmed, false, "listed code: no lookup needed");
+    assert.equal(publicAccount({ ...unconfirmed, _id: "x" }).ifscUnconfirmed, true);
   });
 
   test("account number: digits only, 9 to 18, typed twice", async () => {

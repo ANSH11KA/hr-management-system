@@ -49,6 +49,7 @@ const DETAIL_FIELDS = [
   "accountNumberLast4",
   "accountNumberHash",
   "ifsc",
+  "ifscUnconfirmed",
   "bankName",
   "branch",
   "accountType",
@@ -88,7 +89,7 @@ const GST_FIELDS = "number state status";
 const publicDetails = (details) => {
   if (!details) return null;
   const result = {};
-  for (const field of ["serialNo", "gstRegistration", "holderName", "ifsc", "bankName", "branch", "accountType", "purposes", "isPrimary", "proofDocument"]) {
+  for (const field of ["serialNo", "gstRegistration", "holderName", "ifsc", "ifscUnconfirmed", "bankName", "branch", "accountType", "purposes", "isPrimary", "proofDocument"]) {
     if (details[field] !== undefined) result[field] = details[field];
   }
   if (details.accountNumberLast4) {
@@ -278,7 +279,9 @@ export const validateRequest = async (company, body, { existing, lookupIfsc = de
       }
     }
     if (match === "mismatch") errors.ifsc = ifscBankMessage(details.ifsc, bank.name);
-    if (match === "unconfirmed") errors.ifsc = `Couldn't confirm that this IFSC belongs to ${bank.name}. Try again in a moment.`;
+    // Lookup down: don't block the save; the account carries an amber
+    // "IFSC not confirmed" flag until it is saved with the lookup working.
+    details.ifscUnconfirmed = match === "unconfirmed";
   }
 
   // The branch's full address (filled from the IFSC lookup, editable).
@@ -382,7 +385,8 @@ export const createBankAccount = async (companyId, body, userId) => {
 const changedDetails = (account, details) => {
   const changes = {};
   for (const field of DETAIL_FIELDS) {
-    if (details[field] === undefined) continue;
+    // The flag alone isn't a change (it goes with one, below).
+    if (details[field] === undefined || field === "ifscUnconfirmed") continue;
     const before = account[field];
     const after = details[field];
     const same =
@@ -400,6 +404,7 @@ const changedDetails = (account, details) => {
   if (Array.isArray(account.purposes) && JSON.stringify([...account.purposes].sort()) === JSON.stringify([...(details.purposes || [])].sort())) {
     delete changes.purposes;
   }
+  if (Object.keys(changes).length && details.ifscUnconfirmed !== undefined) changes.ifscUnconfirmed = details.ifscUnconfirmed;
   return changes;
 };
 
@@ -416,6 +421,17 @@ export const updateBankAccount = async (companyId, accountId, body, userId) => {
   const changes = changedDetails(account.toObject(), details);
 
   if (!isNew && Object.keys(changes).length === 0) {
+    // Saved again with the IFSC lookup working: only the amber flag clears
+    // (not a change of details, so no approval).
+    if (account.ifscUnconfirmed && details.ifscUnconfirmed === false) {
+      account.ifscUnconfirmed = false;
+      account.updatedBy = userId;
+      await account.save();
+      await writeAudit(company._id, userId, [
+        { entity: "bank_account", entityId: account._id, entityLabel: accountLabel(account.toObject()), action: "verify", field: "ifsc", oldValue: "not confirmed", newValue: "confirmed by the IFSC lookup" },
+      ]);
+      return getPublicAccount(company._id, account._id);
+    }
     throw httpError(400, "Nothing has changed, so there is nothing to submit.");
   }
 

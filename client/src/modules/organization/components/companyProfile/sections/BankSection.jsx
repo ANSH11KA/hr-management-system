@@ -245,6 +245,11 @@ function AccountCard({ account, company, companyId, me, canManage, canApprove, b
       <div className="flex flex-wrap gap-2">
         <StatusBadge value={account.approvalStatus} label={approval.label} tone={approval.tone} />
         {!account.isNew && <StatusBadge value={account.verificationStatus} label={verification.label} tone={verification.tone} />}
+        {(account.ifscUnconfirmed || account.pendingChange?.ifscUnconfirmed) && (
+          <span title="The IFSC lookup was unavailable when this was saved, so the IFSC wasn't matched to the bank. Edit and save again to check it.">
+            <StatusBadge value="ifsc_unconfirmed" label="IFSC not confirmed" tone="warn" />
+          </span>
+        )}
       </div>
 
       <PendingChange account={account} company={company} />
