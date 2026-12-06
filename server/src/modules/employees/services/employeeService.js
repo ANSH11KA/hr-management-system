@@ -122,7 +122,7 @@ export const safeEmployeePopulate = async value => {
   const populateOptions = [
     {
       path: "user",
-      select: "name email role",
+      select: "name email role mustSetPassword inviteExpiresAt",
     },
     {
       path: "manager",

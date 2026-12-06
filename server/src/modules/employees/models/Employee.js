@@ -140,6 +140,16 @@ const employeeSchema = new mongoose.Schema(
       nationality: { type: String, default: "Indian" },
       bloodGroup: { type: String, default: "" },
       maritalStatus: { type: String, default: "" },
+      fatherName: { type: String, trim: true, maxlength: 120, default: "" },
+
+      // Only the last 4 digits of the Aadhaar number are kept (Create
+      // employee). aadhaarNumber below is the older, encrypted full number,
+      // still set by the edit form.
+      aadhaarLast4: {
+        type: String,
+        default: "",
+        validate: { validator: (value) => value === "" || /^\d{4}$/.test(value), message: "Aadhaar: last 4 digits only." },
+      },
 
       // Encrypted identity information
       panNumber: {
@@ -373,6 +383,35 @@ const employeeSchema = new mongoose.Schema(
       },
 
       accountType: { type: String, default: "" },
+      micr: {
+        type: String,
+        default: "",
+        validate: { validator: (value) => value === "" || /^\d{9}$/.test(value), message: "MICR must be 9 digits." },
+      },
+    },
+
+    // Statutory registrations (Create employee, Bank & statutory).
+    statutory: {
+      pfApplicable: { type: Boolean, default: false },
+      uan: { type: String, trim: true, default: "" },
+      pfNumber: { type: String, trim: true, uppercase: true, default: "" },
+      esicApplicable: { type: Boolean, default: false },
+      esicNumber: { type: String, trim: true, default: "" },
+    },
+
+    // How attendance is recorded, and consent for biometric capture
+    // (attendance machines). See employees/utils/attendanceSetup.js.
+    attendance: {
+      mode: { type: String, enum: ["web", "biometric", "web_and_biometric"], default: "web" },
+      // Enrolment number on the attendance machine (set when enrolled).
+      deviceUserId: { type: String, trim: true, maxlength: 32, default: "" },
+      biometricConsent: {
+        given: { type: Boolean, default: false },
+        date: { type: String, default: null },
+        method: { type: String, enum: ["signed_form", "digital", null], default: null },
+        recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        withdrawnAt: { type: String, default: null },
+      },
     },
 
     // Social media profiles

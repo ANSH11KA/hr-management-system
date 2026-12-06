@@ -1,6 +1,5 @@
 
 
-import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import fs from "fs";
 import path from "path";
@@ -17,6 +16,15 @@ import {
   safeEmployeePopulate,
 } from "../services/employeeService.js";
 import { createEmployeeWithAccount } from "../services/onboarding.js";
+import EmployeeDraft from "../models/EmployeeDraft.js";
+import {
+  firstError,
+  validateAttendanceSetup,
+  validateIdentity,
+  validateMicr,
+  validateStatutory,
+} from "../utils/onboardingRules.js";
+import { createInvite, unusablePasswordHash } from "../../users/services/inviteService.js";
 import { applyLifecycleAction, getLifecycle } from "../services/lifecycleService.js";
 import { initialEmployment } from "../services/lifecycleRules.js";
 import { todayStr } from "../../../shared/utils/time.js";
@@ -107,11 +115,13 @@ export const createEmployee = wrap(async (req, res) => {
   );
 
   const education = parseArray(body.education);
+  const statutoryInput = parseObject(body.statutory);
+  const attendanceInput = parseObject(body.attendance);
 
   const {
     email,
-    password,
     role,
+    draftId,
     employeeId,
     phone,
     department,
@@ -124,11 +134,20 @@ export const createEmployee = wrap(async (req, res) => {
     salary,
   } = body;
 
+  // No password: the employee sets one from an invite link (returned
+  // below, and regenerated with POST /employees/:id/invite).
+  if (body.password !== undefined) {
+    return rejectWithCleanup(
+      req,
+      res,
+      400,
+      "Passwords aren't set by HR. The employee sets one from the invite link."
+    );
+  }
+
   if (
     !isStr(email) ||
     !email.trim() ||
-    !isStr(password) ||
-    password.length < 8 ||
     !isStr(employeeId) ||
     !employeeId.trim() ||
     !isStr(department) ||
@@ -139,7 +158,7 @@ export const createEmployee = wrap(async (req, res) => {
       req,
       res,
       400,
-      "Name, email, password, employee ID, department and joining date are required."
+      "Name, email, employee ID, department and joining date are required."
     );
   }
 
@@ -177,6 +196,33 @@ export const createEmployee = wrap(async (req, res) => {
       profileError
     );
   }
+
+  // Identity (Aadhaar last 4 only, individual PAN), MICR, statutory and
+  // attendance (utils/onboardingRules.js).
+  const identity = validateIdentity(personal);
+  const micr = validateMicr(bank);
+  const statutory = validateStatutory(statutoryInput);
+  const attendance = validateAttendanceSetup(attendanceInput, {
+    today: todayStr(),
+    userId: req.user._id,
+  });
+  const onboardingErrors = {
+    ...identity.errors,
+    ...micr.errors,
+    ...statutory.errors,
+    ...attendance.errors,
+  };
+
+  if (Object.keys(onboardingErrors).length) {
+    await cleanupUploadedFiles(req.files);
+    return res.status(400).json({
+      message: firstError(onboardingErrors),
+      errors: onboardingErrors,
+    });
+  }
+
+  Object.assign(personal, identity.values);
+  bank.micr = micr.values.micr;
 
   if (!validateJoiningDate(joiningDate)) {
     return rejectWithCleanup(
@@ -280,6 +326,8 @@ export const createEmployee = wrap(async (req, res) => {
     body.documentTypes
   );
 
+  const invite = createInvite();
+
   try {
     // User and Employee in one transaction (services/onboarding.js).
     const { employee } = await createEmployeeWithAccount({
@@ -287,10 +335,10 @@ export const createEmployee = wrap(async (req, res) => {
         name,
         email: email.trim().toLowerCase(),
         role: accountRole,
-        passwordHash: await bcrypt.hash(
-          password,
-          10
-        ),
+        passwordHash: await unusablePasswordHash(),
+        mustSetPassword: true,
+        inviteTokenHash: invite.tokenHash,
+        inviteExpiresAt: invite.expiresAt,
       },
 
       employeeData: {
@@ -324,6 +372,8 @@ export const createEmployee = wrap(async (req, res) => {
         education,
         emergencyContact,
         previousEmployment,
+        statutory: statutory.values,
+        attendance: attendance.values,
 
         employmentType:
           employmentType || "Full-time",
@@ -360,9 +410,18 @@ export const createEmployee = wrap(async (req, res) => {
 
     await safeEmployeePopulate(employee);
 
+    // The draft this came from is no longer needed.
+    if (draftId && mongoose.isValidObjectId(draftId)) {
+      await EmployeeDraft.deleteOne({ _id: draftId }).catch((error) =>
+        console.error("Could not delete the employee draft:", error)
+      );
+    }
+
     return res.status(201).json({
-      message: "Employee created successfully.",
+      message: "Employee created. Share the invite link so they can set a password.",
       employee: decryptPrivateFields(employee),
+      // Shown once; only its hash is stored.
+      invite: { token: invite.token, expiresAt: invite.expiresAt },
     });
   } catch (error) {
     // Nothing was written; only the uploaded files need removing.
@@ -469,7 +528,7 @@ export const listEmployees = wrap(async (req, res) => {
 
   const [items, total] = await Promise.all([
     employeeQuery
-      .populate("user", "name email role isActive")
+      .populate("user", "name email role isActive mustSetPassword inviteExpiresAt")
       .populate("manager", "employeeId")
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
@@ -1265,3 +1324,39 @@ export const downloadEmployeeDocument = wrap(
     );
   }
 );
+
+// --------------------------------------------------
+// INVITE LINK (set password)
+// POST /employees/:id/invite: a new single-use link; the old one stops
+// working. Only while the employee hasn't set a password yet.
+// --------------------------------------------------
+
+export const regenerateInvite = wrap(async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) {
+    return res.status(400).json({ message: "Invalid employee ID." });
+  }
+
+  const employee = await Employee.findById(id).select("user").lean();
+  if (!employee?.user) {
+    return res.status(404).json({ message: "Employee not found." });
+  }
+
+  const invite = createInvite();
+  const user = await User.findOneAndUpdate(
+    { _id: employee.user, mustSetPassword: true, isActive: { $ne: false } },
+    { $set: { inviteTokenHash: invite.tokenHash, inviteExpiresAt: invite.expiresAt } },
+    { returnDocument: "after" }
+  ).lean();
+
+  if (!user) {
+    return res.status(409).json({
+      message: "This employee has already set a password (or the account is deactivated).",
+    });
+  }
+
+  return res.json({
+    message: "New invite link created. The previous link no longer works.",
+    invite: { token: invite.token, expiresAt: invite.expiresAt },
+  });
+});

@@ -8,6 +8,7 @@ import {
 
 import * as auth from "../modules/auth/controllers/auth.js";
 import * as emp from "../modules/employees/controllers/employee.js";
+import * as employeeDraft from "../modules/employees/controllers/employeeDraft.js";
 import * as att from "../modules/attendance/controllers/attendance.js";
 import * as holiday from "../modules/attendance/controllers/holiday.js";
 import * as shift from "../modules/attendance/controllers/shift.js";
@@ -74,9 +75,24 @@ r.post("/auth/login", auth.login);
 r.post("/auth/manager-login", auth.managerLogin);
 r.get("/auth/me", protect, auth.me);
 
+// Set a password from an invite link (public, rate limited in app.js)
+r.get("/auth/invite/:token", auth.inviteInfo);
+r.post("/auth/invite/:token", auth.acceptInvite);
+
 // =====================================
 // EMPLOYEE MANAGEMENT
 // =====================================
+
+// Create employee drafts (autosaved form; employee.create)
+const createsEmployees = requirePermission("employee.create");
+r.get("/employee-drafts", protect, createsEmployees, employeeDraft.list);
+r.post("/employee-drafts", protect, createsEmployees, employeeDraft.create);
+r.get("/employee-drafts/:id", protect, createsEmployees, employeeDraft.get);
+r.put("/employee-drafts/:id", protect, createsEmployees, employeeDraft.save);
+r.delete("/employee-drafts/:id", protect, createsEmployees, employeeDraft.remove);
+
+// New set-password link for an employee who hasn't used theirs
+r.post("/employees/:id/invite", protect, createsEmployees, emp.regenerateInvite);
 
 // Permissions, not roles (defaults in modules/users/permissionDefaults.js
 // keep what each role could do before). Data scope stays in the

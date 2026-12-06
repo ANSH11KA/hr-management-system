@@ -5,6 +5,13 @@ import User from "../../../modules/users/models/User.js";
 import Employee from "../../../modules/employees/models/Employee.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 import { getUserPermissionCodes } from "../../../modules/users/services/permissionService.js";
+import {
+  assertInviteUsable,
+  hashInviteToken,
+  invitePreview,
+  isInviteToken,
+  newPasswordError,
+} from "../../../modules/users/services/inviteService.js";
 
 const isStr = value => typeof value === "string";
 
@@ -189,5 +196,53 @@ export const me = wrap(async (req, res) => {
   return res.status(200).json({
     user: await publicUser(req.user),
     employee: employee || null,
+  });
+});
+
+// --------------------------------------------------
+// SET PASSWORD FROM AN INVITE (public; rate limited in app.js)
+// GET  /auth/invite/:token   who the link is for
+// POST /auth/invite/:token   { password }: sets it and uses up the link
+// --------------------------------------------------
+
+const findInvitedUser = async (token) => {
+  if (!isInviteToken(token)) {
+    throw Object.assign(new Error("This link is not valid. Ask HR for a new one."), { statusCode: 404 });
+  }
+  const user = await User.findOne({ inviteTokenHash: hashInviteToken(token) })
+    .select("name email isActive mustSetPassword inviteExpiresAt")
+    .lean();
+  assertInviteUsable(user);
+  return user;
+};
+
+export const inviteInfo = wrap(async (req, res) => {
+  const user = await findInvitedUser(req.params.token);
+  return res.json(invitePreview(user));
+});
+
+export const acceptInvite = wrap(async (req, res) => {
+  const user = await findInvitedUser(req.params.token);
+  const { password } = req.body || {};
+  const problem = newPasswordError(password, user);
+  if (problem) {
+    return res.status(400).json({ message: problem, errors: { password: problem } });
+  }
+
+  // Only the holder of this exact, unused token can set it (one use).
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id, inviteTokenHash: hashInviteToken(req.params.token), mustSetPassword: true },
+    {
+      $set: { passwordHash: await bcrypt.hash(password, 10), mustSetPassword: false },
+      $unset: { inviteTokenHash: 1, inviteExpiresAt: 1 },
+    }
+  );
+  if (!updated) {
+    return res.status(410).json({ message: "This link has already been used. Ask HR for a new one." });
+  }
+
+  return res.json({
+    message: "Password set. You can sign in now.",
+    loginPath: updated.role === "manager" ? "/manager-login" : "/login",
   });
 });

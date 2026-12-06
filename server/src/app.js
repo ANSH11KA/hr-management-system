@@ -65,6 +65,20 @@ app.use(
   })
 );
 
+// Invite links: looking up or using a token, per IP.
+app.use(
+  "/api/auth/invite",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      message: "Too many attempts. Please try again in 15 minutes.",
+    },
+  })
+);
+
 app.use("/api", dbProfileMiddleware, routes);
 
 app.use(notFound);
