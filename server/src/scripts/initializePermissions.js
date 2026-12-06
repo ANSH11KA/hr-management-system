@@ -71,7 +71,7 @@ const initializePermissions = async () => {
         $set: { name, module, action, isActive: true },
         $setOnInsert: { description: "" },
       },
-      { upsert: true, new: true, runValidators: true }
+      { upsert: true, returnDocument: "after", runValidators: true }
     );
 
     permissionIds.set(code, permission._id);
@@ -100,7 +100,7 @@ const initializePermissions = async () => {
         },
         $setOnInsert: { createdBy: null, updatedBy: null },
       },
-      { upsert: true, new: true, runValidators: true }
+      { upsert: true, returnDocument: "after", runValidators: true }
     );
 
     roleIds.set(code, role._id);

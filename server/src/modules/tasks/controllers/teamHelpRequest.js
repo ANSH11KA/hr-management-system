@@ -355,7 +355,7 @@ export const respondToHelpRequest = wrap(async (req, res) => {
         "helperResponse.respondedAt": new Date(),
       },
     },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   )
     .populate("task", "title status progress")
     .populate("requestedBy", "employeeId personal")
@@ -445,7 +445,7 @@ export const respondToManagerHelpRequest = wrap(async (req, res) => {
           "managerResponse.respondedAt": new Date(),
         },
       },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!rejectedRequest) {
@@ -529,7 +529,7 @@ if (!helper) {
         "managerResponse.respondedAt": new Date(),
       },
     },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
 
   if (!approvedRequest) {
@@ -702,7 +702,7 @@ if (!managerEmployee) {
         "revocation.revokedAt": new Date(),
       },
     },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
 
   if (!revokedRequest) {
@@ -793,7 +793,7 @@ export const cancelHelpRequest = wrap(async (req, res) => {
         status: "Cancelled",
       },
     },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   )
     .populate("task", "title status")
     .populate("requestedBy", "employeeId personal")

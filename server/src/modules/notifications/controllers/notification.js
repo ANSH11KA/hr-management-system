@@ -87,7 +87,7 @@ export const markNotificationRead = wrap(
           },
         },
         {
-          new: true,
+          returnDocument: "after",
         }
       ).lean();
 

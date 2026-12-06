@@ -565,7 +565,7 @@ export const submitTransferForApproval = async ({
       },
     },
     {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }
   );
@@ -641,7 +641,7 @@ export const reviewTransferRequest = async ({
       },
     },
     {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }
   );
@@ -705,7 +705,7 @@ export const cancelTransferRequest = async ({
       },
     },
     {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }
   );

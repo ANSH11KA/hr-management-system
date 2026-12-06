@@ -50,7 +50,7 @@ export const updateTask = async (taskId, updates) => {
   return Task.findByIdAndUpdate(
     taskId,
     { $set: updates },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
 };
 
@@ -58,6 +58,6 @@ export const deactivateTask = async (taskId) => {
   return Task.findByIdAndUpdate(
     taskId,
     { $set: { isActive: false } },
-    { new: true }
+    { returnDocument: "after" }
   );
 };

@@ -337,7 +337,7 @@ export const checkInService = async (employee) => {
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: "after",
           setDefaultsOnInsert: true,
         }
       );

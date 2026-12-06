@@ -52,7 +52,7 @@ export const applyLifecycleAction = async (id, body, actingUser) => {
         // Guards against two HR users acting at once.
         { _id: employee._id, employmentStatus: employee.employmentStatus, "employment.stage": employee.employment?.stage ?? null },
         { $set: set, $push: { "employment.history": history } },
-        { new: true, session, runValidators: true, projection: FIELDS }
+        { returnDocument: "after", session, runValidators: true, projection: FIELDS }
       ).lean();
       if (!updated) throw httpError(409, "The employee changed meanwhile. Reload and try again.");
 

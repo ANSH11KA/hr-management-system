@@ -132,7 +132,7 @@ export const cancelRegularisation = async (employee, id) => {
   const request = await AttendanceRegularisation.findOneAndUpdate(
     { _id: id, employee: employee._id, status: "Pending" },
     { $set: { status: "Cancelled" } },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (request) return request;
   const exists = await AttendanceRegularisation.exists({ _id: id, employee: employee._id });
