@@ -14,6 +14,7 @@
 // SMOKE_API_URL overrides http://localhost:5000/api.
 import "../src/config/dns.js";
 
+import jwt from "jsonwebtoken";
 import { connectDB } from "../src/config/db.js";
 import { finishScript } from "../src/config/runScript.js";
 import { dbNameFromUri } from "../src/config/dbGuard.js";
@@ -36,11 +37,10 @@ const API = process.env.SMOKE_API_URL || "http://localhost:5000/api";
 
 // The demo accounts' password: printed once by npm run seed; kept only in
 // .env.development.local (DEMO_PASSWORD), never in the repository.
-const DEMO_PASSWORD = process.env.DEMO_PASSWORD;
-if (!DEMO_PASSWORD) {
-  console.error("DEMO_PASSWORD is not set. Put the password npm run seed printed (hrms_dev) in .env.development.local as DEMO_PASSWORD=...");
-  process.exit(1);
-}
+// Optional: when it is unset or no longer works (you set your own password
+// with resetPassword.js), the demo accounts get a signed session instead
+// (demoSession below).
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD || "";
 const RUN = Date.now().toString(36).slice(-5);
 const results = [];
 const record = (area, check, pass, detail = "") => {
@@ -80,6 +80,29 @@ const login = async (email, manager = false, password = DEMO_PASSWORD) => {
   if (r.status !== 200) throw new Error(`login ${email}: ${msg(r)}`);
   return r.data.token;
 };
+
+// A session for a seeded demo account (hr@demo.com, emp@demo.com). Logs in
+// with DEMO_PASSWORD when it still works. Otherwise signs the session token
+// the API would issue at login (auth.js generateToken: { id }, JWT_SECRET
+// from .env.development.local), so the run doesn't depend on the demo
+// accounts' passwords. The login flow itself is still checked through the
+// accounts this run creates and signs in with (Invite, Create employee).
+const demoLogins = {};
+const demoSession = async (email) => {
+  if (DEMO_PASSWORD) {
+    const r = await call("POST", "/auth/login", null, { email, password: DEMO_PASSWORD });
+    if (r.status === 200) {
+      demoLogins[email] = "DEMO_PASSWORD";
+      return r.data.token;
+    }
+    if (r.status !== 401) throw new Error(`login ${email}: ${msg(r)}`);
+  }
+  const user = await User.findOne({ email }).select("_id isActive").lean();
+  if (!user || user.isActive === false) throw new Error(`${email} isn't an active user on ${DEV_DB}. Run npm run seed.`);
+  if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is not set in .env.development.local.");
+  demoLogins[email] = "signed session (DEMO_PASSWORD doesn't match)";
+  return jwt.sign({ id: String(user._id) }, process.env.JWT_SECRET, { expiresIn: "1h" });
+};
 const balanceOf = (data, code) => {
   const row = (data?.balances || []).find((item) => item.code === code);
   return row ? Number(row.balance ?? row.available ?? row.current) : NaN;
@@ -118,12 +141,20 @@ try {
   await finishScript();
   process.exit(1);
 }
-const hr = await login("hr@demo.com");
-const emp = await login("emp@demo.com");
+const hr = await demoSession("hr@demo.com");
+const emp = await demoSession("emp@demo.com");
+for (const [email, how] of Object.entries(demoLogins)) console.log(`${email}: ${how}`);
 
-// The API must be using the same database as the fixtures.
+// The API must be using the same database (and, for a signed session, the
+// same JWT_SECRET) as the fixtures.
 {
   const me = await call("GET", "/auth/me", hr);
+  if (me.status === 401) {
+    console.error(`Refusing to run: the API at ${API} rejects the hr@demo.com session (${msg(me)}). Is it running with .env.development.local (npm run dev)?`);
+    process.exitCode = 1;
+    await finishScript();
+    process.exit(1);
+  }
   const apiUserId = String(me.data?.user?._id || me.data?.user?.id || me.data?._id || me.data?.id || "");
   const local = await User.findOne({ email: "hr@demo.com" }).select("_id").lean();
   if (!local || apiUserId !== String(local._id)) {
@@ -428,7 +459,7 @@ await check("Leave", "employee applies (2 EL days)", async () => {
 });
 await check("Leave", "outsider employee can't approve", async () => expect(await call("PATCH", `/leaves/${empLeave}/approve`, outsider.token, {}), 403));
 await check("Leave", "manager can't approve outside their team", async () => expect(await call("PATCH", `/leaves/${empLeave}/approve`, mgr.token, {}), 403));
-await check("Leave", "HR approves (applicant has no manager)", async () => expect(await call("PATCH", `/leaves/${empLeave}/approve`, hr, {}), 200));
+await check("Leave", "HR approves an employee's leave", async () => expect(await call("PATCH", `/leaves/${empLeave}/approve`, hr, {}), 200));
 await check("Balances", "EL debited on approval (2 days)", async () => {
   const r = await call("GET", "/leave-balances/me", emp);
   return { pass: balanceOf(r.data, "EL") === EXPECTED_EL - 2, detail: `EL=${balanceOf(r.data, "EL")}` };
