@@ -146,6 +146,12 @@ describe("draft data", () => {
     assert.equal(sanitizeDraftData({ bank: { accountNumber: "123456789012" } }).bank.accountNumber, "123456789012");
   });
 
+  test("a 12-digit UAN is kept too; other 12-digit runs are still blanked", () => {
+    const clean = sanitizeDraftData({ statutory: { uan: "100123456789" }, personal: { notes: "100123456789" } });
+    assert.equal(clean.statutory.uan, "100123456789");
+    assert.equal(clean.personal.notes, "");
+  });
+
   test("refuses non-objects, Mongo operators and oversized drafts", () => {
     assert.throws(() => sanitizeDraftData(null), status(400));
     assert.throws(() => sanitizeDraftData([1]), status(400));

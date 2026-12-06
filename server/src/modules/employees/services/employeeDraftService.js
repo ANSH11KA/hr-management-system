@@ -33,6 +33,8 @@ export const sanitizeDraftData = (data) => {
     }
     if (typeof value === "string") {
       if (key === "accountNumber") return value.replace(/\D/g, "").slice(0, 18);
+      // The UAN is also 12 digits; it isn't an Aadhaar number.
+      if (key === "uan") return value.replace(/\D/g, "").slice(0, 12);
       return value.slice(0, 5000).replace(AADHAAR_LIKE, "");
     }
     if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
@@ -46,7 +48,7 @@ export const sanitizeDraftData = (data) => {
 const summaryOf = (data) => {
   const personal = data.personal || {};
   const displayName = [personal.firstName, personal.middleName, personal.lastName].map((part) => String(part || "").trim()).filter(Boolean).join(" ");
-  return { displayName: displayName.slice(0, 200), employeeCode: String(data.employeeId || "").trim().slice(0, 50) };
+  return { displayName: displayName.slice(0, 200), employeeCode: String(data.job?.employeeId || data.employeeId || "").trim().slice(0, 50) };
 };
 
 const cleanStatus = (status) => {
