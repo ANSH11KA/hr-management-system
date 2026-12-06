@@ -20,7 +20,9 @@ npm run seed               # DESTRUCTIVE: wipes users/employees/attendance/DARs/
                            # dev databases only (EXPECTED_DB_NAME must match; never production, no override)
                            # prompts for the DB name (`-- --yes` skips it); prints a new random demo password once:
                            # put it in .env.development.local as DEMO_PASSWORD (used by smoke:dev)
-npm run init:permissions   # upserts the Permission/Role catalogue (src/scripts/initializePermissions.js)
+npm run init:permissions   # upserts the Permission/Role catalogue (src/scripts/initializePermissions.js); -- --dry-run first
+npm run link:roles         # links users to their role's Role document (User.roles); -- --dry-run first; idempotent
+                           # every script that connects runs through src/config/runScript.js (timeouts, "Done. Disconnected.", exit codes)
 npm run migrate:aadhaar    # keep only the last 4 Aadhaar digits (-- --dry-run first)
 
 # PRODUCTION (asks you to type the database name first; see Environment)

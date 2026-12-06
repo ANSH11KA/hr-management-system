@@ -6,7 +6,7 @@ import "../config/dns.js";
 import "../config/loadEnv.js";
 
 import { runScript } from "../config/runScript.js";
-import User from "../modules/users/models/User.js";
+import { linkUsersToDefaultRoles } from "../modules/users/services/roleLinking.js";
 import Role from "../modules/users/models/Role.js";
 import Permission from "../modules/users/models/Permission.js";
 import {
@@ -51,12 +51,10 @@ const preview = async () => {
     console.log(`[dry run] Role ${code}: ${wanted.length} permissions; +${added.length} -${removed.length}.${added.length ? ` Adds: ${added.join(", ")}.` : ""}${removed.length ? ` Removes: ${removed.join(", ")}.` : ""}`);
   }
 
-  let unlinked = 0;
-  for (const code of Object.keys(rolePermissionCodes)) {
-    const role = await Role.findOne({ code }).select("_id").lean();
-    unlinked += await User.countDocuments(role ? { role: code, roles: { $ne: role._id } } : { role: code });
-  }
-  console.log(`[dry run] ${unlinked} user account(s) would be linked to their default role. Nothing was written.`);
+  const { roles: unlinkedRoles, missingRoles } = await linkUsersToDefaultRoles({ codes: Object.keys(rolePermissionCodes), dryRun: true });
+  const unlinked = unlinkedRoles.reduce((sum, item) => sum + item.users.length, 0);
+  const waiting = missingRoles.length ? ` Users of ${missingRoles.join(", ")} are linked once their role is created.` : "";
+  console.log(`[dry run] ${unlinked} user account(s) would be linked to their default role.${waiting} Nothing was written.`);
 };
 
 const initializePermissions = async () => {
@@ -111,16 +109,8 @@ const initializePermissions = async () => {
 
   console.log("Linking existing users to their default roles...");
 
-  let updatedUsers = 0;
-
-  for (const [code, roleId] of roleIds.entries()) {
-    const result = await User.updateMany(
-      { role: code, roles: { $ne: roleId } },
-      { $addToSet: { roles: roleId } }
-    );
-
-    updatedUsers += result.modifiedCount || 0;
-  }
+  const { roles: linkedRoles } = await linkUsersToDefaultRoles({ codes: [...roleIds.keys()] });
+  const updatedUsers = linkedRoles.reduce((sum, item) => sum + item.linked, 0);
 
   console.log(`Updated ${updatedUsers} existing user accounts.`);
   console.log("Permission initialization completed.");

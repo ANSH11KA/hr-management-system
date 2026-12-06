@@ -42,7 +42,56 @@ const fakeDb = () => {
   return { committed, session, model, isEnded: () => ended };
 };
 
+// Role documents by code; findOne must be read through the session.
+const fakeRoles = (db, byCode) => ({
+  findOne: async (filter, projection, options) => {
+    assert.equal(options?.session, db.session, "read through the session");
+    return byCode[filter.code] ? { _id: byCode[filter.code] } : null;
+  },
+});
+
 describe("createEmployeeWithAccount", () => {
+  test("links the new user to the Role document of their role", async () => {
+    const db = fakeDb();
+    const result = await createEmployeeWithAccount(
+      { userData: { email: "a@b.c", role: "employee" }, employeeData: { employeeId: "E1" } },
+      {
+        startSession: async () => db.session,
+        UserModel: db.model("users"),
+        EmployeeModel: db.model("employees"),
+        RoleModel: fakeRoles(db, { employee: "role-employee", manager: "role-manager" }),
+      }
+    );
+    assert.deepEqual(result.user.roles, ["role-employee"]);
+    assert.equal(result.user.role, "employee", "the legacy role string is kept");
+  });
+
+  test("a manager gets the manager role; an existing link isn't doubled", async () => {
+    const db = fakeDb();
+    const result = await createEmployeeWithAccount(
+      { userData: { email: "m@b.c", role: "manager", roles: ["role-manager"] }, employeeData: { employeeId: "M1" } },
+      { startSession: async () => db.session, UserModel: db.model("users"), EmployeeModel: db.model("employees"), RoleModel: fakeRoles(db, { manager: "role-manager" }) }
+    );
+    assert.deepEqual(result.user.roles, ["role-manager"]);
+  });
+
+  test("no Role document yet: created without a link (the role's defaults apply)", async () => {
+    const db = fakeDb();
+    const result = await createEmployeeWithAccount(
+      { userData: { email: "a@b.c", role: "employee" }, employeeData: { employeeId: "E1" } },
+      { startSession: async () => db.session, UserModel: db.model("users"), EmployeeModel: db.model("employees"), RoleModel: fakeRoles(db, {}) }
+    );
+    assert.deepEqual(result.user.roles, []);
+    assert.equal(db.committed.users.length, 1);
+  });
+
+  test("Create employee passes the role it decided (never hr from the request)", async () => {
+    const fs = await import("node:fs");
+    const source = fs.readFileSync(new URL("../src/modules/employees/controllers/employee.js", import.meta.url), "utf8");
+    assert.match(source, /USER_ROLES\.includes\(role\) && role !== "hr"/);
+    assert.match(source, /createEmployeeWithAccount\(\{\s*userData: \{[\s\S]*?role: accountRole,/);
+  });
+
   test("creates both, linking the employee to the new user", async () => {
     const db = fakeDb();
     const result = await createEmployeeWithAccount(
