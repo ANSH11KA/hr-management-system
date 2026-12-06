@@ -2,24 +2,31 @@
 import mongoose from "mongoose";
 
 import Notification from "../../../modules/notifications/models/Notification.js";
-
-const isHrUser = (user) =>
-  user?.role === "hr" || (user?.roles || []).some((role) => role && role.isActive !== false && role.code === "hr");
-
-// Everyone: notifications addressed to them. HR also: the shared HR inbox
-// (recipientRole "hr", recipient null).
-export const inboxFilter = (user) =>
-  isHrUser(user)
-    ? { $or: [{ recipientRole: "hr", recipient: null }, { recipient: user._id }] }
-    : { recipient: user._id };
+import { getUserPermissionCodes } from "../../users/services/permissionService.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 
+// The notifications a user may see and mark read:
+//   everyone                 those addressed to them (recipient = their id)
+//   with notification.read   also the shared HR inbox (recipientRole "hr",
+//                            recipient null), e.g. late arrivals
+// Never notifications addressed to someone else.
+export const inboxFilter = (user, permissions = []) => {
+  if (!user?._id) throw Object.assign(new Error("Authentication required."), { statusCode: 401 });
+  return permissions.includes("notification.read")
+    ? { $or: [{ recipientRole: "hr", recipient: null }, { recipient: user._id }] }
+    : { recipient: user._id };
+};
+
+// req.permissions when a route set it, else the user's codes.
+const permissionsOf = async (req) => req.permissions ?? getUserPermissionCodes(req.user._id, { user: req.user });
+
 // =====================================
-// GET HR NOTIFICATIONS
+// GET OWN NOTIFICATIONS (and the HR inbox with notification.read)
 // GET /api/notifications
 // =====================================
 
 export const getNotifications = wrap(async (req, res) => {
+  const filter = inboxFilter(req.user, await permissionsOf(req));
   const limit = Math.min(
     Math.max(Number(req.query.limit) || 50, 1),
     100
@@ -27,7 +34,7 @@ export const getNotifications = wrap(async (req, res) => {
 
   const [notifications, unreadCount, totalCount] =
     await Promise.all([
-      Notification.find(inboxFilter(req.user))
+      Notification.find(filter)
         .populate({
           path: "employee",
           select:
@@ -38,11 +45,11 @@ export const getNotifications = wrap(async (req, res) => {
         .lean(),
 
       Notification.countDocuments({
-        ...inboxFilter(req.user),
+        ...filter,
         isRead: false,
       }),
 
-      Notification.countDocuments(inboxFilter(req.user)),
+      Notification.countDocuments(filter),
     ]);
 
   return res.json({
@@ -71,7 +78,7 @@ export const markNotificationRead = wrap(
       await Notification.findOneAndUpdate(
         {
           _id: id,
-          ...inboxFilter(req.user),
+          ...inboxFilter(req.user, await permissionsOf(req)),
         },
         {
           $set: {

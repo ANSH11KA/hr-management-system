@@ -150,11 +150,18 @@ describe("leave notifications go to the applicant and the approver", () => {
     assert.deepEqual(sent.map((n) => String(n.recipient)), [String(managerUser)]);
   });
 
-  test("the inbox: own notifications; HR also the shared HR inbox", () => {
-    const user = { _id: id(), role: "employee" };
-    assert.deepEqual(inboxFilter(user), { recipient: user._id });
-    const hr = { _id: id(), role: "employee", roles: [{ code: "hr", isActive: true }] };
-    assert.deepEqual(inboxFilter(hr), { $or: [{ recipientRole: "hr", recipient: null }, { recipient: hr._id }] });
+  test("the inbox: own notifications; with notification.read also the shared HR inbox", () => {
+    const user = { _id: id(), role: "hr" };
+    assert.deepEqual(inboxFilter(user), { recipient: user._id }, "the role name alone is not enough");
+    assert.deepEqual(inboxFilter(user, ["notification.read"]), { $or: [{ recipientRole: "hr", recipient: null }, { recipient: user._id }] });
+  });
+
+  test("balance scope: leave.org.read sees everyone, otherwise reports only", async () => {
+    const { balanceScope } = await import("../src/modules/leave/services/leavePolicyService.js");
+    const reports = [id(), id()];
+    assert.equal(await balanceScope(["leave.org.read"], null), null);
+    assert.deepEqual(await balanceScope(["leave.team.read"], { _id: id() }, async () => reports), reports.map(String));
+    await assert.rejects(balanceScope(["leave.team.read"], null), (error) => error.statusCode === 403);
   });
 });
 
