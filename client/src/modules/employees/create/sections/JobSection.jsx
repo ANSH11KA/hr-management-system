@@ -54,7 +54,13 @@ export default function JobSection({ form, update, check }) {
       field={{ name, label, ...extra }}
       value={job[name]}
       error={check.errors[`job.${name}`]}
-      onChange={(_, value) => update(`job.${name}`, value)}
+      onChange={(_, value) => {
+        update(`job.${name}`, value);
+        if (name === "manager") {
+          const chosen = managers.find((manager) => manager._id === value);
+          update("job.managerName", chosen ? nameOf(chosen) : "");
+        }
+      }}
     />
   );
 

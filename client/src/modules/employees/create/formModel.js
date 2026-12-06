@@ -78,7 +78,7 @@ export const emptyForm = () => ({
     permanent: emptyAddress(),
     emergency: { name: "", relationship: "", phone: "" },
   },
-  job: { employeeId: "", company: "", department: "", designation: "", joiningDate: "", employmentType: "Full-time", probationMonths: "", manager: "", workLocation: "", salary: "" },
+  job: { employeeId: "", company: "", department: "", designation: "", joiningDate: "", employmentType: "Full-time", probationMonths: "", manager: "", managerName: "", workLocation: "", salary: "" },
   bank: { accountHolderName: "", accountNumber: "", confirmAccountNumber: "", ifscCode: "", bankName: "", branchName: "", micr: "", accountType: "Savings" },
   statutory: { pfApplicable: false, uan: "", pfNumber: "", esicApplicable: false, esicNumber: "" },
   education: { notApplicable: false, items: [], previous: { companyName: "", designation: "", experienceYears: "" } },

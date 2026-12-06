@@ -1,0 +1,328 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleCheck, UserPlus } from "lucide-react";
+
+import { errMsg } from "../../../api";
+import useAppHeaderHeight from "../../../hooks/useAppHeaderHeight";
+import SectionStatusIcon from "../../organization/components/companyProfile/SectionStatusIcon";
+import InviteLink from "./components/InviteLink";
+import { createEmployee, deleteDraft, getDraft, listDrafts } from "./employeeCreateService";
+import { SECTIONS, allStatuses, canCreate, checkSection, emptyForm, formFromDraft, toCreatePayload } from "./formModel";
+import { setIn } from "./setIn";
+import useDraftAutosave from "./useDraftAutosave";
+import { STATUS_ICON } from "./sections/statusIcon";
+import PersonalSection from "./sections/PersonalSection";
+import IdentitySection from "./sections/IdentitySection";
+import ContactSection from "./sections/ContactSection";
+import JobSection from "./sections/JobSection";
+import BankSection from "./sections/BankSection";
+import EducationSection from "./sections/EducationSection";
+import DocumentsSection from "./sections/DocumentsSection";
+import LoginSection from "./sections/LoginSection";
+import ReviewSection from "./sections/ReviewSection";
+
+const STATUS_TEXT = { done: "Done", attention: "Needs attention", not_started: "Not started" };
+
+const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+
+const SAVE_TEXT = {
+  idle: "",
+  saving: "Saving draft…",
+  saved: "Draft saved",
+};
+
+// /employees/new[?draft=<id>]: Create employee in 9 sections, autosaved as
+// a server-side draft. "Create employee" is enabled once every required
+// item is complete.
+export default function CreateEmployeePage() {
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const draftParam = params.get("draft");
+  const top = useAppHeaderHeight();
+
+  const [form, setForm] = useState(emptyForm);
+  const [active, setActive] = useState("personal");
+  const [files, setFiles] = useState([]);
+  const [photo, setPhoto] = useState(null);
+  const [loading, setLoading] = useState(Boolean(draftParam));
+  const [loadError, setLoadError] = useState("");
+  const [drafts, setDrafts] = useState([]);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState(null);
+  const [created, setCreated] = useState(null);
+
+  const [today] = useState(istToday);
+  const ctx = useMemo(() => ({ today, files, photo }), [today, files, photo]);
+  const statuses = useMemo(() => allStatuses(form, ctx), [form, ctx]);
+
+  const autosave = useDraftAutosave(form, statuses, {
+    enabled: !loading && !loadError && !created && !creating,
+    onCreated: (id) => setParams({ draft: id }, { replace: true }),
+  });
+  const { adopt } = autosave;
+
+  // Open a draft from the URL (once).
+  useEffect(() => {
+    if (!draftParam || autosave.draftId() === draftParam) return undefined;
+    let ignore = false;
+    getDraft(draftParam)
+      .then((draft) => {
+        if (ignore) return;
+        const loaded = formFromDraft(draft.data);
+        adopt(draft._id, draft.revision, draft.data);
+        setForm(loaded);
+        setLoading(false);
+      })
+      .catch((error) => {
+        if (ignore) return;
+        setLoadError(errMsg(error));
+        setLoading(false);
+      });
+    return () => {
+      ignore = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftParam, adopt]);
+
+  // Other drafts to resume (new form only).
+  useEffect(() => {
+    if (draftParam) return undefined;
+    let ignore = false;
+    listDrafts()
+      .then((items) => !ignore && setDrafts(items))
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, [draftParam]);
+
+  // Unsaved files or a pending save: ask before leaving the page.
+  useEffect(() => {
+    const warn = (event) => {
+      if (created) return;
+      if (files.length || photo || autosave.pending()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [files, photo, autosave, created]);
+
+  const update = useCallback((path, value) => setForm((current) => setIn(current, path, value)), []);
+
+  const index = SECTIONS.findIndex((section) => section.key === active);
+  const go = (key) => {
+    setActive(key);
+    window.scrollTo({ top: 0 });
+  };
+
+  const submit = async () => {
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const payload = toCreatePayload(form, { draftId: autosave.draftId() });
+      const result = await createEmployee(payload, { files, profilePicture: photo });
+      setCreated(result);
+      setFiles([]);
+      setPhoto(null);
+    } catch (error) {
+      setCreateError({ message: errMsg(error), errors: error?.response?.data?.errors || null });
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const discard = async () => {
+    if (!window.confirm("Discard this draft? What's been entered will be lost.")) return;
+    const id = autosave.draftId();
+    if (id) {
+      try {
+        await deleteDraft(id);
+      } catch {
+        // already gone
+      }
+    }
+    navigate("/employees");
+  };
+
+  if (created) {
+    const name = [form.personal.firstName, form.personal.lastName].filter(Boolean).join(" ");
+    return (
+      <div className="mx-auto max-w-2xl space-y-5 py-6">
+        <div className="card space-y-4 p-6">
+          <div className="flex items-center gap-3">
+            <CircleCheck size={28} className="text-emerald-600" aria-hidden="true" />
+            <div>
+              <h1 className="text-lg font-semibold text-slate-900">{name || "The employee"} has been created</h1>
+              <p className="text-sm text-slate-500">
+                Employee ID {created.employee?.employeeId}. They can sign in once they've set a password.
+              </p>
+            </div>
+          </div>
+          {created.invite?.token && <InviteLink token={created.invite.token} expiresAt={created.invite.expiresAt} />}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Link to="/employees" className="btn-secondary">
+            Back to employees
+          </Link>
+          <button type="button" className="btn-primary" onClick={() => window.location.assign("/employees/new")}>
+            <UserPlus size={16} aria-hidden="true" /> Create another
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <p className="p-6 text-sm text-slate-500" role="status">
+        Opening the draft…
+      </p>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-xl space-y-3 p-6">
+        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          {loadError}
+        </p>
+        <Link to="/employees/new" className="btn-secondary">
+          Start a new form
+        </Link>
+      </div>
+    );
+  }
+
+  const check = checkSection(form, active, ctx);
+  const sectionProps = { form, update, setForm, check, today };
+  const ready = canCreate(form, ctx);
+  const saveText =
+    autosave.state.status === "error" || autosave.state.status === "conflict"
+      ? autosave.state.message
+      : autosave.state.status === "saved" && autosave.state.at
+        ? `Draft saved ${autosave.state.at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`
+        : SAVE_TEXT[autosave.state.status] || "";
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link to="/employees" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Back to employees">
+            <ArrowLeft size={18} />
+          </Link>
+          <div>
+            <h1 className="text-xl font-semibold text-slate-900">Create employee</h1>
+            <p className="text-sm text-slate-500">Saved as a draft as you go. Nothing is created until you press Create employee.</p>
+          </div>
+        </div>
+        {autosave.draftId() && (
+          <button type="button" className="btn-secondary" onClick={discard}>
+            Discard draft
+          </button>
+        )}
+      </div>
+
+      {!draftParam && drafts.length > 0 && (
+        <div className="mb-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
+          <p className="font-medium text-slate-800">Continue a draft</p>
+          <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+            {drafts.slice(0, 8).map((draft) => (
+              <li key={draft._id}>
+                <button type="button" className="text-indigo-700 hover:underline" onClick={() => setParams({ draft: draft._id })}>
+                  {draft.displayName || "Unnamed"}
+                  {draft.employeeCode ? ` (${draft.employeeCode})` : ""}
+                </button>
+                <span className="ml-1 text-xs text-slate-500">{new Date(draft.updatedAt).toLocaleDateString("en-IN")}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <nav aria-label="Create employee sections" style={{ top }} className="sticky z-[9] -mx-4 mb-4 border-b border-slate-200 bg-white md:-mx-6">
+        <ol className="flex overflow-x-auto px-4 [scrollbar-width:none] md:px-6">
+          {SECTIONS.map((section, i) => {
+            const current = section.key === active;
+            return (
+              <li key={section.key} className="shrink-0">
+                <button
+                  type="button"
+                  aria-current={current ? "step" : undefined}
+                  title={`${section.title}: ${STATUS_TEXT[statuses[section.key]]}`}
+                  onClick={() => go(section.key)}
+                  className={`flex h-11 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm transition focus:outline-none focus-visible:bg-indigo-50 ${
+                    current ? "border-indigo-600 font-semibold text-indigo-700" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                  }`}
+                >
+                  <SectionStatusIcon status={STATUS_ICON[statuses[section.key]]} size={15} />
+                  <span className="text-xs text-slate-400">{i + 1}</span>
+                  {section.tab}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <div className="mx-auto max-w-[1100px] space-y-4">
+        <h2 className="text-lg font-semibold text-slate-900">
+          {index + 1}. {SECTIONS[index].title}
+          {!SECTIONS[index].required && active !== "review" && <span className="ml-2 text-sm font-normal text-slate-500">optional</span>}
+        </h2>
+
+        {active === "personal" && <PersonalSection {...sectionProps} />}
+        {active === "identity" && <IdentitySection {...sectionProps} />}
+        {active === "contact" && <ContactSection {...sectionProps} />}
+        {active === "job" && <JobSection {...sectionProps} />}
+        {active === "bank" && <BankSection {...sectionProps} />}
+        {active === "education" && <EducationSection {...sectionProps} />}
+        {active === "documents" && <DocumentsSection files={files} setFiles={setFiles} photo={photo} setPhoto={setPhoto} check={check} />}
+        {active === "login" && <LoginSection {...sectionProps} />}
+        {active === "review" && <ReviewSection form={form} statuses={statuses} ctx={ctx} onEdit={go} managerName={form.job.managerName} />}
+
+        {createError && (
+          <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+            <p>{createError.message}</p>
+            {createError.errors && (
+              <ul className="mt-1 list-disc pl-5">
+                {Object.values(createError.errors).map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+
+      <footer className="sticky bottom-0 z-20 -mx-4 mt-6 border-t border-slate-200 bg-white/95 backdrop-blur md:-mx-6">
+        <div className="mx-auto flex max-w-[1100px] flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <p className="text-xs text-slate-500" role="status" aria-live="polite">
+            {saveText}
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className="btn-secondary" disabled={index === 0} onClick={() => go(SECTIONS[index - 1].key)}>
+              <ChevronLeft size={16} aria-hidden="true" /> Previous
+            </button>
+            {active === "review" ? (
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={!ready || creating}
+                title={ready ? undefined : "Complete the items listed above first."}
+                onClick={submit}
+              >
+                <UserPlus size={16} aria-hidden="true" /> {creating ? "Creating…" : "Create employee"}
+              </button>
+            ) : (
+              <button type="button" className="btn-primary" onClick={() => go(SECTIONS[index + 1].key)}>
+                Next <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

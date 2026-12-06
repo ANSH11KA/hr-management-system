@@ -7,6 +7,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Layout from "./components/Layout";
 
 import Login from "./pages/Login";
+import SetPassword from "./pages/SetPassword";
 import Dashboard from "./pages/Dashboard";
 import Employees from "./pages/Employees";
 import Attendance from "./pages/Attendance";
@@ -34,6 +35,7 @@ import JobLevels from "./modules/organization/pages/JobLevels";
 import Designations from "./modules/organization/pages/Designations";
 import Locations from "./modules/organization/pages/Locations";
 import EmployeeTransfers from "./modules/organization/pages/EmployeeTransfers";
+import CreateEmployeePage from "./modules/employees/create/CreateEmployeePage";
 
 // Dev-only preview of the shared form components; not in production builds.
 const FormUiKit = import.meta.env.DEV
@@ -48,6 +50,8 @@ export default function App() {
           {/* Login Routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/manager-login" element={<Login />} />
+          {/* Public: new employees set their password from an invite link */}
+          <Route path="/set-password/:token" element={<SetPassword />} />
 
           {/* Protected Routes */}
           <Route element={<ProtectedRoute />}>
@@ -64,6 +68,7 @@ export default function App() {
               {/* HR / Admin Only */}
               <Route element={<ProtectedRoute role="hr" />}>
                 <Route path="/employees" element={<Employees />} />
+                <Route path="/employees/new" element={<CreateEmployeePage />} />
                 <Route path="/shifts" element={<Shifts />} />
                 <Route path="/leave-policy" element={<LeavePolicyAdmin />} />
                 <Route path="/payroll" element={<Payroll />} />
