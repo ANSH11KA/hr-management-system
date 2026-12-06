@@ -128,8 +128,9 @@ export const regularisedFields = ({ record = null, checkInAt, checkOutAt, shift,
 };
 
 // An HR user's own request (requesterIsHr: organisation-wide attendance)
-// goes to their manager, directly or further up; only when they have no
-// active manager does another HR user review it. Same rule as leave
+// goes to their manager, directly or further up; only when nobody in their
+// chain can review (requesterHasManager false: no active manager, or only
+// ones without the review permission) does another HR user review it. Same rule as leave
 // (leaveService.assertCanReviewLeave). Throws 403 when the reviewer isn't
 // in the requester's chain. Returns true when the rule applied.
 const hrRequesterRule = ({ requestEmployeeId, subordinateIds, requesterIsHr, requesterHasManager }) => {

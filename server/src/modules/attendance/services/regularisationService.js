@@ -5,6 +5,7 @@ import AttendanceRegularisation from "../models/AttendanceRegularisation.js";
 import Employee from "../../employees/models/Employee.js";
 import LeaveRequest from "../../leave/models/LeaveRequest.js";
 import { getSubordinateIds } from "../../leave/services/leaveService.js";
+import { chainHasReviewer } from "../../employees/services/reviewerChain.js";
 import { getUserPermissionCodes } from "../../users/services/permissionService.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { leaveDaysByDate, offDayReason } from "./attendanceDays.js";
@@ -150,22 +151,23 @@ const reviewScope = async (user, reviewerEmployee) => {
 };
 
 // Who asked, for the HR requester rule: an HR user (organisation-wide
-// attendance) and whether they have an active manager. By employee id.
+// attendance) and whether someone in their manager chain can review
+// corrections (chainHasReviewer); if nobody can, it escalates to HR.
+// By employee id.
 export const requesterContexts = async (employeeIds, session = null) => {
   const ids = [...new Set(employeeIds.filter(Boolean).map(String))];
   const contexts = new Map();
   if (!ids.length) return contexts;
-  const employees = await Employee.find({ _id: { $in: ids } }).select("user manager").session(session).lean();
-  const managerIds = employees.map((employee) => employee.manager).filter(Boolean);
-  const activeManagers = managerIds.length
-    ? await Employee.find({ _id: { $in: managerIds }, employmentStatus: { $in: ["active", "probation"] } }).select("_id").session(session).lean()
-    : [];
-  const active = new Set(activeManagers.map((manager) => String(manager._id)));
+  const employees = await Employee.find({ _id: { $in: ids } }).select("user").session(session).lean();
   for (const employee of employees) {
     const permissions = employee.user ? await getUserPermissionCodes(employee.user) : [];
+    const requesterIsHr = permissions.includes("attendance.org.read");
     contexts.set(String(employee._id), {
-      requesterIsHr: permissions.includes("attendance.org.read"),
-      requesterHasManager: Boolean(employee.manager && active.has(String(employee.manager))),
+      requesterIsHr,
+      // Only an HR requester's rule depends on the chain.
+      requesterHasManager: requesterIsHr
+        ? await chainHasReviewer(employee._id, "attendance.regularisation.review", { session })
+        : false,
     });
   }
   return contexts;
