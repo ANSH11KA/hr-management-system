@@ -1,10 +1,13 @@
-// Set one user's password on production, typed by you in the terminal.
+// Set one user's password, typed by you in the terminal.
 //
-//   npm run prod -- src/scripts/resetPassword.js <email>
+//   node src/scripts/resetPassword.js <email>                     dev database (hrms_dev), the default
+//   node src/scripts/resetPassword.js --list-default
+//   npm run prod -- src/scripts/resetPassword.js <email>          production
 //   npm run prod -- src/scripts/resetPassword.js --list-default
 //
-// Only through npm run prod (scripts-dev/prod.mjs asks you to type the
-// database name); anything else is refused before connecting.
+// Production only through npm run prod (scripts-dev/prod.mjs asks you to
+// type the database name). A MONGO_URI already in the environment is
+// refused before connecting.
 //
 // <email>: asks for the new password twice (hidden: nothing is echoed),
 //   checks it (at least 12 characters and the app's own rule), hashes it
@@ -62,7 +65,7 @@ const readHidden = (prompt) =>
   });
 
 const args = parseResetArgs(process.argv.slice(2));
-if (args.error) fail(`${args.error}\nUsage: npm run prod -- src/scripts/resetPassword.js <email> | --list-default`);
+if (args.error) fail(`${args.error}\nUsage: node src/scripts/resetPassword.js <email> | --list-default   (production: npm run prod -- src/scripts/resetPassword.js ...)`);
 const targetError = resetTargetError(ENV_TARGET);
 if (targetError) fail(targetError);
 

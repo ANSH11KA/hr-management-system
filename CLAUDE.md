@@ -24,6 +24,7 @@ npm run init:permissions   # upserts the Permission/Role catalogue (src/scripts/
 npm run link:roles         # links users to their role's Role document (User.roles); -- --dry-run first; idempotent
                            # every script that connects runs through src/config/runScript.js (timeouts, "Done. Disconnected.", exit codes)
 npm run migrate:aadhaar    # keep only the last 4 Aadhaar digits (-- --dry-run first)
+node src/scripts/resetPassword.js <email>   # set one user's password on hrms_dev (typed twice, hidden; never printed)
 
 # PRODUCTION (asks you to type the database name first; see Environment)
 npm run dev:prod                          # the API on the production database

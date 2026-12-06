@@ -38,10 +38,11 @@ describe("the new password", () => {
 });
 
 describe("the script", () => {
-  test("only on production confirmed through npm run prod", () => {
+  test("on the dev database (default) or production confirmed through npm run prod; never a preset MONGO_URI", () => {
     assert.equal(resetTargetError("production"), "");
-    assert.match(resetTargetError("development"), /only on production, through: npm run prod/);
-    assert.match(resetTargetError("preset"), /only on production/);
+    assert.equal(resetTargetError("development"), "");
+    assert.match(resetTargetError("preset"), /Unset MONGO_URI/);
+    assert.match(resetTargetError(undefined), /npm run prod/);
     const connects = source.indexOf("await runScript(");
     assert.ok(connects > 0, "connects through runScript");
     assert.ok(source.indexOf("resetTargetError(ENV_TARGET)") < connects, "checked before connecting");

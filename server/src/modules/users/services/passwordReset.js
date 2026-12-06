@@ -34,9 +34,14 @@ export const resetPasswordError = (password, confirm, user = {}) => {
   return newPasswordError(password, user);
 };
 
-// Only production, and only through scripts-dev/prod.mjs (which asks for
-// the database name): loadEnv.js has already checked the confirmation.
+// Where it may run:
+//   development  the default (.env.development.local, hrms_dev; dbGuard
+//                refuses any other database), no confirmation
+//   production   only through scripts-dev/prod.mjs, which asks for the
+//                database name (loadEnv.js has already checked it)
+// A MONGO_URI already in the environment ("preset", e.g. Render) is
+// refused: it isn't clear which database that is.
 export const resetTargetError = (envTarget) =>
-  envTarget === "production"
+  envTarget === "production" || envTarget === "development"
     ? ""
-    : "This script runs only on production, through: npm run prod -- src/scripts/resetPassword.js <email> (or --list-default)";
+    : "This script runs on the dev database (node src/scripts/resetPassword.js <email>) or on production through: npm run prod -- src/scripts/resetPassword.js <email> (or --list-default). Unset MONGO_URI first.";
