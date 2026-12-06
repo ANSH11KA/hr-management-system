@@ -18,6 +18,7 @@ npm start
 npm run seed               # DESTRUCTIVE: wipes users/employees/attendance/DARs/leaves, then creates demo users
                            # prompts for the DB name; `npm run seed -- --yes` skips the prompt; refuses in production without --force
 npm run init:permissions   # upserts the Permission/Role catalogue (src/scripts/initializePermissions.js)
+npm test                   # node --test test/*.test.js (server/test/)
 
 # client/
 npm run dev                # http://localhost:5173
@@ -25,7 +26,41 @@ npm run build
 npx eslint .               # ESLint is configured (eslint.config.js) but has no npm script
 ```
 
-There is no automated test suite in either project.
+The server has a `node --test` suite in `server/test/`. The client has no tests.
+
+## Working rules
+
+### Usual pre-push checks
+
+"Push with the usual checks" means running all of these first:
+
+1. `git fetch`, then confirm the branch isn't behind its remote.
+2. Server tests: `node --test` in `server/`.
+3. Client build: `npm run build` in `client/`.
+4. ESLint on changed client files only: `npx eslint <changed files>`. The 54 older client lint errors are known and get fixed separately, so they don't block a push.
+5. Server import check: import only `src/routes/index.js`.
+6. Secrets scan of the lines added in the diff (keys, tokens, passwords, `.env` contents).
+7. No file being pushed is larger than 50 MB.
+
+### Pushing
+
+- Push the current branch only.
+- Never force-push.
+- Never push to `main`.
+
+### Safety during checks
+
+- Never run scripts in `server/src/scripts/`, and never connect to a database, unless explicitly asked.
+
+### Committing
+
+- On Windows/PowerShell, commit with a message file (`git commit -F <file>`), not inline `-m` text.
+- Commit each finished step separately.
+
+### Specs
+
+- `docs/COMPANY_PROFILE_SPEC.md`
+- `docs/COMPANY_PROFILE.md`
 
 ### Environment
 
