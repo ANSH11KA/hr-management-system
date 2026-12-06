@@ -211,7 +211,8 @@ export const leaveDayBreakdown = (calendar, leave) => {
 // LOP = the LOP part of approved leave + Absent working days not covered by
 // leave (a half-day leave covers half). Half days are reported but not
 // counted (the policy has no deduction for them); lates never count.
-export const lopForMonth = ({ month, today, joiningDate = null, calendar, leaves = [], records = [] }) => {
+// lastWorkingDate (employment.lastWorkingDate): no absences after it.
+export const lopForMonth = ({ month, today, joiningDate = null, lastWorkingDate = null, calendar, leaves = [], records = [] }) => {
   const { start, end } = monthBounds(month);
   const from = joiningDate && dateKeyOf(joiningDate) > start ? dateKeyOf(joiningDate) : start;
 
@@ -228,9 +229,8 @@ export const lopForMonth = ({ month, today, joiningDate = null, calendar, leaves
   const recordByDate = new Map(records.map((record) => [record.date, record]));
   const absences = [];
   let halfDays = 0;
-  const yesterday = addDays(today, -1);
-  const last = yesterday < end ? yesterday : end;
-  for (let date = from; date <= last; date = addDays(date, 1)) {
+  const lastDay = [addDays(today, -1), end, dateKeyOf(lastWorkingDate)].filter(Boolean).sort()[0];
+  for (let date = from; date <= lastDay; date = addDays(date, 1)) {
     if (!calendar.isWorkingDay(date)) continue;
     const record = recordByDate.get(date);
     const status = record?.status || "Absent";

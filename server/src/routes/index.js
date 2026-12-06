@@ -475,6 +475,15 @@ r.post(
   lv.applyLeave
 );
 
+// What a request would cost (paid days and LOP) before applying
+r.get(
+  "/leaves/preview",
+  protect,
+  managerOrEmployee,
+  requireEmployeeProfile,
+  lv.previewLeave
+);
+
 // Own leave history (Manager / Employee)
 r.get(
   "/leaves/me",
@@ -484,7 +493,7 @@ r.get(
   lv.myLeaves
 );
 
-// Cancel own pending leave (Employee / Manager)
+// Cancel own leave: pending, or approved before it starts (Employee / Manager)
 r.patch(
   "/leaves/:id/cancel",
   protect,
@@ -579,22 +588,21 @@ r.get(
 );
 
 // =====================================
-// HR NOTIFICATIONS
+// NOTIFICATIONS
 // =====================================
 
-// HR: Get all notifications and unread count
+// Own notifications and unread count (HR also sees the shared HR inbox;
+// notifications/controllers/notification.js inboxFilter)
 r.get(
   "/notifications",
   protect,
-  admin,
   notification.getNotifications
 );
 
-// HR: Mark notification as read
+// Mark one of them as read
 r.patch(
   "/notifications/:id/read",
   protect,
-  admin,
   notification.markNotificationRead
 );
 

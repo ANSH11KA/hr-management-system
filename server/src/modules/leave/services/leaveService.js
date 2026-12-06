@@ -1,12 +1,14 @@
-
 import mongoose from "mongoose";
 
 import LeaveRequest from "../models/LeaveRequest.js";
-import LeaveBalance from "../models/LeaveBalance.js";
-import LeaveTransaction from "../models/LeaveTransaction.js";
 
 import Employee from "../../employees/models/Employee.js";
 import { countWorkingDays, loadEmployeeCalendar } from "../../attendance/services/workCalendar.js";
+import { todayStr } from "../../../shared/utils/time.js";
+import { allocateRequest, getBalance, reverseAllocation } from "./leaveBalanceService.js";
+import { notifyLeaveEvent } from "./leaveNotifications.js";
+import { allocateDays, assertCanCancel } from "./leaveRules.js";
+import { getLeaveTypes } from "./leaveTypeService.js";
 
 // Business timezone: Asia/Kolkata.
 const TIME_ZONE = "Asia/Kolkata";
@@ -138,6 +140,30 @@ export const assertCanReviewLeave = ({
   forbid("You can only review leave requests from your reporting employees.");
 };
 
+const httpError = (statusCode, message, fields) =>
+  Object.assign(new Error(message), { statusCode, ...(fields ? { fields } : {}) });
+
+// The leave type a new request may use: an active LeaveType code.
+// Returns { code, leaveType }.
+export const resolveLeaveTypeForRequest = (value, types) => {
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  const leaveType = types.get(code);
+  if (!leaveType || leaveType.isActive === false) {
+    throw httpError(400, "Select a valid leave type.", { leaveType: "Select a valid leave type." });
+  }
+  return { code, leaveType };
+};
+
+// What a request would cost now: working days, the balance, paid and LOP.
+// Approval allocates against the balance at that time.
+export const previewLeaveRequest = async ({ employeeId, leaveType, startDate, endDate, dayType }) => {
+  const types = await getLeaveTypes();
+  const { code, leaveType: type } = resolveLeaveTypeForRequest(leaveType, types);
+  const requestedDays = await calculateWorkingLeaveDays(startDate, endDate, dayType, null, employeeId);
+  const balance = type.paid ? await getBalance(employeeId, code) : 0;
+  return { leaveType: code, paid: type.paid, requestedDays, balance, ...allocateDays({ leaveType: type, requestedDays, balance }) };
+};
+
 // Create an employee leave request.
 export const createLeaveRequest = async ({
   employeeId,
@@ -148,6 +174,9 @@ export const createLeaveRequest = async ({
   dayType,
   halfDaySession,
 }) => {
+  const types = await getLeaveTypes();
+  const { code, leaveType: type } = resolveLeaveTypeForRequest(leaveType, types);
+
   const requestedDays = await calculateWorkingLeaveDays(
     startDate,
     endDate,
@@ -157,11 +186,11 @@ export const createLeaveRequest = async ({
   );
 
   if (requestedDays <= 0) {
-    const error = new Error(
-      "The selected dates do not contain any working leave days."
-    );
-    error.statusCode = 400;
-    throw error;
+    throw httpError(400, "The selected dates do not contain any working leave days.");
+  }
+
+  if (type.maxDaysPerRequest && requestedDays > type.maxDaysPerRequest) {
+    throw httpError(400, `${type.name} allows at most ${type.maxDaysPerRequest} days per request.`);
   }
 
   const overlappingLeave = await LeaveRequest.findOne({
@@ -174,16 +203,12 @@ export const createLeaveRequest = async ({
   });
 
   if (overlappingLeave) {
-    const error = new Error(
-      "You already have a pending or approved leave for these dates."
-    );
-    error.statusCode = 409;
-    throw error;
+    throw httpError(409, "You already have a pending or approved leave for these dates.");
   }
 
-  return LeaveRequest.create({
+  const leave = await LeaveRequest.create({
     employee: employeeId,
-    leaveType,
+    leaveType: code,
     startDate,
     endDate,
     dayType,
@@ -192,6 +217,9 @@ export const createLeaveRequest = async ({
     reason,
     requestedDays,
   });
+
+  await notifyLeaveEvent("submitted", leave);
+  return leave;
 };
 
 // Employee views their own leave requests.
@@ -222,6 +250,23 @@ export const getLeaves = async (filter) => {
     .limit(200);
 };
 
+// Allocate an approved request against today's balance (one transaction
+// with the status change).
+const allocateApproved = async (leave, { userId, session, description = "" }) => {
+  const requestedDays = await calculateWorkingLeaveDays(
+    leave.startDate,
+    leave.endDate,
+    leave.dayType || "FullDay",
+    session,
+    leave.employee
+  );
+  if (requestedDays <= 0) {
+    throw httpError(400, "This leave request contains no working leave days.");
+  }
+  const types = await getLeaveTypes(session);
+  return allocateRequest(leave, { requestedDays, types, userId, session, description });
+};
+
 // Approve or reject a leave request.
 // Approval and balance allocation remain in one MongoDB transaction.
 export const decideLeave = async ({
@@ -241,22 +286,12 @@ export const decideLeave = async ({
 
   try {
     await session.withTransaction(async () => {
-      const leave = await LeaveRequest.findById(id).session(
-        session
-      );
+      const leave = await LeaveRequest.findById(id).session(session);
 
-      if (!leave) {
-        const error = new Error("Leave request not found.");
-        error.statusCode = 404;
-        throw error;
-      }
+      if (!leave) throw httpError(404, "Leave request not found.");
 
       if (reviewerRole === "manager" && !managerEmployeeId) {
-        const error = new Error(
-          "Manager employee profile is required."
-        );
-        error.statusCode = 403;
-        throw error;
+        throw httpError(403, "Manager employee profile is required.");
       }
 
       assertCanReviewLeave({
@@ -270,171 +305,11 @@ export const decideLeave = async ({
       });
 
       if (leave.status !== "Pending") {
-        const error = new Error(
-          "Only pending leave requests can be reviewed."
-        );
-        error.statusCode = 409;
-        throw error;
+        throw httpError(409, "Only pending leave requests can be reviewed.");
       }
 
       if (status === "Approved") {
-        const requestedDays =
-          await calculateWorkingLeaveDays(
-            leave.startDate,
-            leave.endDate,
-            leave.dayType || "FullDay",
-            session,
-            leave.employee
-          );
-
-        if (requestedDays <= 0) {
-          const error = new Error(
-            "This leave request contains no working leave days."
-          );
-          error.statusCode = 400;
-          throw error;
-        }
-
-        // Ensure that every employee has a balance record.
-        await LeaveBalance.findOneAndUpdate(
-          { employee: leave.employee },
-          {
-            $setOnInsert: {
-              employee: leave.employee,
-              openingBalance: 0,
-              totalCredited: 0,
-              totalPaidUsed: 0,
-              totalUnpaid: 0,
-              availableBalance: 0,
-            },
-          },
-          {
-            upsert: true,
-            new: true,
-            setDefaultsOnInsert: true,
-            session,
-          }
-        );
-
-        const balance = await LeaveBalance.findOne({
-          employee: leave.employee,
-        }).session(session);
-
-        if (!balance) {
-          throw new Error(
-            "Unable to initialize employee leave balance."
-          );
-        }
-
-        // Explicit Unpaid requests do not consume earned leave.
-        // Other leave types use the combined earned balance.
-        const paidDays =
-          leave.leaveType === "Unpaid"
-            ? 0
-            : Math.min(
-                balance.availableBalance,
-                requestedDays
-              );
-
-        const unpaidDays = Number(
-          (requestedDays - paidDays).toFixed(2)
-        );
-
-        const balanceBefore = balance.availableBalance;
-
-        const balanceAfter = Number(
-          (balanceBefore - paidDays).toFixed(2)
-        );
-
-        // Update balance atomically inside the transaction.
-        const updatedBalance =
-          await LeaveBalance.findOneAndUpdate(
-            {
-              _id: balance._id,
-              availableBalance: {
-                $gte: paidDays,
-              },
-            },
-            {
-              $inc: {
-                availableBalance: -paidDays,
-                totalPaidUsed: paidDays,
-                totalUnpaid: unpaidDays,
-              },
-            },
-            {
-              new: true,
-              session,
-            }
-          );
-
-        if (!updatedBalance) {
-          throw new Error(
-            "Leave balance changed during approval. Please try again."
-          );
-        }
-
-                const allocationVersion =
-          Number(leave.allocationVersion || 0);
-
-        const allocationKey =
-          allocationVersion === 0
-            ? `leave:${leave._id}`
-            : `leave:${leave._id}:allocation:${allocationVersion}`;
-
-        // Record paid-leave transaction.
-        if (paidDays > 0) {
-          await LeaveTransaction.create(
-            [
-              {
-                employee: leave.employee,
-                leaveRequest: leave._id,
-                type: "PAID_LEAVE",
-                direction: "DEBIT",
-                days: paidDays,
-                balanceChange: -paidDays,
-                balanceBefore,
-                balanceAfter,
-                idempotencyKey: `${allocationKey}:paid`,
-                description:
-                  "Earned leave used for approved leave request.",
-                createdBy: userId,
-              },
-            ],
-            { session }
-          );
-        }
-
-        // Record unpaid days separately.
-        if (unpaidDays > 0) {
-          await LeaveTransaction.create(
-            [
-              {
-                employee: leave.employee,
-                leaveRequest: leave._id,
-                type: "UNPAID_LEAVE",
-                direction: "INFO",
-                days: unpaidDays,
-                balanceChange: 0,
-                balanceBefore: balanceAfter,
-                balanceAfter,
-               idempotencyKey: `${allocationKey}:unpaid`,
-                description:
-                  "Unpaid portion of approved leave request.",
-                createdBy: userId,
-              },
-            ],
-            { session }
-          );
-        }
-
-        leave.requestedDays = requestedDays;
-        leave.paidDays = paidDays;
-        leave.unpaidDays = unpaidDays;
-        leave.allocationVersion = allocationVersion;
-        leave.allocationStatus = "Allocated";
-        leave.allocatedAt = new Date();
-        leave.allocatedBy = userId;
+        await allocateApproved(leave, { userId, session });
       }
 
       leave.status = status;
@@ -455,13 +330,13 @@ export const decideLeave = async ({
 
       updatedLeave = leave;
     });
-
-    return updatedLeave;
   } finally {
     await session.endSession();
   }
-};
 
+  await notifyLeaveEvent(status === "Approved" ? "approved" : "rejected", updatedLeave, { actorUserId: userId });
+  return updatedLeave;
+};
 
 // HR overrides an already approved or rejected leave decision.
 export const overrideLeaveDecision = async ({
@@ -473,19 +348,11 @@ export const overrideLeaveDecision = async ({
   reviewerEmployeeId = null,
 }) => {
   if (reviewerRole !== "hr") {
-    const error = new Error(
-      "Only HR can override leave decisions."
-    );
-    error.statusCode = 403;
-    throw error;
+    throw httpError(403, "Only HR can override leave decisions.");
   }
 
   if (!["Approved", "Rejected"].includes(status)) {
-    const error = new Error(
-      "Status must be Approved or Rejected."
-    );
-    error.statusCode = 400;
-    throw error;
+    throw httpError(400, "Status must be Approved or Rejected.");
   }
 
   if (
@@ -493,15 +360,8 @@ export const overrideLeaveDecision = async ({
     !reason.trim() ||
     reason.trim().length > 1000
   ) {
-    const error = new Error(
-      "A valid override reason of at most 1000 characters is required."
-    );
-    error.statusCode = 400;
-    throw error;
+    throw httpError(400, "A valid override reason of at most 1000 characters is required.");
   }
-
-  const roundDays = (value) =>
-    Number(Number(value || 0).toFixed(2));
 
   const session = await mongoose.startSession();
 
@@ -509,15 +369,9 @@ export const overrideLeaveDecision = async ({
 
   try {
     await session.withTransaction(async () => {
-      const leave = await LeaveRequest.findById(id).session(
-        session
-      );
+      const leave = await LeaveRequest.findById(id).session(session);
 
-      if (!leave) {
-        const error = new Error("Leave request not found.");
-        error.statusCode = 404;
-        throw error;
-      }
+      if (!leave) throw httpError(404, "Leave request not found.");
 
       assertCanReviewLeave({
         leaveEmployeeId: leave.employee,
@@ -526,409 +380,24 @@ export const overrideLeaveDecision = async ({
       });
 
       if (!["Approved", "Rejected"].includes(leave.status)) {
-        const error = new Error(
-          "Only approved or rejected leave requests can be overridden."
-        );
-        error.statusCode = 409;
-        throw error;
+        throw httpError(409, "Only approved or rejected leave requests can be overridden.");
       }
 
       if (leave.status === status) {
-        const error = new Error(
-          `This leave request is already ${status.toLowerCase()}.`
-        );
-        error.statusCode = 409;
-        throw error;
+        throw httpError(409, `This leave request is already ${status.toLowerCase()}.`);
       }
 
-      const currentAllocationVersion = Number(
-        leave.allocationVersion || 0
-      );
-
-      // APPROVED -> REJECTED
-      // Reverse the original allocation and restore the balance.
-      if (
-        leave.status === "Approved" &&
-        status === "Rejected"
-      ) {
-        if (leave.allocationStatus !== "Allocated") {
-          const error = new Error(
-            "The approved leave request does not have an active allocation."
-          );
-          error.statusCode = 409;
-          throw error;
-        }
-
-        const paidDays = roundDays(leave.paidDays);
-        const unpaidDays = roundDays(leave.unpaidDays);
-
-        if (paidDays < 0 || unpaidDays < 0) {
-          throw new Error(
-            "Invalid leave allocation values. Override was stopped."
-          );
-        }
-
-        const allocationKey =
-          currentAllocationVersion === 0
-            ? `leave:${leave._id}`
-            : `leave:${leave._id}:allocation:${currentAllocationVersion}`;
-
-        const balance = await LeaveBalance.findOne({
-          employee: leave.employee,
-        }).session(session);
-
-        if (!balance) {
-          throw new Error(
-            "Employee leave balance was not found. Override was stopped."
-          );
-        }
-
-        let originalPaidTransaction = null;
-        let originalUnpaidTransaction = null;
-
-        // Find and verify the original paid-leave transaction.
-        if (paidDays > 0) {
-          originalPaidTransaction =
-            await LeaveTransaction.findOne({
-              leaveRequest: leave._id,
-              type: "PAID_LEAVE",
-              idempotencyKey: `${allocationKey}:paid`,
-            }).session(session);
-
-          if (
-            !originalPaidTransaction ||
-            roundDays(originalPaidTransaction.days) !== paidDays
-          ) {
-            throw new Error(
-              "Original paid-leave transaction is missing or does not match the allocation. Override was stopped."
-            );
-          }
-
-          const existingReversal =
-            await LeaveTransaction.findOne({
-              originalTransaction: originalPaidTransaction._id,
-              type: "REVERSAL",
-            }).session(session);
-
-          if (existingReversal) {
-            const error = new Error(
-              "The original paid-leave allocation has already been reversed."
-            );
-            error.statusCode = 409;
-            throw error;
-          }
-        }
-
-        // Find and verify the original unpaid-leave transaction.
-        if (unpaidDays > 0) {
-          originalUnpaidTransaction =
-            await LeaveTransaction.findOne({
-              leaveRequest: leave._id,
-              type: "UNPAID_LEAVE",
-              idempotencyKey: `${allocationKey}:unpaid`,
-            }).session(session);
-
-          if (
-            !originalUnpaidTransaction ||
-            roundDays(originalUnpaidTransaction.days) !== unpaidDays
-          ) {
-            throw new Error(
-              "Original unpaid-leave transaction is missing or does not match the allocation. Override was stopped."
-            );
-          }
-
-          const existingReversal =
-            await LeaveTransaction.findOne({
-              originalTransaction: originalUnpaidTransaction._id,
-              type: "REVERSAL",
-            }).session(session);
-
-          if (existingReversal) {
-            const error = new Error(
-              "The original unpaid-leave allocation has already been reversed."
-            );
-            error.statusCode = 409;
-            throw error;
-          }
-        }
-
-        // Prevent negative usage counters.
-        if (
-          roundDays(balance.totalPaidUsed) < paidDays ||
-          roundDays(balance.totalUnpaid) < unpaidDays
-        ) {
-          throw new Error(
-            "Leave balance usage counters do not match the original allocation. Override was stopped."
-          );
-        }
-
-        const balanceBefore = roundDays(
-          balance.availableBalance
-        );
-
-        const balanceAfter = roundDays(
-          balanceBefore + paidDays
-        );
-
-        // Restore paid leave and reverse usage counters atomically.
-        const updatedBalance =
-          await LeaveBalance.findOneAndUpdate(
-            {
-              _id: balance._id,
-              totalPaidUsed: { $gte: paidDays },
-              totalUnpaid: { $gte: unpaidDays },
-            },
-            {
-              $inc: {
-                availableBalance: paidDays,
-                totalPaidUsed: -paidDays,
-                totalUnpaid: -unpaidDays,
-              },
-            },
-            {
-              new: true,
-              session,
-            }
-          );
-
-        if (!updatedBalance) {
-          throw new Error(
-            "Leave balance changed during override. Please try again."
-          );
-        }
-
-        // Create a linked paid-leave reversal.
-        if (originalPaidTransaction) {
-          await LeaveTransaction.create(
-            [
-              {
-                employee: leave.employee,
-                leaveRequest: leave._id,
-                originalTransaction:
-                  originalPaidTransaction._id,
-                type: "REVERSAL",
-                direction: "CREDIT",
-                days: paidDays,
-                balanceChange: paidDays,
-                balanceBefore,
-                balanceAfter,
-                idempotencyKey:
-                  `leave:${leave._id}:reversal:${currentAllocationVersion}:paid:${originalPaidTransaction._id}`,
-                description:
-                  "Paid-leave allocation reversed by HR.",
-                createdBy: userId,
-              },
-            ],
-            { session }
-          );
-        }
-
-        // Create a linked unpaid-leave reversal.
-        if (originalUnpaidTransaction) {
-          await LeaveTransaction.create(
-            [
-              {
-                employee: leave.employee,
-                leaveRequest: leave._id,
-                originalTransaction:
-                  originalUnpaidTransaction._id,
-                type: "REVERSAL",
-                direction: "INFO",
-                days: unpaidDays,
-                balanceChange: 0,
-                balanceBefore: balanceAfter,
-                balanceAfter,
-                idempotencyKey:
-                  `leave:${leave._id}:reversal:${currentAllocationVersion}:unpaid:${originalUnpaidTransaction._id}`,
-                description:
-                  "Unpaid-leave allocation reversed by HR.",
-                createdBy: userId,
-              },
-            ],
-            { session }
-          );
-        }
-
-        // Preserve the original allocation values for audit.
-        // Increment the version for the next approval cycle.
-        leave.allocationVersion =
-          currentAllocationVersion + 1;
-
-        leave.allocationStatus = "Reversed";
+      // APPROVED -> REJECTED: reverse the allocation, restore the balance.
+      if (leave.status === "Approved") {
+        await reverseAllocation(leave, { userId, session, description: "Allocation reversed by HR override." });
       }
 
-      // REJECTED -> APPROVED
-      // Recalculate and allocate using the current available balance.
-      if (
-        leave.status === "Rejected" &&
-        status === "Approved"
-      ) {
-        if (
-          !["Pending", "Reversed"].includes(
-            leave.allocationStatus
-          )
-        ) {
-          const error = new Error(
-            "The rejected leave request has an invalid allocation state."
-          );
-          error.statusCode = 409;
-          throw error;
+      // REJECTED -> APPROVED: allocate against the current balance.
+      if (leave.status === "Rejected") {
+        if (!["Pending", "Reversed"].includes(leave.allocationStatus)) {
+          throw httpError(409, "The rejected leave request has an invalid allocation state.");
         }
-
-        const requestedDays =
-          await calculateWorkingLeaveDays(
-            leave.startDate,
-            leave.endDate,
-            leave.dayType || "FullDay",
-            session,
-            leave.employee
-          );
-
-        if (requestedDays <= 0) {
-          const error = new Error(
-            "This leave request contains no working leave days."
-          );
-          error.statusCode = 400;
-          throw error;
-        }
-
-        // Ensure that the employee has a balance record.
-        await LeaveBalance.findOneAndUpdate(
-          { employee: leave.employee },
-          {
-            $setOnInsert: {
-              employee: leave.employee,
-              openingBalance: 0,
-              totalCredited: 0,
-              totalPaidUsed: 0,
-              totalUnpaid: 0,
-              availableBalance: 0,
-            },
-          },
-          {
-            upsert: true,
-            new: true,
-            setDefaultsOnInsert: true,
-            session,
-          }
-        );
-
-        const balance = await LeaveBalance.findOne({
-          employee: leave.employee,
-        }).session(session);
-
-        if (!balance) {
-          throw new Error(
-            "Unable to initialize employee leave balance."
-          );
-        }
-
-        const paidDays =
-          leave.leaveType === "Unpaid"
-            ? 0
-            : Math.min(
-                roundDays(balance.availableBalance),
-                requestedDays
-              );
-
-        const unpaidDays = roundDays(
-          requestedDays - paidDays
-        );
-
-        const balanceBefore = roundDays(
-          balance.availableBalance
-        );
-
-        const balanceAfter = roundDays(
-          balanceBefore - paidDays
-        );
-
-        const updatedBalance =
-          await LeaveBalance.findOneAndUpdate(
-            {
-              _id: balance._id,
-              availableBalance: {
-                $gte: paidDays,
-              },
-            },
-            {
-              $inc: {
-                availableBalance: -paidDays,
-                totalPaidUsed: paidDays,
-                totalUnpaid: unpaidDays,
-              },
-            },
-            {
-              new: true,
-              session,
-            }
-          );
-
-        if (!updatedBalance) {
-          throw new Error(
-            "Leave balance changed during reapproval. Please try again."
-          );
-        }
-
-        const allocationKey =
-          currentAllocationVersion === 0
-            ? `leave:${leave._id}`
-            : `leave:${leave._id}:allocation:${currentAllocationVersion}`;
-
-        // Record the new paid-leave allocation.
-        if (paidDays > 0) {
-          await LeaveTransaction.create(
-            [
-              {
-                employee: leave.employee,
-                leaveRequest: leave._id,
-                type: "PAID_LEAVE",
-                direction: "DEBIT",
-                days: paidDays,
-                balanceChange: -paidDays,
-                balanceBefore,
-                balanceAfter,
-                idempotencyKey: `${allocationKey}:paid`,
-                description:
-                  "Earned leave used for HR-overridden approved leave request.",
-                createdBy: userId,
-              },
-            ],
-            { session }
-          );
-        }
-
-        // Record the new unpaid portion.
-        if (unpaidDays > 0) {
-          await LeaveTransaction.create(
-            [
-              {
-                employee: leave.employee,
-                leaveRequest: leave._id,
-                type: "UNPAID_LEAVE",
-                direction: "INFO",
-                days: unpaidDays,
-                balanceChange: 0,
-                balanceBefore: balanceAfter,
-                balanceAfter,
-                idempotencyKey: `${allocationKey}:unpaid`,
-                description:
-                  "Unpaid portion of HR-overridden approved leave request.",
-                createdBy: userId,
-              },
-            ],
-            { session }
-          );
-        }
-
-        leave.requestedDays = requestedDays;
-        leave.paidDays = paidDays;
-        leave.unpaidDays = unpaidDays;
-        leave.allocationVersion =
-          currentAllocationVersion;
-        leave.allocationStatus = "Allocated";
-        leave.allocatedAt = new Date();
-        leave.allocatedBy = userId;
+        await allocateApproved(leave, { userId, session, description: "Approved by HR override." });
       }
 
       // Record the HR override in the leave history.
@@ -950,39 +419,42 @@ export const overrideLeaveDecision = async ({
 
       updatedLeave = leave;
     });
-
-    return updatedLeave;
   } finally {
     await session.endSession();
   }
+
+  await notifyLeaveEvent(status === "Approved" ? "approved" : "rejected", updatedLeave, { actorUserId: userId, override: true });
+  return updatedLeave;
 };
 
+// Employee cancels their own leave: a pending request, or an approved one
+// that hasn't started (its allocation is reversed, the paid days return to
+// the balance).
+export const cancelLeaveRequest = async (id, employeeId, userId = null) => {
+  const session = await mongoose.startSession();
+  let leave;
+  let wasApproved = false;
+  try {
+    await session.withTransaction(async () => {
+      leave = await LeaveRequest.findOne({ _id: id, employee: employeeId }).session(session);
+      if (!leave) throw httpError(404, "Leave request not found.");
 
+      assertCanCancel(leave, todayStr());
+      wasApproved = leave.status === "Approved";
 
-// Employee cancels their own pending leave request.
-export const cancelLeaveRequest = async (id, employeeId) => {
-  const leave = await LeaveRequest.findOne({
-    _id: id,
-    employee: employeeId,
-  });
+      if (wasApproved) {
+        await reverseAllocation(leave, { userId, session, description: "Approved leave cancelled by the employee before it started." });
+      }
 
-  if (!leave) {
-    const error = new Error("Leave request not found.");
-    error.statusCode = 404;
-    throw error;
+      leave.status = "Cancelled";
+      leave.cancelledAt = new Date();
+      leave.cancelledBy = userId;
+      await leave.save({ session });
+    });
+  } finally {
+    await session.endSession();
   }
 
-  if (leave.status !== "Pending") {
-    const error = new Error(
-      "Only pending leave requests can be cancelled."
-    );
-    error.statusCode = 409;
-    throw error;
-  }
-
-  leave.status = "Cancelled";
-
-  await leave.save();
-
+  await notifyLeaveEvent("cancelled", leave, { actorUserId: userId, wasApproved });
   return leave;
 };

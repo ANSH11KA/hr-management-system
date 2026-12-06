@@ -3,11 +3,15 @@ import mongoose from "mongoose";
 
 import Notification from "../../../modules/notifications/models/Notification.js";
 
-// HR-wide notifications (recipient null) plus the ones addressed to this user.
-const inboxFilter = (user) => ({
-  recipientRole: "hr",
-  $or: [{ recipient: null }, { recipient: user._id }],
-});
+const isHrUser = (user) =>
+  user?.role === "hr" || (user?.roles || []).some((role) => role && role.isActive !== false && role.code === "hr");
+
+// Everyone: notifications addressed to them. HR also: the shared HR inbox
+// (recipientRole "hr", recipient null).
+export const inboxFilter = (user) =>
+  isHrUser(user)
+    ? { $or: [{ recipientRole: "hr", recipient: null }, { recipient: user._id }] }
+    : { recipient: user._id };
 import { wrap } from "../../../shared/utils/wrap.js";
 
 // =====================================

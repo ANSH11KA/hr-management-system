@@ -9,11 +9,10 @@ import {
   decideLeave,
   overrideLeaveDecision,
   cancelLeaveRequest,
+  previewLeaveRequest,
 } from "../services/leaveService.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
-
-const VALID_LEAVE_TYPES = ["Casual", "Sick", "Earned", "Unpaid"];
 
 const VALID_STATUSES = [
   "Pending",
@@ -56,6 +55,7 @@ const handleServiceError = (res, error) => {
   if (error.statusCode) {
     return res.status(error.statusCode).json({
       message: error.message,
+      ...(error.fields ? { fields: error.fields } : {}),
     });
   }
 
@@ -73,12 +73,7 @@ export const applyLeave = wrap(async (req, res) => {
     halfDaySession = null,
   } = req.body;
 
-  if (!VALID_LEAVE_TYPES.includes(leaveType)) {
-    return res.status(400).json({
-      message: "Invalid leave type.",
-    });
-  }
-
+  // The leave type is checked by the service (active LeaveType codes).
   if (!["FullDay", "HalfDay"].includes(dayType)) {
     return res.status(400).json({
       message: "Invalid leave duration.",
@@ -157,6 +152,25 @@ export const applyLeave = wrap(async (req, res) => {
       message: "Leave request submitted successfully.",
       leave,
     });
+  } catch (error) {
+    return handleServiceError(res, error);
+  }
+});
+
+// What a request would cost now (paid days and LOP), before applying.
+// GET /leaves/preview?leaveType=EL&startDate=&endDate=&dayType=
+export const previewLeave = wrap(async (req, res) => {
+  const { leaveType, startDate, endDate, dayType = "FullDay" } = req.query;
+  if (!["FullDay", "HalfDay"].includes(dayType)) {
+    return res.status(400).json({ message: "Invalid leave duration." });
+  }
+  const start = parseLocalDate(startDate);
+  const end = parseLocalDate(dayType === "HalfDay" ? startDate : endDate, true);
+  if (!start || !end || end < start) {
+    return res.status(400).json({ message: "Enter valid start and end dates in YYYY-MM-DD format." });
+  }
+  try {
+    return res.json(await previewLeaveRequest({ employeeId: req.employee._id, leaveType, startDate: start, endDate: end, dayType }));
   } catch (error) {
     return handleServiceError(res, error);
   }
@@ -331,7 +345,7 @@ export const overrideLeave = wrap(async (req, res) => {
   }
 });
 
-// Employee cancels their own pending leave request.
+// Employee cancels their own leave: pending, or approved before it starts.
 export const cancelLeave = wrap(async (req, res) => {
   const { id } = req.params;
 
@@ -344,7 +358,8 @@ export const cancelLeave = wrap(async (req, res) => {
   try {
     const leave = await cancelLeaveRequest(
       id,
-      req.employee._id
+      req.employee._id,
+      req.user._id
     );
 
     return res.json({

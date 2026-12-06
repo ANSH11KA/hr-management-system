@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
 
+import { LEAVE_TYPE_CODE_PATTERN, isLegacyLeaveTypeName } from "../services/leaveTypeRules.js";
+
 
 const leaveReviewSchema = new mongoose.Schema(
   {
@@ -51,10 +53,17 @@ const leaveSchema = new mongoose.Schema(
       index: true,
     },
 
+    // A LeaveType code (EL, CL, SL, LOP, ...). Requests made before leave
+    // types existed keep their name: Casual, Sick, Earned or Unpaid
+    // (leaveTypeRules.LEGACY_LEAVE_TYPES maps them to codes).
     leaveType: {
       type: String,
-      enum: ["Casual", "Sick", "Earned", "Unpaid"],
       required: true,
+      trim: true,
+      validate: {
+        validator: (value) => LEAVE_TYPE_CODE_PATTERN.test(value) || isLegacyLeaveTypeName(value),
+        message: "Invalid leave type.",
+      },
     },
 
     startDate: {
@@ -162,9 +171,21 @@ const leaveSchema = new mongoose.Schema(
       default: "",
     },
     reviewHistory: {
-  type: [leaveReviewSchema],
-  default: [],
-},
+      type: [leaveReviewSchema],
+      default: [],
+    },
+
+    // Set when the applicant cancels (pending, or approved before it starts).
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+
+    cancelledBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
   },
   { timestamps: true }
 );

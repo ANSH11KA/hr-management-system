@@ -396,6 +396,11 @@ describe("LOP feed", () => {
     assert.deepEqual(result.days.map((d) => d.date), ["2026-12-26"]);
   });
 
+  test("no absences after the last working date", () => {
+    const result = lopForMonth({ month: "2026-12", today, lastWorkingDate: "2026-12-08", calendar, records: presentExcept({ "2026-12-08": null, "2026-12-09": null, "2026-12-10": null }) });
+    assert.deepEqual(result.days.map((d) => d.date), ["2026-12-08"]);
+  });
+
   test("half days are reported, not counted", () => {
     const result = lopForMonth({ month: "2026-12", today, calendar, records: presentExcept({ "2026-12-09": "Half Day" }) });
     assert.equal(result.halfDays, 1);
