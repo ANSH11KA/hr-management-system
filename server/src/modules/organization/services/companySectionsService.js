@@ -26,6 +26,7 @@ import {
 } from "./companyProfileService.js";
 import { diffEntries, writeAudit } from "./companyAuditService.js";
 import { normaliseBankPurposes, purposesOf } from "../utils/bankPurposes.js";
+import { checkAs } from "../../../shared/validation/fieldRules.js";
 
 // Sections 06 Signatories & DSC, 07 Contact info and 09 Settings.
 
@@ -105,6 +106,10 @@ export const saveSignatorySection = async (companyId, body = {}, userId) => {
 
     const name = text(raw.name, 120);
     if (!name) errors[path("name")] = "Enter the signatory's name.";
+    else if (checkAs("fullName", name, "Name")) errors[path("name")] = checkAs("fullName", name, "Name");
+
+    const dscCertificateNo = text(raw.dscCertificateNo, 60).toUpperCase();
+    if (checkAs("docNumber", dscCertificateNo, "Certificate no.")) errors[path("dscCertificateNo")] = checkAs("docNumber", dscCertificateNo, "Certificate no.");
 
     const designation = raw.designation || "director";
     if (!SIGNATORY_DESIGNATIONS.includes(designation)) errors[path("designation")] = "Select a designation.";
@@ -138,7 +143,7 @@ export const saveSignatorySection = async (companyId, body = {}, userId) => {
       officialEmail: officialEmail.value || "",
       mobile: mobile.value || "",
       dscType,
-      dscCertificateNo: text(raw.dscCertificateNo, 60).toUpperCase(),
+      dscCertificateNo,
       dscIssuedOn,
       dscValidTill,
       dscPortals,
@@ -225,6 +230,8 @@ export const saveContactSection = async (companyId, body = {}, userId) => {
 
   const primaryName = text(body.primaryContact?.name, 120);
   const primaryDesignation = text(body.primaryContact?.designation, 120);
+  if (checkAs("fullName", primaryName, "Name")) errors.primaryName = checkAs("fullName", primaryName, "Name");
+  if (checkAs("designation", primaryDesignation, "Designation")) errors.primaryDesignation = checkAs("designation", primaryDesignation, "Designation");
 
   if (Object.keys(errors).length) throw fieldErrors(errors);
 

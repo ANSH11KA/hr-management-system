@@ -203,7 +203,7 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             <li key={item.key || `new-${index}`} className="flex flex-wrap items-start gap-3">
               <FormField
                 id={`bank-purpose-${index}`}
-                field={{ name: "label", label: `Purpose ${index + 1}`, size: "l", required: true, maxLength: 40 }}
+                field={{ name: "label", label: `Purpose ${index + 1}`, rule: "orgName", size: "l", required: true, maxLength: 40 }}
                 value={item.label}
                 error={errors[`bankAccountPurposes.${index}.label`]}
                 onChange={(name, value) => setPurpose(index, { label: value })}

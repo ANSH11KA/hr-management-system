@@ -2,6 +2,8 @@
 // rename, disable; never delete, since accounts keep the key). A company
 // that never saved its list uses these five. Pure, tested.
 
+import { checkAs } from "../../../shared/validation/fieldRules.js";
+
 export const DEFAULT_BANK_PURPOSES = Object.freeze([
   { key: "salary", label: "Salary disbursement", active: true },
   { key: "operations", label: "Business operations", active: true },
@@ -45,6 +47,7 @@ export const normaliseBankPurposes = (input, current = DEFAULT_BANK_PURPOSES) =>
     if (!label) errors[path] = "Enter a name.";
     else if (label.length > 40) errors[path] = "Must not exceed 40 characters.";
     else if (labels.has(label.toLowerCase())) errors[path] = "This purpose is already in the list.";
+    else if (checkAs("orgName", label, "Purpose")) errors[path] = checkAs("orgName", label, "Purpose");
     labels.add(label.toLowerCase());
 
     let key = typeof raw.key === "string" ? raw.key : "";

@@ -7,6 +7,7 @@ import { ACCOUNT_TYPES } from "../utils/companyProfileConstants.js";
 import { allowedPurposeKeys } from "../utils/bankPurposes.js";
 import { findBank, ifscBankMatch, ifscBankMessage } from "../utils/indianBanks.js";
 import { lookupIfsc as defaultLookupIfsc } from "./ifscLookup.js";
+import { checkAs } from "../../../shared/validation/fieldRules.js";
 import { validateIfsc } from "../utils/companyValidators.js";
 import { decryptSecret, encryptSecret, hashSecret, maskTail } from "../../../shared/utils/secretField.js";
 import { findCompanyOr404 } from "./companyProfileService.js";
@@ -241,6 +242,7 @@ export const validateRequest = async (company, body, { existing, lookupIfsc = de
   details.holderName = text(body.holderName);
   if (!details.holderName) errors.holderName = "Enter the account holder name.";
   else if (details.holderName.length > 120) errors.holderName = "Must not exceed 120 characters.";
+  else if (checkAs("orgName", details.holderName, "Account holder name")) errors.holderName = checkAs("orgName", details.holderName, "Account holder name");
 
   const number = String(body.accountNumber ?? "").replace(/\s+/g, "");
   const confirm = String(body.confirmAccountNumber ?? "").replace(/\s+/g, "");
@@ -282,6 +284,7 @@ export const validateRequest = async (company, body, { existing, lookupIfsc = de
   // The branch's full address (filled from the IFSC lookup, editable).
   details.branch = text(body.branch);
   if (details.branch.length > 300) errors.branch = "Must not exceed 300 characters.";
+  else if (checkAs("longAddress", details.branch, "Branch address")) errors.branch = checkAs("longAddress", details.branch, "Branch address");
 
   details.accountType = body.accountType || "current";
   if (!ACCOUNT_TYPES.includes(details.accountType)) errors.accountType = "Select the account type.";

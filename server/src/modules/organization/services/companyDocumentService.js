@@ -8,6 +8,7 @@ import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
 import { removeUploadedFile, resolveUploadPath } from "../../../middleware/uploadFactory.js";
 import { collectLinkedDocumentIds, findCompanyOr404, getCompanyResponse } from "./companyProfileService.js";
 import { diffEntries, writeAudit } from "./companyAuditService.js";
+import { checkAs } from "../../../shared/validation/fieldRules.js";
 
 // 08 Documents (spec §4/08): the single file store. Other sections only
 // hold ids into it. A document that another record references cannot be
@@ -86,6 +87,7 @@ export const updateDocument = async (companyId, documentId, body = {}, userId) =
 
   const number = typeof body.number === "string" ? body.number.trim().toUpperCase() : document.number;
   if (number.length > 60) errors.number = "Must not exceed 60 characters.";
+  else if (number && checkAs("docNumber", number, "Number")) errors.number = checkAs("docNumber", number, "Number");
 
   const dates = {};
   for (const field of ["issuedOn", "expiresOn"]) {

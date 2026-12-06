@@ -115,8 +115,8 @@ export default function ContactSection({ company, setDirty, registerActions }) {
       </Card>
 
       <Card id="contact-primary" title="Primary contact">
-        {field({ name: "primaryName", label: "Name", required: true, maxLength: 120 })}
-        {field({ name: "primaryDesignation", label: "Designation", required: true, maxLength: 120 })}
+        {field({ name: "primaryName", label: "Name", rule: "fullName", required: true, maxLength: 120 })}
+        {field({ name: "primaryDesignation", label: "Designation", rule: "designation", required: true, maxLength: 120 })}
       </Card>
     </div>
   );

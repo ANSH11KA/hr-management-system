@@ -12,6 +12,8 @@ import useProofOcr from "../../../hooks/useProofOcr";
 import { ADDRESS_TYPES, labelOf } from "../../../config/companyOptions";
 import { validatePin } from "../../../utils/companyValidators.js";
 import { extractCompanyFields, splitAddress } from "../../../utils/companyOcrExtract.js";
+import { isoToText } from "../../../../../components/form/dateText.js";
+import { checkAs, isRealDate } from "../../../../../shared/fieldRules.js";
 import {
   FILLED_RING,
   clearPendingProofValues,
@@ -128,9 +130,13 @@ const isIndia = (country) => !country || /^india$/i.test(country.trim());
 // lookups: PIN lookup per address row key (from AddressFields).
 const validate = (values, addresses, lookups = {}) => {
   const errors = {};
-  if (values.legalName.length > 200) errors.legalName = "Legal name must not exceed 200 characters.";
-  if (values.tradeName.length > 200) errors.tradeName = "Trade name must not exceed 200 characters.";
-  if (values.incorporationDate && values.incorporationDate > todayIst()) {
+  const legalName = checkAs("orgName", values.legalName, "Legal name");
+  if (legalName) errors.legalName = legalName;
+  const tradeName = checkAs("orgName", values.tradeName, "Trade name");
+  if (tradeName) errors.tradeName = tradeName;
+  if (values.incorporationDate && !isRealDate(values.incorporationDate)) {
+    errors.incorporationDate = "Enter a real date as DD/MM/YYYY.";
+  } else if (values.incorporationDate && values.incorporationDate > todayIst()) {
     errors.incorporationDate = "Date of incorporation cannot be in the future.";
   }
 
@@ -261,9 +267,13 @@ export default function LegalSection({ company, setDirty, registerActions }) {
           field: "incorporationDate",
           label: "Date of incorporation",
           extracted: found.incorporationDate,
+          extractedLabel: isoToText(found.incorporationDate),
           current: values.incorporationDate,
+          currentLabel: isoToText(values.incorporationDate),
           error: found.incorporationDate > todayIst() ? "This date is in the future." : null,
         });
+      } else {
+        rows.push({ field: "incorporationDate", label: "Date of incorporation", absent: found.missing.incorporationDate });
       }
       return rows;
     });
@@ -361,13 +371,13 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         <FieldGrid>
           <FormField
             className={`rounded-lg ${ring("legalName")}`}
-            field={{ name: "legalName", label: "Legal name", required: true, ocr: true, maxLength: 200 }}
+            field={{ name: "legalName", label: "Legal name", rule: "orgName", required: true, ocr: true, maxLength: 200 }}
             value={values.legalName}
             error={errors.legalName}
             onChange={setField}
           />
           <FormField
-            field={{ name: "tradeName", label: "Trade / brand name", maxLength: 200 }}
+            field={{ name: "tradeName", label: "Trade / brand name", rule: "orgName", maxLength: 200 }}
             value={values.tradeName}
             error={errors.tradeName}
             onChange={setField}

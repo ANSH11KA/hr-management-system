@@ -134,11 +134,31 @@ const NAME_BLOCK = /[^A-Za-z\s.'-]/g;
 const PLACE_BLOCK = /[^A-Za-z\s.'()&,-]/g;
 // Address lines: letters, digits, spaces and , . / # - ( ) & ' :
 const ADDRESS_BLOCK = /[^A-Za-z0-9\s,./#()&':-]/g;
+// Organisation names (company, account holder, portal, purpose): letters,
+// digits, spaces and & . , ' ( ) - / + @
+const ORG_BLOCK = /[^A-Za-z0-9\s&.,'()/+@-]/g;
+// Designations: letters, spaces and . & , ( ) - / ' (no digits).
+const DESIGNATION_BLOCK = /[^A-Za-z\s.&,()/'-]/g;
+// Document and certificate numbers: letters, digits, spaces and / - .
+const DOC_NUMBER_BLOCK = /[^A-Za-z0-9\s/.-]/g;
 
 export const RULES = {
   name: textRule({ allowed: NAME_BLOCK, maxLength: 50, min: 1, label: "Name" }),
   place: textRule({ allowed: PLACE_BLOCK, maxLength: 60, min: 2, label: "This" }),
   address: textRule({ allowed: ADDRESS_BLOCK, maxLength: 200, min: 3, label: "Address" }),
+  // A person's full name (signatory, contact person): as name, up to 100.
+  fullName: textRule({ allowed: NAME_BLOCK, maxLength: 100, min: 2, label: "Name" }),
+  orgName: textRule({ allowed: ORG_BLOCK, maxLength: 200, min: 2, label: "Name" }),
+  designation: textRule({ allowed: DESIGNATION_BLOCK, maxLength: 100, min: 2, label: "Designation" }),
+  // A bank branch's full address (from the IFSC lookup), up to 300.
+  longAddress: textRule({ allowed: ADDRESS_BLOCK, maxLength: 300, min: 3, label: "Address" }),
+  docNumber: textRule({
+    allowed: DOC_NUMBER_BLOCK,
+    maxLength: 60,
+    label: "Number",
+    mustHaveLetter: false,
+    extra: (v) => (/[A-Za-z0-9]/.test(v) ? "" : "Number must contain letters or digits."),
+  }),
 
   mobile: digitsRule({
     length: 10,
@@ -270,7 +290,7 @@ export const RULES = {
 // Rule names for messages that name the field ("Father's name is too short").
 export const withLabel = (rule, label) => ({
   ...rule,
-  check: (value, ctx) => rule.check(value, ctx).replace(/^(Name|This|Address) /, `${label} `),
+  check: (value, ctx) => rule.check(value, ctx).replace(/^(Name|This|Address|Designation|Number) /, `${label} `),
 });
 
 // Check one value; "" when fine.
@@ -278,4 +298,12 @@ export const checkField = (ruleName, value, ctx = {}) => {
   const rule = RULES[ruleName];
   if (!rule) throw new Error(`Unknown field rule: ${ruleName}`);
   return rule.check(value, ctx);
+};
+
+// Check one value and name the field in the message ("Legal name has
+// characters it can't contain."); "" when fine.
+export const checkAs = (ruleName, value, label, ctx = {}) => {
+  const rule = RULES[ruleName];
+  if (!rule) throw new Error(`Unknown field rule: ${ruleName}`);
+  return withLabel(rule, label).check(value, ctx);
 };

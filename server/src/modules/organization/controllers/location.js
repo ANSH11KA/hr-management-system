@@ -6,6 +6,7 @@ import Company from "../models/Company.js";
 import BusinessUnit from "../models/BusinessUnit.js";
 import Employee from "../../employees/models/Employee.js";
 import { wrap } from "../../../shared/utils/wrap.js";
+import { placeErrors } from "../services/placeCheck.js";
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
@@ -109,6 +110,10 @@ const validateLocationData = (body = {}, isUpdate = false) => {
 
       address[field] = body.address[field].trim();
     }
+
+    // Place fields: letters only (names from the PIN directory excepted).
+    const placeProblem = Object.values(placeErrors({ ...address, pin: address.postalCode }))[0];
+    if (placeProblem) return { error: placeProblem };
 
     data.address = address;
   }

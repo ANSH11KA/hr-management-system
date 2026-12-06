@@ -207,7 +207,7 @@ function SignatoryForm({ row, index, errors, onChange, onRemove, onDone }) {
       </div>
 
       <FieldGrid>
-        <FormField field={{ name: "name", label: "Name", required: true, maxLength: 120 }} value={row.name} error={err("name")} onChange={set} />
+        <FormField field={{ name: "name", label: "Name", rule: "fullName", required: true, maxLength: 100 }} value={row.name} error={err("name")} onChange={set} />
         <FormField
           field={{ name: "designation", label: "Designation", kind: "select", required: true, options: SIGNATORY_DESIGNATIONS }}
           value={row.designation}
@@ -259,7 +259,7 @@ function SignatoryForm({ row, index, errors, onChange, onRemove, onDone }) {
           onChange={set}
         />
         <FormField
-          field={{ name: "dscCertificateNo", label: "Certificate no.", mono: true, maxLength: 60 }}
+          field={{ name: "dscCertificateNo", label: "Certificate no.", rule: "docNumber", mono: true, maxLength: 60 }}
           value={row.dscCertificateNo}
           onChange={set}
         />

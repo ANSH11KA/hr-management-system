@@ -755,7 +755,7 @@ Reason:`,
               }}
             />
             <FormField
-              field={{ name: "branch", label: "Branch address", kind: "textarea", size: "xl", rows: 3, maxLength: 300 }}
+              field={{ name: "branch", label: "Branch address", rule: "longAddress", kind: "textarea", size: "xl", rows: 3, maxLength: 300 }}
               value={form.branch}
               error={errors.branch}
               mark={branchFromLookup && form.branch === branchFromLookup ? { state: "verified", source: "IFSC lookup" } : undefined}
@@ -765,7 +765,7 @@ Reason:`,
 
           <FieldGrid>
             <FormField
-              field={{ name: "holderName", label: "Account holder name", required: true, maxLength: 120 }}
+              field={{ name: "holderName", label: "Account holder name", rule: "orgName", required: true, maxLength: 120 }}
               value={form.holderName}
               error={errors.holderName}
               onChange={setField}

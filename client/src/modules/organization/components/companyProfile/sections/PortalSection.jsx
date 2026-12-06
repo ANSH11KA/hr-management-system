@@ -5,6 +5,7 @@ import DataTable from "../../../../../components/form/DataTable";
 import InfoBanner from "../../../../../components/form/InfoBanner";
 import Alert from "../../../../../components/shared/Alert";
 import { errMsg } from "../../../../../api";
+import { RULES } from "../../../../../shared/fieldRules.js";
 import useSectionBridge from "../../../hooks/useSectionBridge";
 import { getPortalSection, savePortalSection, serverFieldErrors } from "../../../services/companyProfileService";
 import { PORTALS, PORTAL_STATUSES } from "../../../config/companyOptions";
@@ -167,7 +168,9 @@ export default function PortalSection({ company, setDirty, registerActions }) {
                   placeholder={row.portal === "pt" ? "State" : "Portal name"}
                   value={row.label}
                   maxLength={80}
-                  onChange={(event) => update(index, { label: event.target.value })}
+                  onChange={(event) =>
+                    update(index, { label: (row.portal === "pt" ? RULES.place : RULES.orgName).clean(event.target.value) })
+                  }
                 />
                 <ErrorText>{err(index, "label")}</ErrorText>
               </>

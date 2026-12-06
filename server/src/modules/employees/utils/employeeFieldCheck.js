@@ -4,6 +4,7 @@
 // every value is valid. Required items are checked by the controller.
 
 import { RULES } from "../../../shared/validation/fieldRules.js";
+import { directoryNames, placeError } from "../../organization/services/placeCheck.js";
 
 const text = (value) => (value === null || value === undefined ? "" : String(value).trim());
 
@@ -44,10 +45,12 @@ export const checkCreateFields = (body = {}, { today } = {}) => {
     check(`contact.${key}.pin`, "pin", address.pincode);
     check(`contact.${key}.line1`, "address", address.addressLine, "Address line 1");
     check(`contact.${key}.line2`, "address", address.addressLine2, "Address line 2");
-    check(`contact.${key}.locality`, "place", address.locality, "Locality");
-    check(`contact.${key}.city`, "place", address.city, "City");
-    check(`contact.${key}.district`, "place", address.district, "District");
-    check(`contact.${key}.state`, "place", address.state, "State");
+    // Place fields: names from the PIN directory are accepted as they are.
+    const names = directoryNames(address.pincode);
+    for (const field of ["locality", "city", "district", "state"]) {
+      const message = placeError(field, address[field], names);
+      if (message) errors[`contact.${key}.${field}`] = message;
+    }
   }
   check("contact.emergency.name", "name", emergency.name, "Emergency contact name");
   check("contact.emergency.relationship", "name", emergency.relationship, "Relationship");

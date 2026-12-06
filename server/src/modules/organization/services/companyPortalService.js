@@ -3,6 +3,7 @@ import { PORTAL_STATUSES, PORTAL_TYPES } from "../utils/companyProfileConstants.
 import { maskTail } from "../../../shared/utils/secretField.js";
 import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
 import { childAuditEntries, findCompanyOr404, syncChildren } from "./companyProfileService.js";
+import { checkAs } from "../../../shared/validation/fieldRules.js";
 import { writeAudit } from "./companyAuditService.js";
 
 // Portal credentials (spec §4/05). Login IDs only: passwords and OTPs are
@@ -98,6 +99,7 @@ export const savePortalSection = async (companyId, body = {}, userId) => {
 
     const label = text(raw.label);
     if (label.length > 80) errors[path("label")] = "Must not exceed 80 characters.";
+    else if (checkAs("orgName", label, "Portal name")) errors[path("label")] = checkAs("orgName", label, "Portal name");
     if (portal === "other" && !label) errors[path("label")] = "Name the portal.";
 
     const url = text(raw.url);
