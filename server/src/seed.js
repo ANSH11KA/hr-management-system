@@ -9,6 +9,7 @@
 import "./config/dns.js";
 import "dotenv/config";
 import readline from "node:readline/promises";
+import { assertConnectedDatabase, assertDatabaseBeforeConnect } from "./config/dbGuard.js";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import User from "./modules/users/models/User.js";
@@ -26,7 +27,9 @@ if (process.env.NODE_ENV === "production" && !force) {
   process.exit(1);
 }
 
+assertDatabaseBeforeConnect();
 await mongoose.connect(process.env.MONGO_URI);
+await assertConnectedDatabase(mongoose.connection);
 const dbName = mongoose.connection.name;
 
 // children first, then employees, then users
