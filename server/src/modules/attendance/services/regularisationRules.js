@@ -15,6 +15,11 @@ export const REGULARISATION_WINDOW_DAYS = 30;
 
 export const REGULARISATION_STATUSES = Object.freeze(["Pending", "Approved", "Rejected", "Cancelled"]);
 
+// times     correct the check-in / check-out times (manager or HR approves)
+// full_day  raise a Half day to Full day, with a reason (only HR approves;
+//           docs/LEAVE_POLICY.md "Full-day approval")
+export const REGULARISATION_TYPES = Object.freeze(["times", "full_day"]);
+
 const httpError = (statusCode, message, fields) =>
   Object.assign(new Error(message), { statusCode, ...(fields ? { fields } : {}) });
 
@@ -102,7 +107,8 @@ export const regularisedFields = ({ record = null, checkInAt, checkOutAt, shift,
 
   const workingMinutes = Math.max(totalMinutes - lunchMinutes, 0);
 
-  const flags = new Set((record?.flags || []).filter((flag) => flag !== "missed_punch"));
+  // New times are judged afresh, so an earlier Full-day approval no longer applies.
+  const flags = new Set((record?.flags || []).filter((flag) => flag !== "missed_punch" && flag !== "full_day_approved"));
   if (offDay) flags.add("worked_on_off_day");
   else flags.delete("worked_on_off_day");
 
@@ -131,4 +137,53 @@ export const assertCanReviewRegularisation = ({ requestEmployeeId, reviewerEmplo
   if (orgWide) return;
   if (subordinateIds.some((id) => String(id) === String(requestEmployeeId))) return;
   throw httpError(403, "You can only review requests from your reporting employees.");
+};
+
+// --------------------------------------------------
+// Full-day approval
+// --------------------------------------------------
+
+// Validate a "full_day" request. Pure. Throws 400 with per-field messages.
+//   record: the day's attendance (null when there is none)
+export const validateFullDayRequest = (
+  body = {},
+  { today, joiningDate = null, record = null, windowDays = REGULARISATION_WINDOW_DAYS }
+) => {
+  const errors = {};
+  const text = (value) => (typeof value === "string" ? value.trim() : "");
+
+  const date = text(body.date);
+  const earliest = addDays(today, -windowDays);
+  if (!isValidDateStr(date)) errors.date = "Select the day.";
+  else if (date >= today) errors.date = "Only past days can be raised to Full day.";
+  else if (date < earliest) errors.date = `Days more than ${windowDays} days ago can't be changed.`;
+  else if (joiningDate && date < joiningDate) errors.date = "This day is before your joining date.";
+  else if (record?.status !== "Half Day") errors.date = "Only a Half day can be raised to Full day.";
+
+  const reason = text(body.reason);
+  if (reason.length < 5) errors.reason = "Explain why this day should count as a full day (at least 5 characters).";
+  else if (reason.length > 500) errors.reason = "Reason must not exceed 500 characters.";
+
+  if (Object.keys(errors).length) {
+    const messages = Object.values(errors);
+    throw httpError(400, messages.length === 1 ? messages[0] : `Please fix ${messages.length} fields.`, errors);
+  }
+  return { type: "full_day", date, reason };
+};
+
+// Only HR approves a Full-day request, and never their own.
+export const assertCanReviewFullDay = ({ isHr, requestEmployeeId, reviewerEmployeeId = null }) => {
+  if (reviewerEmployeeId && String(reviewerEmployeeId) === String(requestEmployeeId)) {
+    throw httpError(403, "You can't review your own request.");
+  }
+  if (!isHr) throw httpError(403, "Only HR can approve a Full-day request.");
+};
+
+// The attendance fields an approved Full-day request sets. Pure. The day
+// must still be a Half day (it may have been corrected since).
+export const fullDayFields = (record) => {
+  if (record?.status !== "Half Day") {
+    throw httpError(409, "This day is no longer a Half day, so it can't be raised to Full day.");
+  }
+  return { status: "Present", flags: [...new Set([...(record.flags || []), "full_day_approved"])] };
 };

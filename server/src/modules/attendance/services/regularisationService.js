@@ -9,8 +9,11 @@ import { getUserPermissionCodes } from "../../users/services/permissionService.j
 import { todayStr } from "../../../shared/utils/time.js";
 import { leaveDaysByDate, offDayReason } from "./attendanceDays.js";
 import {
+  assertCanReviewFullDay,
   assertCanReviewRegularisation,
+  fullDayFields,
   regularisedFields,
+  validateFullDayRequest,
   validateRegularisationInput,
 } from "./regularisationRules.js";
 import { loadShiftForEmployee, shiftSnapshot } from "./shiftRules.js";
@@ -21,6 +24,10 @@ import { loadEmployeeCalendar } from "./workCalendar.js";
 //   attendance.regularisation.review  approve / reject; scope is everyone
 //                                     with attendance.org.read, otherwise
 //                                     direct and indirect reports
+// A "full_day" request (raise a Half day to Full day) is approved only by
+// HR; other reviewers do not see it.
+
+const isHr = (user) => user?.role === "hr" || (user?.roles || []).some((role) => role?.code === "hr" && role.isActive !== false);
 
 const httpError = (statusCode, message, fields) =>
   Object.assign(new Error(message), { statusCode, ...(fields ? { fields } : {}) });
@@ -68,15 +75,24 @@ const leaveOn = async (employeeId, date, session = null) => {
 export const createRegularisation = async (employee, body, userId) => {
   const date = typeof body?.date === "string" ? body.date.trim() : "";
   const record = date ? await Attendance.findOne({ employee: employee._id, date }).lean() : null;
-  const isNightShift = Boolean(
-    record?.shiftSnapshot ? record.shiftSnapshot.isNightShift : (await loadShiftForEmployee(employee)).isNightShift
-  );
 
-  const values = validateRegularisationInput(body, {
-    today: todayStr(),
-    joiningDate: dateOf(employee.joiningDate),
-    isNightShift,
-  });
+  let values;
+  if (body?.type === "full_day") {
+    values = validateFullDayRequest(body, { today: todayStr(), joiningDate: dateOf(employee.joiningDate), record });
+  } else {
+    if (body?.type !== undefined && body.type !== "times") throw httpError(400, "Invalid request type.");
+    const isNightShift = Boolean(
+      record?.shiftSnapshot ? record.shiftSnapshot.isNightShift : (await loadShiftForEmployee(employee)).isNightShift
+    );
+    values = {
+      type: "times",
+      ...validateRegularisationInput(body, {
+        today: todayStr(),
+        joiningDate: dateOf(employee.joiningDate),
+        isNightShift,
+      }),
+    };
+  }
 
   try {
     const request = await AttendanceRegularisation.create({
@@ -135,6 +151,7 @@ export const listRegularisationsForReview = async (user, reviewerEmployee, query
   const filter = { status };
   if (!orgWide) filter.employee = { $in: subordinateIds };
   else if (reviewerEmployee) filter.employee = { $ne: reviewerEmployee._id };
+  if (!isHr(user)) filter.type = { $ne: "full_day" };
 
   const requests = await AttendanceRegularisation.find(filter)
     .sort(status === "Pending" ? { date: 1 } : { reviewedAt: -1 })
@@ -176,11 +193,15 @@ export const reviewRegularisation = async (id, body, user, reviewerEmployee) => 
       const request = await AttendanceRegularisation.findById(id).session(session);
       if (!request) throw httpError(404, "Request not found.");
 
-      assertCanReviewRegularisation({
-        requestEmployeeId: request.employee,
-        reviewerEmployeeId: reviewerEmployee?._id || null,
-        ...scope,
-      });
+      if (request.type === "full_day") {
+        assertCanReviewFullDay({ isHr: isHr(user), requestEmployeeId: request.employee, reviewerEmployeeId: reviewerEmployee?._id || null });
+      } else {
+        assertCanReviewRegularisation({
+          requestEmployeeId: request.employee,
+          reviewerEmployeeId: reviewerEmployee?._id || null,
+          ...scope,
+        });
+      }
       if (request.status !== "Pending") throw httpError(409, "Only pending requests can be reviewed.");
 
       request.status = status;
@@ -188,7 +209,24 @@ export const reviewRegularisation = async (id, body, user, reviewerEmployee) => 
       request.reviewedAt = new Date();
       request.reviewNote = note;
 
-      if (status === "Approved") {
+      if (status === "Approved" && request.type === "full_day") {
+        // Half day -> Full day; the times stay. request.previous keeps the
+        // Half day for the audit trail.
+        const record = await Attendance.findOne({ employee: request.employee, date: request.date }).session(session);
+        const fields = fullDayFields(record);
+        request.previous = {
+          existed: true,
+          checkInAt: record.checkInAt,
+          checkOutAt: record.checkOutAt,
+          workingMinutes: record.workingMinutes,
+          status: record.status,
+          isLate: record.isLate,
+          flags: [...(record.flags || [])],
+        };
+        Object.assign(record, fields, { regularisation: request._id });
+        await record.save({ session });
+        request.attendance = record._id;
+      } else if (status === "Approved") {
         const employee = await Employee.findById(request.employee).session(session);
         if (!employee) throw httpError(404, "Employee not found.");
 

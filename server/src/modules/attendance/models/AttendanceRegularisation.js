@@ -1,6 +1,10 @@
 import mongoose from "mongoose";
 
-import { REGULARISATION_STATUSES } from "../services/regularisationRules.js";
+import { REGULARISATION_STATUSES, REGULARISATION_TYPES } from "../services/regularisationRules.js";
+
+const isTimesRequest = function () {
+  return this.type !== "full_day";
+};
 
 // A request to correct a past attendance day (services/regularisationRules.js).
 // On approval the times are written to the day's Attendance record;
@@ -26,8 +30,12 @@ const regularisationSchema = new mongoose.Schema(
     // Business date (IST) being corrected.
     date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
 
-    checkInAt: { type: Date, required: true },
-    checkOutAt: { type: Date, required: true },
+    // "times": new check-in / check-out; "full_day": raise a Half day to
+    // Full day (no times; only HR approves).
+    type: { type: String, enum: REGULARISATION_TYPES, default: "times" },
+
+    checkInAt: { type: Date, required: isTimesRequest, default: null },
+    checkOutAt: { type: Date, required: isTimesRequest, default: null },
     reason: { type: String, required: true, trim: true, minlength: 5, maxlength: 500 },
 
     status: { type: String, enum: REGULARISATION_STATUSES, default: "Pending", index: true },

@@ -12,7 +12,9 @@ import { todayStr } from "../../../shared/utils/time.js";
 //   worked_on_off_day  checked in on a weekly off, a holiday or a day of
 //                      approved full-day leave (Attendance.offDayReason
 //                      says which)
-export const ATTENDANCE_FLAGS = Object.freeze(["missed_punch", "worked_on_off_day"]);
+//   full_day_approved  a Half day raised to Full day by HR (a "full_day"
+//                      regularisation; Attendance.regularisation links it)
+export const ATTENDANCE_FLAGS = Object.freeze(["missed_punch", "worked_on_off_day", "full_day_approved"]);
 export const OFF_DAY_REASONS = Object.freeze(["weekly_off", "holiday", "leave"]);
 
 // Business date (IST) of a leave boundary stored as a Date.
