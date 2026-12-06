@@ -8,6 +8,7 @@ import User from "../../../modules/users/models/User.js";
 import Employee from "../../../modules/employees/models/Employee.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
+import { checkCreateFields, cleanVerification } from "../utils/employeeFieldCheck.js";
 
 import {
   validateManager,
@@ -133,6 +134,8 @@ export const createEmployee = wrap(async (req, res) => {
     workLocation,
     probationMonths,
     salary,
+    noticePeriodDays,
+    annualCtc,
   } = body;
 
   // No password: the employee sets one from an invite link (returned
@@ -213,6 +216,15 @@ export const createEmployee = wrap(async (req, res) => {
     ...statutory.errors,
     ...attendance.errors,
   };
+
+  // Every value, with the form's rules (shared/validation/fieldRules.js).
+  Object.assign(
+    onboardingErrors,
+    checkCreateFields(
+      { ...body, personal, education, bank, statutory: statutoryInput, contact, emergencyContact },
+      { today: todayStr() }
+    )
+  );
 
   if (Object.keys(onboardingErrors).length) {
     await cleanupUploadedFiles(req.files);
@@ -395,6 +407,21 @@ export const createEmployee = wrap(async (req, res) => {
             ? null
             : Number(salary),
 
+        noticePeriodDays:
+          noticePeriodDays === "" || noticePeriodDays == null
+            ? null
+            : Number(noticePeriodDays),
+
+        annualCtc:
+          annualCtc === "" || annualCtc == null
+            ? null
+            : Number(annualCtc),
+
+        verification: cleanVerification(
+          parseObject(body.verification),
+          { by: req.user._id }
+        ),
+
         profilePicture: profileFile
           ? uploadedFileMetadata(profileFile)
           : undefined,
@@ -514,6 +541,7 @@ export const listEmployees = wrap(async (req, res) => {
     "-personal.aadhaarNumber " +
     "-personal.voterIdNumber " +
     "-personal.passportNumber " +
+    "-personal.drivingLicenceNumber " +
     "-bank.accountNumber"
   );
 
@@ -565,6 +593,7 @@ export const getEmployee = wrap(async (req, res) => {
       "+personal.aadhaarNumber " +
       "+personal.voterIdNumber " +
       "+personal.passportNumber " +
+      "+personal.drivingLicenceNumber " +
       "+bank.accountNumber " +
       "+salary"
     );
@@ -633,6 +662,7 @@ export const updateEmployee = wrap(async (req, res) => {
     "+personal.aadhaarNumber " +
     "+personal.voterIdNumber " +
     "+personal.passportNumber " +
+    "+personal.drivingLicenceNumber " +
     "+bank.accountNumber " +
     "+salary"
   );

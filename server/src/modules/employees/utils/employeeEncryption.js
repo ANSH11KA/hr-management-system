@@ -97,6 +97,7 @@ export const prepareSensitiveFields = (personal, bank) => ({
     aadhaarNumber: "",
     voterIdNumber: encrypt(personal.voterIdNumber),
     passportNumber: encrypt(personal.passportNumber),
+    drivingLicenceNumber: encrypt(personal.drivingLicenceNumber),
   },
 
   bank: {
@@ -131,6 +132,9 @@ export const decryptPrivateFields = employee => {
     voterIdNumber: decrypt(
       result.personal?.voterIdNumber
     ),
+    drivingLicenceNumber: decrypt(
+      result.personal?.drivingLicenceNumber
+    ),
     passportNumber: decrypt(
       result.personal?.passportNumber
     ),
@@ -154,6 +158,7 @@ export const decryptEmployeeSubdocuments = employee => {
     panNumber: "",
     voterIdNumber: "",
     passportNumber: "",
+    drivingLicenceNumber: "",
   };
 
   result.bank = {
@@ -162,6 +167,7 @@ export const decryptEmployeeSubdocuments = employee => {
   };
 
   delete result.salary;
+  delete result.annualCtc;
 
   return result;
 };

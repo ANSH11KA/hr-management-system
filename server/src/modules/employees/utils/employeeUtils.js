@@ -57,6 +57,9 @@ export const normalizePersonal = personal => ({
     .toUpperCase(),
   passportNumber: cleanText(personal.passportNumber)
     .toUpperCase(),
+  drivingLicenceNumber: cleanText(personal.drivingLicenceNumber)
+    .toUpperCase()
+    .replace(/[\s-]/g, ""),
 });
 
 export const normalizeBank = bank => ({

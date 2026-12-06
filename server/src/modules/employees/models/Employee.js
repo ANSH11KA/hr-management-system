@@ -187,6 +187,12 @@ const employeeSchema = new mongoose.Schema(
         select: false,
         default: "",
       },
+      // Encrypted, like the passport and voter ID numbers.
+      drivingLicenceNumber: {
+        type: String,
+        select: false,
+        default: "",
+      },
     },
 
     // Contact information
@@ -346,12 +352,40 @@ const employeeSchema = new mongoose.Schema(
       default: 0,
     },
 
+    noticePeriodDays: {
+      type: Number,
+      min: 0,
+      max: 180,
+      default: null,
+    },
+
     // Salary hidden by default
     salary: {
       type: Number,
       min: 0,
       default: null,
       select: false,
+    },
+
+    // Annual CTC in rupees, hidden like the salary.
+    annualCtc: {
+      type: Number,
+      min: 0,
+      default: null,
+      select: false,
+    },
+
+    // Which fields were filled from documents and verified when the
+    // employee was created, and HR's changes to them (field names and
+    // sources only, no values).
+    verification: {
+      verified: { type: [{ _id: false, field: String, source: String }], default: [] },
+      audit: {
+        type: [{ _id: false, field: String, action: String, source: String, at: Date, by: { type: mongoose.Schema.Types.ObjectId, ref: "User" } }],
+        default: [],
+      },
+      recordedAt: Date,
+      recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     },
 
     // Education
