@@ -98,7 +98,8 @@ const Field = ({ k, v }) => (
 );
 
 // A notification with a title, message and link: Company Profile expiry
-// reminders (COMPANY_EXPIRY) and leave events (LEAVE_*).
+// reminders (COMPANY_EXPIRY), comp-off mismatches (COMP_OFF_MISMATCH) and
+// leave events (LEAVE_*).
 function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
   const data = n.data || {};
   const urgent = typeof data.daysLeft === "number" && data.daysLeft <= 7;
@@ -136,7 +137,7 @@ function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }
 }
 
 function NotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
-  if (n.type === "COMPANY_EXPIRY" || n.type?.startsWith("LEAVE_")) {
+  if (n.type === "COMPANY_EXPIRY" || n.type === "COMP_OFF_MISMATCH" || n.type?.startsWith("LEAVE_")) {
     return <ExpiryNotificationItem notification={n} onMarkRead={onMarkRead} marking={marking} onOpen={onOpen} />;
   }
   const e = n.employee || {}, data = n.data || {};

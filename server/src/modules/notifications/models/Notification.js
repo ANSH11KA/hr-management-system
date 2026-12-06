@@ -6,6 +6,9 @@ import mongoose from "mongoose";
 //                   attendance details are required
 //   COMPANY_EXPIRY  Company Profile expiry reminder, one per recipient user,
 //                   with a link to the section to fix it
+//   COMP_OFF_MISMATCH  a day credited with comp-off was corrected and is now
+//                   worth less than credited (HR inbox; the credit is not
+//                   debited automatically). One per day and new worth.
 //   LEAVE_*         leave request events (leave/services/leaveNotifications.js):
 //                   to the applicant or the approver (recipientRole "user"),
 //                   or to every HR user when the applicant has no manager
@@ -50,7 +53,7 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", ...LEAVE_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES],
       required: true,
       index: true,
     },
@@ -122,6 +125,10 @@ const notificationSchema = new mongoose.Schema(
         default: false,
       },
 
+      // COMP_OFF_MISMATCH.
+      compOffWorth: { type: Number, default: null },
+      compOffCredited: { type: Number, default: null },
+
       // LEAVE_*.
       leaveType: { type: String, default: "" },
       startDate: { type: String, default: "" },
@@ -171,6 +178,12 @@ notificationSchema.index(
 );
 
 notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 }, { name: "notification_inbox" });
+
+// One comp-off mismatch notification per day and new worth.
+notificationSchema.index(
+  { type: 1, attendance: 1, "data.compOffWorth": 1 },
+  { unique: true, partialFilterExpression: { type: "COMP_OFF_MISMATCH" }, name: "unique_comp_off_mismatch" }
+);
 
 const Notification = mongoose.models.Notification || mongoose.model("Notification", notificationSchema);
 

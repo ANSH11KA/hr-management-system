@@ -45,7 +45,7 @@ const main = async () => {
   if (only !== "el") {
     const cl = await runCompOffCreditJob({ since, dryRun });
     console.log(cl.skipped ? `Comp-off: skipped. ${cl.skipped}` : `Comp-off${dryRun ? " [dry run]" : ""} since ${cl.since}: ${cl.credits} credit(s), ${cl.days} day(s).`);
-    if (cl.lowered?.length) console.log(`Comp-off: ${cl.lowered.length} day(s) now worth less than credited; not debited, review them.`);
+    if (cl.lowered?.length) console.log(`Comp-off: ${cl.lowered.length} day(s) now worth less than credited; not debited. HR notified about ${cl.notified ?? 0} new one(s).`);
     if (cl.failed?.length) process.exitCode = 1;
   }
 };

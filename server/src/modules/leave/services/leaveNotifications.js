@@ -92,3 +92,50 @@ export const notifyLeaveEvent = async (event, leave, options = {}) => {
     console.error(`Leave notification (${event}) failed:`, error);
   }
 };
+
+// HR notifications for comp-off days now worth less than credited (the
+// comp-off job never debits them). Pure.
+//   lowered        [{ attendance, employee, date, worth, credited }]
+//   employeesById  Map(employeeId -> employee)
+//   alreadySent    Set("attendanceId|worth")
+export const buildCompOffMismatchNotifications = (lowered = [], employeesById = new Map(), alreadySent = new Set()) =>
+  lowered
+    .filter((item) => !alreadySent.has(`${item.attendance}|${item.worth}`))
+    .map((item) => {
+      const employee = employeesById.get(String(item.employee));
+      const name = nameOf(employee);
+      return {
+        recipientRole: "hr",
+        recipient: null,
+        type: "COMP_OFF_MISMATCH",
+        title: "Comp-off to review",
+        message: `${name}'s ${fmtDate(item.date)} was corrected and is now worth ${roundDays(item.worth)} day(s) of comp-off, but ${roundDays(item.credited)} was credited. Adjust the CL balance if needed.`,
+        link: "/leave-balances",
+        employee: item.employee,
+        attendance: item.attendance,
+        data: {
+          employeeName: name,
+          employeeCode: employee?.employeeId || "",
+          attendanceDate: item.date,
+          compOffWorth: roundDays(item.worth),
+          compOffCredited: roundDays(item.credited),
+        },
+      };
+    });
+
+// Send them, skipping days already notified at this worth.
+export const notifyCompOffMismatches = async (lowered, employeesById) => {
+  if (!lowered.length) return 0;
+  try {
+    const existing = await Notification.find({ type: "COMP_OFF_MISMATCH", attendance: { $in: lowered.map((item) => item.attendance) } })
+      .select("attendance data.compOffWorth")
+      .lean();
+    const sent = new Set(existing.map((item) => `${item.attendance}|${item.data?.compOffWorth}`));
+    const notifications = buildCompOffMismatchNotifications(lowered, employeesById, sent);
+    if (notifications.length) await Notification.insertMany(notifications, { ordered: false });
+    return notifications.length;
+  } catch (error) {
+    console.error("Comp-off mismatch notification failed:", error);
+    return 0;
+  }
+};

@@ -157,3 +157,34 @@ describe("leave notifications go to the applicant and the approver", () => {
     assert.deepEqual(inboxFilter(hr), { $or: [{ recipientRole: "hr", recipient: null }, { recipient: hr._id }] });
   });
 });
+
+describe("comp-off mismatch: HR is told when a credited day is corrected down", () => {
+  const employee = { _id: id(), employeeId: "E-7", personal: { firstName: "Ravi", lastName: "K" } };
+  const attendance = id();
+  const lowered = [{ attendance, employee: employee._id, date: "2026-12-06", worth: 0.5, credited: 1 }];
+  const employees = new Map([[String(employee._id), employee]]);
+
+  test("to the HR inbox, with the day, the new worth and what was credited", async () => {
+    const { buildCompOffMismatchNotifications } = await import("../src/modules/leave/services/leaveNotifications.js");
+    const [notification] = buildCompOffMismatchNotifications(lowered, employees);
+    assert.equal(notification.type, "COMP_OFF_MISMATCH");
+    assert.equal(notification.recipientRole, "hr");
+    assert.equal(notification.recipient, null);
+    assert.equal(notification.attendance, attendance);
+    assert.deepEqual({ ...notification.data }, { employeeName: "Ravi K", employeeCode: "E-7", attendanceDate: "2026-12-06", compOffWorth: 0.5, compOffCredited: 1 });
+    assert.match(notification.message, /Ravi K's 6 Dec 2026 .* now worth 0.5 .* but 1 was credited/);
+  });
+
+  test("once per day and worth", async () => {
+    const { buildCompOffMismatchNotifications } = await import("../src/modules/leave/services/leaveNotifications.js");
+    assert.deepEqual(buildCompOffMismatchNotifications(lowered, employees, new Set([`${attendance}|0.5`])), []);
+    assert.equal(buildCompOffMismatchNotifications([{ ...lowered[0], worth: 0 }], employees, new Set([`${attendance}|0.5`])).length, 1);
+  });
+
+  test("the model accepts it", async () => {
+    const { default: Notification } = await import("../src/modules/notifications/models/Notification.js");
+    const { buildCompOffMismatchNotifications } = await import("../src/modules/leave/services/leaveNotifications.js");
+    const [notification] = buildCompOffMismatchNotifications(lowered, employees);
+    assert.equal(new Notification(notification).validateSync(), undefined);
+  });
+});

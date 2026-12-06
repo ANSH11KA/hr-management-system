@@ -27,6 +27,7 @@ import {
 } from "./leaveRules.js";
 import { LEGACY_LEAVE_TYPES, typeCodeOf } from "./leaveTypeRules.js";
 import { getLeaveTypes } from "./leaveTypeService.js";
+import { notifyCompOffMismatches } from "./leaveNotifications.js";
 
 // Leave policy operations (docs/LEAVE_POLICY.md); rules in leaveRules.js.
 //   monthly EL credit job, backfill (preview / apply), comp-off credit job
@@ -248,12 +249,15 @@ export const runCompOffCreditJob = async ({ today = todayStr(), since = null, dr
       { $match: { attendance: { $in: records.map((record) => record._id) }, type: "COMP_OFF_CREDIT" } },
       { $group: { _id: "$attendance", days: { $sum: "$days" } } },
     ]),
-    Employee.find({ _id: { $in: [...new Set(records.map((record) => String(record.employee)))] } }).select("employmentStatus").lean(),
+    Employee.find({ _id: { $in: [...new Set(records.map((record) => String(record.employee)))] } })
+      .select("employmentStatus employeeId personal.firstName personal.lastName")
+      .lean(),
   ]);
+  const employeesById = new Map(employees.map((employee) => [String(employee._id), employee]));
   const { credits, lowered } = planCompOffBatch({
     records,
     creditedByAttendance: new Map(credited.map((row) => [String(row._id), roundDays(row.days)])),
-    employeesById: new Map(employees.map((employee) => [String(employee._id), employee])),
+    employeesById,
     leaveType,
     today,
   });
@@ -302,7 +306,9 @@ export const runCompOffCreditJob = async ({ today = todayStr(), since = null, dr
       failed.push(String(record._id));
     }
   }
-  return { today, since: from, credits: posted, days, lowered: loweredView, failed };
+  // Days now worth less than credited: never debited; HR is told once.
+  const notified = await notifyCompOffMismatches(loweredView, employeesById);
+  return { today, since: from, credits: posted, days, lowered: loweredView, notified, failed };
 };
 
 // --------------------------------------------------
