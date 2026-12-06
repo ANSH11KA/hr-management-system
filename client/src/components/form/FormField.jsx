@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from "react";
 import { CheckCircle2, Eye, EyeOff, TriangleAlert } from "lucide-react";
 
 import ChipFilter from "./ChipFilter";
+import MultiSelect from "./MultiSelect";
 import Combobox from "./Combobox";
 import DateInput from "./DateInput";
 import { RULES, isRealDate, withLabel } from "../../shared/fieldRules.js";
@@ -347,6 +348,27 @@ export default function FormField({ field, value, onChange, onBlur, error, mark,
           value={value || []}
           onChange={set}
           disabled={disabled || readOnly}
+        />
+      );
+      break;
+
+    // Several values from a long list (MultiSelect.jsx). field.noun:
+    // { one, many } for "3 companies" / "All companies".
+    case "multiselect":
+      control = (
+        <MultiSelect
+          id={id}
+          labelledBy={labelId}
+          options={options.map(toOption)}
+          value={value || []}
+          onChange={set}
+          noun={field.noun}
+          placeholder={placeholder}
+          searchPlaceholder={field.searchPlaceholder}
+          required={required}
+          disabled={disabled || readOnly}
+          invalid={invalid}
+          describedBy={describedBy}
         />
       );
       break;
