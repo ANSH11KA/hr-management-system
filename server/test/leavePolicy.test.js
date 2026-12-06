@@ -27,6 +27,8 @@ import {
   monthlyCreditKey,
   monthsBetween,
   planCompOffCredit,
+  planCompOffBatch,
+  planMonthlyCreditBatch,
   planMonthlyCredits,
   planReevaluation,
   validateAdjustment,
@@ -473,5 +475,51 @@ describe("HR adjustments and policy start date", () => {
     assert.equal(validatePolicyStartDate("2026-04-01", "2026-12-06"), "2026-04-01");
     assert.equal(statusOf(() => validatePolicyStartDate("2026-12-07", "2026-12-06")), 400);
     assert.equal(statusOf(() => validatePolicyStartDate("1 April", "2026-12-06")), 400);
+  });
+});
+
+describe("credit job planning", () => {
+  test("monthly EL for many employees: idempotent, eligible only", () => {
+    const employees = [
+      { _id: "A", joiningDate: "2026-01-01", employmentStatus: "active" },
+      { _id: "B", joiningDate: "2026-11-20", employmentStatus: "probation" },
+      { _id: "C", joiningDate: "2026-01-01", employmentStatus: "terminated" },
+      { _id: "D", joiningDate: "2026-01-01", employmentStatus: "active" },
+    ];
+    const plans = planMonthlyCreditBatch({
+      employees,
+      creditedByEmployee: new Map([["A", new Set(["2026-11"])], ["D", new Set(["2026-11", "2026-12"])]]),
+      leaveType: EL,
+      policyStartDate: "2026-11-01",
+      today: "2026-12-01",
+    });
+    assert.deepEqual(plans.map((p) => [p.employee._id, p.months, p.days]), [["A", ["2026-12"], 1], ["B", ["2026-12"], 1]]);
+  });
+
+  test("nothing without a policy start date or for an inactive type", () => {
+    const employees = [{ _id: "A", joiningDate: "2026-01-01", employmentStatus: "active" }];
+    assert.deepEqual(planMonthlyCreditBatch({ employees, leaveType: EL, policyStartDate: null, today: "2026-12-01" }), []);
+    assert.deepEqual(planMonthlyCreditBatch({ employees, leaveType: { ...EL, isActive: false }, policyStartDate: "2026-01-01", today: "2026-12-01" }), []);
+    assert.deepEqual(planMonthlyCreditBatch({ employees, leaveType: CL, policyStartDate: "2026-01-01", today: "2026-12-01" }), []);
+  });
+
+  test("comp-off for many days: credits, top-ups and lowered days", () => {
+    const record = (id, fields) => ({ _id: id, employee: "E", date: "2026-12-06", checkOutAt: new Date(), flags: ["worked_on_off_day"], offDayReason: "weekly_off", status: "Present", ...fields });
+    const { credits, lowered } = planCompOffBatch({
+      records: [
+        record("R1", {}),
+        record("R2", { status: "Half Day" }),
+        record("R3", {}),
+        record("R4", { status: "Half Day" }),
+        record("R5", { employee: "X" }),
+        record("R6", { date: "2026-12-07" }),
+      ],
+      creditedByAttendance: new Map([["R3", 0.5], ["R4", 1]]),
+      employeesById: new Map([["E", { employmentStatus: "active" }], ["X", { employmentStatus: "terminated" }]]),
+      leaveType: CL,
+      today: "2026-12-07",
+    });
+    assert.deepEqual(credits.map((c) => [c.record._id, c.worth, c.credit]), [["R1", 1, 1], ["R2", 0.5, 0.5], ["R3", 1, 0.5]]);
+    assert.deepEqual(lowered.map((l) => l.record._id), ["R4"]);
   });
 });

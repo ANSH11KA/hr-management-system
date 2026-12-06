@@ -14,6 +14,7 @@ import * as shift from "../modules/attendance/controllers/shift.js";
 import * as regularisation from "../modules/attendance/controllers/regularisation.js";
 import * as rep from "../modules/reports/controllers/report.js";
 import * as lv from "../modules/leave/controllers/leave.js";
+import * as leavePolicy from "../modules/leave/controllers/leavePolicy.js";
 import * as task from "../modules/tasks/controllers/task.js";
 import * as taskAssignment from "../modules/tasks/controllers/taskAssignment.js";
 import * as payroll from "../modules/payroll/controllers/payroll.js";
@@ -541,6 +542,33 @@ r.patch(
   admin,
   lv.overrideLeave
 );
+
+// =====================================
+// LEAVE TYPES, BALANCES AND POLICY (docs/LEAVE_POLICY.md)
+// =====================================
+
+// Leave types: everyone reads; HR configures
+r.get("/leave-types", protect, leavePolicy.types);
+r.put("/leave-types/:code", protect, admin, leavePolicy.updateType);
+
+// Own balances and ledger (Manager / Employee)
+r.get("/leave-balances/me", protect, managerOrEmployee, requireEmployeeProfile, leavePolicy.myBalances);
+
+// Balances: managers their direct and indirect reports, HR everyone
+r.get("/leave-balances", protect, adminOrManager, requireManagerProfile, leavePolicy.balances);
+r.get("/leave-balances/:employeeId/ledger", protect, adminOrManager, requireManagerProfile, leavePolicy.ledger);
+
+// HR: adjust a balance with a reason (audited)
+r.post("/leave-balances/:employeeId/adjust", protect, admin, leavePolicy.adjust);
+
+// HR: policy start date and backfill, re-evaluation, LOP feed, audit
+r.get("/leave-policy/settings", protect, admin, leavePolicy.settings);
+r.post("/leave-policy/backfill/preview", protect, admin, leavePolicy.backfillPreview);
+r.post("/leave-policy/backfill/apply", protect, admin, leavePolicy.backfillApply);
+r.get("/leave-policy/reevaluation", protect, admin, leavePolicy.reevaluationPreview);
+r.post("/leave-policy/reevaluation/apply", protect, admin, leavePolicy.reevaluationApply);
+r.get("/leave-policy/lop", protect, admin, leavePolicy.lop);
+r.get("/leave-policy/audit", protect, admin, leavePolicy.audit);
 
 // =====================================
 // PAYROLL MANAGEMENT

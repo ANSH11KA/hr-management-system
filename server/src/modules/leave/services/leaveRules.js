@@ -330,3 +330,47 @@ export const validatePolicyStartDate = (value, today) => {
   if (date > today) throw httpError(400, "The policy start date can't be in the future.", { policyStartDate: "Can't be in the future." });
   return date;
 };
+
+// --------------------------------------------------
+// Batch planning for the credit jobs and the backfill
+// --------------------------------------------------
+
+// Monthly credits for many employees. Pure.
+//   employees         [{ _id, joiningDate, employmentStatus, ... }]
+//   creditedByEmployee Map(employeeId -> Set(months already credited))
+// Returns [{ employee, months }] for employees with something to credit.
+export const planMonthlyCreditBatch = ({ employees = [], creditedByEmployee = new Map(), leaveType, policyStartDate, today }) => {
+  if (!leaveType || leaveType.isActive === false || leaveType.accrual?.kind !== "monthly" || !policyStartDate) return [];
+  const plans = [];
+  for (const employee of employees) {
+    if (!accruesLeave(employee, leaveType)) continue;
+    const months = planMonthlyCredits({
+      joiningDate: employee.joiningDate,
+      policyStartDate,
+      today,
+      creditedMonths: creditedByEmployee.get(String(employee._id)) || new Set(),
+      cutoffDay: leaveType.accrual.joiningCutoffDay ?? 15,
+    });
+    if (months.length) plans.push({ employee, months, days: roundDays(months.length * Number(leaveType.accrual.monthlyDays || 0)) });
+  }
+  return plans;
+};
+
+// Comp-off credits for many attendance records. Pure.
+//   records               Attendance records (worked_on_off_day)
+//   creditedByAttendance  Map(attendanceId -> days already credited)
+//   employeesById         Map(employeeId -> employee); records of unknown
+//                         or non-accruing employees are skipped
+// Returns { credits: [{ record, worth, credit }], lowered: [...] }.
+export const planCompOffBatch = ({ records = [], creditedByAttendance = new Map(), employeesById = new Map(), leaveType, today }) => {
+  const result = { credits: [], lowered: [] };
+  if (!leaveType || leaveType.isActive === false || leaveType.accrual?.kind !== "comp_off") return result;
+  for (const record of records) {
+    const employee = employeesById.get(String(record.employee));
+    if (!employee || !accruesLeave(employee, leaveType)) continue;
+    const plan = planCompOffCredit({ record, leaveType, today, alreadyCredited: creditedByAttendance.get(String(record._id)) || 0 });
+    if (plan.credit > 0) result.credits.push({ record, worth: plan.worth, credit: plan.credit });
+    if (plan.lowered) result.lowered.push({ record, worth: plan.worth, credited: creditedByAttendance.get(String(record._id)) });
+  }
+  return result;
+};
