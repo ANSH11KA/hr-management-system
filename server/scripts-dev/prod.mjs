@@ -15,11 +15,19 @@ import dotenv from "dotenv";
 
 import { PROD_FILE } from "../src/config/envTarget.js";
 import { dbNameFromUri } from "../src/config/dbGuard.js";
+import { resolveCommand } from "./resolveCommand.mjs";
 
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const [command, ...args] = process.argv.slice(2);
 if (!command) {
   console.error("Usage: node scripts-dev/prod.mjs <command> [args...]");
+  process.exit(2);
+}
+
+// Without a shell (resolveCommand.mjs).
+const resolved = resolveCommand(command, args, { dir: serverDir });
+if (!resolved) {
+  console.error(`Can't run "${command}": use node or an installed package's command (e.g. nodemon).`);
   process.exit(2);
 }
 
@@ -59,5 +67,5 @@ const env = { ...process.env, HRMS_TARGET: "production", HRMS_PROD_CONFIRMED: db
 delete env.MONGO_URI;
 delete env.EXPECTED_DB_NAME;
 
-const child = spawn(command, args, { cwd: serverDir, stdio: "inherit", shell: process.platform === "win32", env });
+const child = spawn(resolved.file, resolved.args, { cwd: serverDir, stdio: "inherit", shell: false, env });
 child.on("exit", (code, signal) => process.exit(signal ? 1 : code ?? 0));
