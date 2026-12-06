@@ -2,28 +2,27 @@ import { useState } from "react";
 import { QrCode, ScanText } from "lucide-react";
 
 import FileDrop from "../../../../components/form/FileDrop";
-import OcrReviewTable from "../../../../components/form/OcrReviewTable";
 import useOcr from "../../../../hooks/useOcr";
 import { decodeAadhaarQrText } from "../../ocr/aadhaarQr";
 import { extractAadhaarFields } from "../../ocr/aadhaarExtract";
 import { extractPanFields } from "../../ocr/panExtract";
 import { extractChequeFields } from "../../ocr/chequeExtract";
 import { scanQrFromFile } from "../../ocr/qrScan";
-import { aadhaarRows, applyRead, chequeRows, panRows } from "../documentReads";
+import { storedRead } from "../autoVerify";
 
-// Reads one identity document in the browser and offers its values for
-// review. Nothing leaves the browser and nothing reaches the form until
-// HR applies selected rows; the file itself isn't kept (attach a copy
-// under Joining documents if it should be stored).
+// Reads one document in the browser and hands what it said to onRead(kind,
+// read); the page fills and verifies the fields (autoVerify.js). Nothing
+// leaves the browser; the file itself isn't kept (attach a copy under
+// Joining documents if it should be stored).
 //
 // Aadhaar: the Secure QR first (UIDAI's signed data, more reliable than
 // OCR); OCR of the printed text only if no QR is found. Only the last 4
 // digits of the number are ever kept.
 
 const KINDS = {
-  aadhaar: { title: "Read the Aadhaar card", prompt: "Drop the Aadhaar card (front, or the QR side)", rows: aadhaarRows, extract: extractAadhaarFields },
-  pan: { title: "Read the PAN card", prompt: "Drop the PAN card", rows: panRows, extract: extractPanFields },
-  cheque: { title: "Read a cancelled cheque", prompt: "Drop the cancelled cheque", rows: chequeRows, extract: extractChequeFields },
+  aadhaar: { title: "Aadhaar card", prompt: "Drop the Aadhaar card (front, or the QR side)", extract: extractAadhaarFields },
+  pan: { title: "PAN card", prompt: "Drop the PAN card", extract: extractPanFields },
+  cheque: { title: "Cancelled cheque", prompt: "Drop the cancelled cheque", extract: extractChequeFields },
 };
 
 const SOURCE_LABELS = {
@@ -32,7 +31,7 @@ const SOURCE_LABELS = {
   ocr: "Read from the printed text (check each value)",
 };
 
-export default function DocumentReader({ kind, form, onApply }) {
+export default function DocumentReader({ kind, onRead }) {
   const config = KINDS[kind];
   const ocr = useOcr();
   const [file, setFile] = useState(null);
@@ -61,6 +60,7 @@ export default function DocumentReader({ kind, form, onApply }) {
         const decoded = qrText ? await decodeAadhaarQrText(qrText) : null;
         if (decoded) {
           setRead(decoded);
+          onRead(kind, storedRead(kind, decoded));
           setStep("review");
           return;
         }
@@ -76,11 +76,12 @@ export default function DocumentReader({ kind, form, onApply }) {
       setStep("error");
       return;
     }
-    setRead(config.extract(text));
+    const extracted = config.extract(text);
+    setRead(extracted);
+    onRead(kind, storedRead(kind, extracted));
     setStep("review");
   };
 
-  const rows = read ? config.rows(read, form) : [];
 
   return (
     <div className="space-y-3">
@@ -111,17 +112,9 @@ export default function DocumentReader({ kind, form, onApply }) {
       )}
 
       {step === "review" && (
-        <OcrReviewTable
-          key={rows.map((row) => row.extracted).join("|")}
-          rows={rows}
-          sourceLabel={kind === "aadhaar" ? SOURCE_LABELS[read?.source] : "Read from the printed text (check each value)"}
-          note="Nothing is saved until you apply. The full Aadhaar number is never kept."
-          onDiscard={reset}
-          onApply={(selected) => {
-            onApply(applyRead(form, kind, read, selected));
-            reset();
-          }}
-        />
+        <p role="status" className="text-xs text-slate-600">
+          {kind === "aadhaar" ? SOURCE_LABELS[read?.source] : "Read from the printed text"}. The values are below.
+        </p>
       )}
     </div>
   );
