@@ -266,6 +266,7 @@ const saveOrConflict = async (work) => {
 };
 
 const POPULATE_COMPANY = { path: "company", select: "name" };
+const POPULATE_LOCATIONS = { path: "locations", select: "name" };
 
 const yearRange = (year) => ({ $gte: `${year}-01-01`, $lte: `${year}-12-31` });
 
@@ -291,12 +292,12 @@ export const listHolidays = async ({ user, employee, query = {} }) => {
     else if (status === "inactive") filter.isActive = false;
     else if (status !== "all") throw httpError(400, "Status must be active, inactive or all.");
 
-    let items = await Holiday.find(filter).populate(POPULATE_COMPANY).sort({ date: 1, name: 1 }).lean();
+    let items = await Holiday.find(filter).populate(POPULATE_COMPANY).populate(POPULATE_LOCATIONS).sort({ date: 1, name: 1 }).lean();
     // Filtered by company: show each matching group with all its companies.
     const groupIds = filter.company ? [...new Set(items.map((item) => item.groupId).filter(Boolean).map(String))] : [];
     if (groupIds.length) {
       const { company: _company, ...rest } = filter;
-      const members = await Holiday.find({ ...rest, groupId: { $in: groupIds } }).populate(POPULATE_COMPANY).lean();
+      const members = await Holiday.find({ ...rest, groupId: { $in: groupIds } }).populate(POPULATE_COMPANY).populate(POPULATE_LOCATIONS).lean();
       const seen = new Set(items.map((item) => String(item._id)));
       items = [...items, ...members.filter((item) => !seen.has(String(item._id)))].sort(
         (a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)
@@ -314,7 +315,7 @@ export const listHolidays = async ({ user, employee, query = {} }) => {
       isActive: true,
       $or: [{ company: employee.company }, { company: null }],
     })
-      .populate(POPULATE_COMPANY)
+      .populate(POPULATE_COMPANY).populate(POPULATE_LOCATIONS)
       .sort({ date: 1, name: 1 })
       .lean(),
     OptionalHolidayChoice.find({ employee: employee._id, year, status: "Chosen" }).select("holiday").lean(),
@@ -423,7 +424,7 @@ export const createHoliday = async (body, userId) => {
     await assertCompany(values.company);
     await assertLocationsOf(values.company, values.locations);
     const holiday = await saveOrConflict(() => Holiday.create({ ...values, createdBy: userId, updatedBy: userId }));
-    return { status: 201, body: await Holiday.findById(holiday._id).populate(POPULATE_COMPANY).lean() };
+    return { status: 201, body: await Holiday.findById(holiday._id).populate(POPULATE_COMPANY).populate(POPULATE_LOCATIONS).lean() };
   }
 
   const values = validateGroupInput(body, error);
@@ -460,7 +461,7 @@ export const createHoliday = async (body, userId) => {
   }
 
   const created = createdIds.length
-    ? await Holiday.find({ _id: { $in: createdIds } }).populate(POPULATE_COMPANY).sort({ name: 1 }).lean()
+    ? await Holiday.find({ _id: { $in: createdIds } }).populate(POPULATE_COMPANY).populate(POPULATE_LOCATIONS).sort({ name: 1 }).lean()
     : [];
   const skipped = plan.skipped.map((item) => ({
     company: { _id: item.company, name: companies.get(String(item.company))?.name || "" },
@@ -514,7 +515,7 @@ export const updateHoliday = async (id, body, userId, scopeValue) => {
   const inGroup = holiday.groupId ? await Holiday.countDocuments({ groupId: holiday.groupId }) : 0;
   Object.assign(holiday, values, { updatedBy: userId }, inGroup > 1 ? { groupId: null } : {});
   await saveOrConflict(() => holiday.save());
-  return Holiday.findById(holiday._id).populate(POPULATE_COMPANY).lean();
+  return Holiday.findById(holiday._id).populate(POPULATE_COMPANY).populate(POPULATE_LOCATIONS).lean();
 };
 
 const updateGroup = async (holiday, body, userId) => {
@@ -552,7 +553,7 @@ const updateGroup = async (holiday, body, userId) => {
   } finally {
     await session.endSession();
   }
-  const members = await Holiday.find({ groupId: holiday.groupId }).populate(POPULATE_COMPANY).lean();
+  const members = await Holiday.find({ groupId: holiday.groupId }).populate(POPULATE_COMPANY).populate(POPULATE_LOCATIONS).lean();
   return { ...groupHolidays(members)[0], updatedCount };
 };
 

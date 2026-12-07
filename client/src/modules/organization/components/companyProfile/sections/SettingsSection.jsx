@@ -34,11 +34,13 @@ const fromCompany = (company) => ({
   language: company.language || "en",
   workingDays: Array.isArray(company.workingDays) ? [...company.workingDays].map(Number) : [1, 2, 3, 4, 5, 6],
   description: company.description || "",
+  optionalHolidaysPerYear: Number.isInteger(company.optionalHolidaysPerYear) ? company.optionalHolidaysPerYear : 2,
   // [{ key, label, active }]; a new row has no key until saved.
   bankAccountPurposes: purposesOf(company),
 });
 
 const MAX_PURPOSES = 30;
+const QUOTA_OPTIONS = Array.from({ length: 31 }, (_, value) => ({ value, label: String(value) }));
 
 const sameDays = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 
@@ -174,6 +176,19 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             value={values.workingDays}
             error={errors.workingDays}
             onChange={setField}
+          />
+          <FormField
+            field={{
+              name: "optionalHolidaysPerYear",
+              label: "Optional holidays per year",
+              kind: "select",
+              required: true,
+              options: QUOTA_OPTIONS,
+              hint: "How many optional holidays each employee may choose in a calendar year. 0 turns them off.",
+            }}
+            value={values.optionalHolidaysPerYear}
+            error={errors.optionalHolidaysPerYear}
+            onChange={(name, value) => setField(name, Number(value))}
           />
           <FormField
             field={{ name: "description", label: "Company description", kind: "textarea", maxLength: 2000, rows: 3 }}

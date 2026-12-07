@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, List, Pencil, Plus, Trash2, X } from "lucide-react";
 
 import api, { errMsg } from "../api";
 import Alert from "../components/shared/Alert";
@@ -7,17 +7,22 @@ import StatusBadge from "../components/shared/StatusBadge";
 import DataTable from "../components/form/DataTable";
 import FormField, { FieldGrid } from "../components/form/FormField";
 import InfoBanner from "../components/form/InfoBanner";
+import HolidayCalendar from "../components/holidays/HolidayCalendar";
 import { GST_STATE_CODES } from "../modules/organization/utils/companyValidators.js";
 import { listCompanies } from "../modules/organization/services/organizationService";
+import { listLocations } from "../modules/organization/services/locationService";
 
 // Holidays. HR (holiday.manage) adds a holiday for one or several companies
 // at once (one record per company, sharing a group), optionally limited to
-// states (matched to each employee's Location state). A company that
-// already has a clashing holiday that day is skipped, and the page says
-// which. Edit and delete on a grouped holiday ask: only one company, or the
-// whole group. Everyone else sees the holidays that apply to them.
+// states (matched to each employee's Location state) or, for one company,
+// to some of its locations. A company that already has a clashing holiday
+// that day is skipped, and the page says which. Edit and delete on a
+// grouped holiday ask: only one company, or the whole group. Everyone else
+// sees the holidays that apply to them, and chooses optional ones up to
+// their company's yearly quota; HR do the same under "My holidays". A list
+// or a calendar of the year.
 
-const TYPES = ["Company", "National", "State", "Other"];
+const TYPES = ["Company", "National", "State", "Festival", "Optional", "Other"];
 const COMPANY_NOUN = { one: "company", many: "companies" };
 
 // State names for the "applies to" chips (GST state list, without the
@@ -32,6 +37,7 @@ const emptyForm = (companyIds = []) => ({
   type: "Company",
   companyIds,
   states: [],
+  locations: [],
   description: "",
   isActive: true,
 });
@@ -212,22 +218,31 @@ export default function Holidays() {
   const [asking, setAsking] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const key = `${year}|${companyFilter}|${reload}`;
+  // "list" | "calendar"
+  const [view, setView] = useState("list");
+  // A holiday manager looking at their own holidays (to choose optional ones).
+  const [mine, setMine] = useState(false);
+  // Locations of the one company the editor is for: { company, options }.
+  const [locationOptions, setLocationOptions] = useState({ company: "", options: [] });
+
+  const key = `${year}|${companyFilter}|${mine}|${reload}`;
   const loading = loadedKey !== key;
-  const canManage = Boolean(data?.canManage);
+  const isHolidayManager = Boolean(data?.canManage);
+  const canManage = isHolidayManager && !mine;
   const today = todayIst();
 
   useEffect(() => {
     let ignore = false;
+    const params = { year, ...(companyFilter && !mine ? { company: companyFilter } : {}), ...(mine ? { view: "mine" } : {}) };
     api
-      .get("/holidays", { params: { year, ...(companyFilter ? { company: companyFilter } : {}) } })
+      .get("/holidays", { params })
       .then((response) => !ignore && setData(response.data))
       .catch((error) => !ignore && setMsg({ type: "error", text: errMsg(error) }))
       .finally(() => !ignore && setLoadedKey(key));
     return () => {
       ignore = true;
     };
-  }, [year, companyFilter, key]);
+  }, [year, companyFilter, mine, key]);
 
   // Companies for the filter and the form (holiday managers only).
   useEffect(() => {
@@ -242,7 +257,12 @@ export default function Holidays() {
   }, [canManage]);
 
   const items = useMemo(() => data?.items || [], [data]);
-  const nextHoliday = items.find((item) => item.isActive !== false && item.date >= today);
+  // An optional holiday is a day off only once chosen (in one's own view).
+  const nextHoliday = items.find(
+    (item) => item.isActive !== false && item.date >= today && (canManage || item.type !== "Optional" || item.chosen)
+  );
+  const hasOptional = items.some((item) => item.type === "Optional");
+  const quota = data?.optional || { quota: 0, used: 0 };
   const companyOptions = companies.map((company) => ({ value: company._id, label: company.name }));
   // Only active companies can be picked (the server checks too).
   const activeCompanies = companies.filter((company) => company.isActive !== false);
@@ -259,6 +279,7 @@ export default function Holidays() {
     date: item.date,
     type: item.type || "Company",
     states: item.states || [],
+    locations: (item.locations || []).map((location) => String(location?._id || location)),
     description: item.description || "",
     isActive: item.isActive !== false,
   });
@@ -333,6 +354,53 @@ export default function Holidays() {
     }
   };
 
+  // The one company whose locations the editor can offer, or "".
+  const locationCompany = !editor
+    ? ""
+    : !editor.id
+      ? editor.values.companyIds.length === 1
+        ? editor.values.companyIds[0]
+        : ""
+      : editor.scope === "group"
+        ? editor.groupCompanies?.length === 1
+          ? String(editor.groupCompanies[0]._id)
+          : ""
+        : editor.values.company || "";
+
+  useEffect(() => {
+    if (!locationCompany || locationOptions.company === locationCompany) return undefined;
+    let ignore = false;
+    listLocations({ company: locationCompany, status: "active" })
+      .then((items) => {
+        if (!ignore) setLocationOptions({ company: locationCompany, options: items.map((item) => ({ value: String(item._id), label: item.name })) });
+      })
+      .catch(() => !ignore && setLocationOptions({ company: locationCompany, options: [] }));
+    return () => {
+      ignore = true;
+    };
+  }, [locationCompany, locationOptions.company]);
+
+  // Choose or withdraw one's own optional holiday.
+  const toggleChoice = async (item) => {
+    if (busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      if (item.chosen) {
+        await api.delete(`/holidays/${item._id}/choose`);
+        setMsg({ type: "success", text: `${item.name} withdrawn; it is a working day for you again.` });
+      } else {
+        await api.post(`/holidays/${item._id}/choose`);
+        setMsg({ type: "success", text: `${item.name} (${formatDate(item.date)}) is now a holiday for you.` });
+      }
+      setReload((value) => value + 1);
+    } catch (error) {
+      setMsg({ type: "error", text: errMsg(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (item, scope, holidayId) => {
     if (busy) return;
     setBusy(true);
@@ -383,18 +451,56 @@ export default function Holidays() {
         </div>
       ),
     },
-    { key: "type", header: "Type", render: (item) => item.type || "Company" },
+    {
+      key: "type",
+      header: "Type",
+      render: (item) =>
+        item.type === "Optional" && !canManage ? (
+          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+            Optional{item.chosen ? " · chosen" : ""}
+          </span>
+        ) : (
+          item.type || "Company"
+        ),
+    },
     ...(canManage ? [{ key: "company", header: "Companies", render: (item) => <CompanyChips companies={rowCompanies(item)} /> }] : []),
     {
       key: "states",
       header: "Applies to",
-      render: (item) =>
-        item.states?.length ? (
-          <span className="block max-w-[16rem] whitespace-normal text-slate-700">{item.states.join(", ")}</span>
+      render: (item) => {
+        const limits = [...(item.states || []), ...(item.locations || []).map((location) => location?.name).filter(Boolean)];
+        return limits.length ? (
+          <span className="block max-w-[16rem] whitespace-normal text-slate-700">{limits.join(", ")}</span>
         ) : (
           <span className="text-slate-500">All locations</span>
-        ),
+        );
+      },
     },
+    ...(!canManage && hasOptional
+      ? [
+          {
+            key: "choice",
+            header: "Your choice",
+            render: (item) => {
+              if (item.type !== "Optional") return <span className="text-slate-400">—</span>;
+              const passed = item.chosen ? item.date <= today : item.date < today;
+              if (passed) return <span className="text-slate-500">{item.chosen ? "Taken" : "Not taken"}</span>;
+              const full = !item.chosen && quota.used >= quota.quota;
+              return (
+                <button
+                  type="button"
+                  className={item.chosen ? "btn-secondary h-9 text-sm" : "btn-primary h-9 text-sm"}
+                  onClick={() => toggleChoice(item)}
+                  disabled={busy || full}
+                  title={full ? "You have used this year's optional holidays." : undefined}
+                >
+                  {item.chosen ? "Withdraw" : "Take this day off"}
+                </button>
+              );
+            },
+          },
+        ]
+      : []),
     ...(canManage
       ? [
           {
@@ -455,12 +561,51 @@ export default function Holidays() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Holidays</h1>
           <p className="mt-1 text-sm text-slate-500">
             {canManage
-              ? "Holidays per company; add one for several companies at once. Limit one to states to apply it only to employees whose location is in those states."
-              : "Holidays that apply to you. They don't count as working days for attendance or leave."}
+              ? "Holidays per company; add one for several companies at once. Limit one to states or locations to apply it only to employees working there. Optional holidays are days off only for employees who choose them."
+              : "Holidays that apply to you. They don't count as working days for attendance or leave. Optional holidays count only once you choose them."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isHolidayManager && (
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="group" aria-label="Whose holidays">
+              {[
+                [false, "All companies"],
+                [true, "My holidays"],
+              ].map(([value, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={mine === value}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-medium ${mine === value ? "bg-indigo-600 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                  onClick={() => {
+                    setEditor(null);
+                    setMine(value);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm" role="group" aria-label="View">
+            {[
+              ["list", "List", List],
+              ["calendar", "Calendar", CalendarDays],
+            ].map(([value, label, Icon]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={view === value}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${
+                  view === value ? "bg-indigo-600 text-white" : "text-slate-600 hover:text-slate-900"
+                }`}
+                onClick={() => setView(value)}
+              >
+                <Icon size={14} aria-hidden="true" /> {label}
+              </button>
+            ))}
+          </div>
           <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white shadow-sm">
             <button type="button" className="p-2.5 text-slate-600 hover:text-slate-900" aria-label="Previous year" onClick={() => setYear(year - 1)}>
               <ChevronLeft size={16} aria-hidden="true" />
@@ -496,6 +641,12 @@ export default function Holidays() {
             <>
               {" "}
               Next: <strong>{nextHoliday.name}</strong> on {formatDate(nextHoliday.date)}.
+            </>
+          )}
+          {hasOptional && (
+            <>
+              {" "}
+              Optional holidays chosen for {year}: <strong>{quota.used}</strong> of {quota.quota}. You can withdraw one until the day before.
             </>
           )}
         </InfoBanner>
@@ -589,6 +740,37 @@ export default function Holidays() {
               error={editor.errors.states}
               onChange={setValue}
             />
+            {locationCompany ? (
+              <FormField
+                field={{
+                  name: "locations",
+                  label: "Applies to locations",
+                  kind: "multiselect",
+                  fullWidth: true,
+                  options: locationCompany === locationOptions.company ? locationOptions.options : [],
+                  noun: { one: "location", many: "locations" },
+                  placeholder: "All locations",
+                  searchPlaceholder: "Search locations…",
+                  hint: editor.values.locations.length
+                    ? "Employees at these locations get this holiday, as well as those in the states above."
+                    : "None selected: the states above decide, or every location if no state is picked.",
+                }}
+                value={editor.values.locations}
+                error={editor.errors.locations}
+                onChange={setValue}
+              />
+            ) : (
+              editor.values.locations.length > 0 && (
+                <p className="text-xs text-amber-700 sm:col-span-2">
+                  This holiday is limited to locations, which works only for one company. Pick one company, or remove the locations by editing it on its own.
+                </p>
+              )
+            )}
+            {editor.values.type === "Optional" && (
+              <p className="text-xs text-slate-500 sm:col-span-2">
+                Optional: a working day unless an employee chooses it, up to their company&apos;s yearly limit (Company settings).
+              </p>
+            )}
             <FormField
               field={{ name: "description", label: "Description", kind: "textarea", fullWidth: true, maxLength: 500, rows: 2 }}
               value={editor.values.description}
@@ -639,13 +821,19 @@ export default function Holidays() {
             </label>
           )}
         </div>
-        <DataTable
-          caption={`Holidays in ${year}`}
-          columns={columns}
-          rows={items}
-          loading={loading && !data}
-          emptyMessage={canManage ? "No holidays for this year yet. Add the first one." : "No holidays for this year."}
-        />
+        {view === "calendar" ? (
+          <div className="px-6 pb-6">
+            <HolidayCalendar year={year} items={items} today={today} />
+          </div>
+        ) : (
+          <DataTable
+            caption={`Holidays in ${year}`}
+            columns={columns}
+            rows={items}
+            loading={loading && !data}
+            emptyMessage={canManage ? "No holidays for this year yet. Add the first one." : "No holidays for this year."}
+          />
+        )}
       </section>
     </div>
   );
