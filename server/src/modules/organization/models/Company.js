@@ -191,6 +191,12 @@ const companySchema = new mongoose.Schema(
       type: [{ _id: false, key: String, label: String, active: { type: Boolean, default: true } }],
       default: undefined,
     },
+    // Exit clearance checklist (employees/services/exitClearanceRules.js);
+    // unset: the defaults (IT, Finance, Admin, Manager, HR).
+    exitClearanceItems: {
+      type: [{ _id: false, key: String, label: String, active: { type: Boolean, default: true } }],
+      default: undefined,
+    },
     // Set on the first Settings save; until then the section is "not started"
     // even though its fields have defaults.
     settingsSavedAt: { type: Date, default: null },

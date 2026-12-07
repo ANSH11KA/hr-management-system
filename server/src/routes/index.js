@@ -168,6 +168,13 @@ r.post("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycleAction
 r.get("/employees/:id/history", protect, requirePermission("employee.update"), emp.history);
 r.post("/employees/:id/corrections", protect, requirePermission("employee.correct"), emp.correct);
 
+// Exit clearance (HR with employee.clearance.manage; a reporting manager
+// sees their report's and clears the handover item: checked in the service)
+const seesClearance = requireAnyPermission("employee.clearance.manage", "employee.read");
+r.get("/employees/:id/clearance", protect, seesClearance, emp.clearance);
+r.post("/employees/:id/clearance", protect, requirePermission("employee.clearance.manage"), emp.startClearance);
+r.patch("/employees/:id/clearance/items/:key", protect, seesClearance, emp.setClearanceItemStatus);
+
 // =====================================
 // ATTENDANCE MANAGEMENT
 // =====================================

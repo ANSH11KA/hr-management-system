@@ -23,6 +23,7 @@ import {
 } from "./companyProfileService.js";
 import { diffEntries, writeAudit } from "./companyAuditService.js";
 import { normaliseBankPurposes, purposesOf } from "../utils/bankPurposes.js";
+import { clearanceItemsOf, normaliseClearanceItems } from "../../employees/services/exitClearanceRules.js";
 import { checkAs } from "../../../shared/validation/fieldRules.js";
 import { aadhaarLast4From, maskAadhaar } from "../../employees/utils/aadhaar.js";
 import { dscSecretsConfigured } from "../../../shared/utils/dscSecret.js";
@@ -333,6 +334,7 @@ const SETTINGS_FIELDS = [
   "description",
   "bankAccountPurposes",
   "optionalHolidaysPerYear",
+  "exitClearanceItems",
 ];
 
 const isIndia = (country) => /^(india|in|ind)$/i.test(String(country || "").trim());
@@ -410,6 +412,12 @@ export const saveSettingsSection = async (companyId, body = {}, userId) => {
     Object.assign(errors, purposes.errors);
     values.bankAccountPurposes = purposes.values;
   }
+  // Exit clearance checklist: likewise only when sent.
+  if (body.exitClearanceItems !== undefined) {
+    const items = normaliseClearanceItems(body.exitClearanceItems, clearanceItemsOf(company));
+    Object.assign(errors, items.errors);
+    values.exitClearanceItems = items.values;
+  }
   if (Object.keys(errors).length) throw fieldErrors(errors);
 
   const before = snapshot(company, SETTINGS_FIELDS);
@@ -427,10 +435,12 @@ export const saveSettingsSection = async (companyId, body = {}, userId) => {
         ...before,
         workingDays: [...(before.workingDays || [])],
         bankAccountPurposes: purposesOf({ bankAccountPurposes: before.bankAccountPurposes }).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
+        exitClearanceItems: clearanceItemsOf({ exitClearanceItems: before.exitClearanceItems }).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
       },
       after: {
         ...snapshot(company, SETTINGS_FIELDS),
         bankAccountPurposes: purposesOf(company).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
+        exitClearanceItems: clearanceItemsOf(company).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
       },
       fields: SETTINGS_FIELDS,
     })

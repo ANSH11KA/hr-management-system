@@ -4,9 +4,13 @@ import Employee from "../models/Employee.js";
 import User from "../../users/models/User.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { lifecycleView, planLifecycleAction } from "./lifecycleRules.js";
+import { assertClearedForExit } from "./exitClearanceRules.js";
+import { cancelClearance, clearanceForExit, completeClearance, startClearance } from "./exitClearanceService.js";
 
 // HR lifecycle actions (rules in lifecycleRules.js). An action and its
-// effect on the login (exit deactivates it) are written together.
+// effect on the login (exit deactivates it) and on the exit clearance
+// (opened with the notice, cancelled with it, closed by the exit; the
+// exit needs it complete or an override reason) are written together.
 
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
@@ -35,7 +39,7 @@ export const applyLifecycleAction = async (id, body, actingUser) => {
   let view;
   try {
     await session.withTransaction(async () => {
-      const employee = await Employee.findById(id).select(FIELDS).session(session).lean();
+      const employee = await Employee.findById(id).select(`${FIELDS} company`).session(session).lean();
       if (!employee) throw httpError(404, "Employee not found.");
       if (String(employee.user) === String(actingUser._id)) {
         throw httpError(400, "You can't change your own employment lifecycle.");
@@ -48,6 +52,16 @@ export const applyLifecycleAction = async (id, body, actingUser) => {
         userId: actingUser._id,
       });
 
+      // The exit needs a complete clearance, or HR's reason for skipping it.
+      let override = "";
+      if (body.action === "exit") {
+        ({ override } = assertClearedForExit({
+          view: await clearanceForExit(employee._id, session),
+          overrideReason: body.clearanceOverride,
+        }));
+        if (override) history.reason = `${history.reason ? `${history.reason}. ` : ""}Clearance skipped: ${override}`.slice(0, 1000);
+      }
+
       const updated = await Employee.findOneAndUpdate(
         // Guards against two HR users acting at once.
         { _id: employee._id, employmentStatus: employee.employmentStatus, "employment.stage": employee.employment?.stage ?? null },
@@ -58,6 +72,13 @@ export const applyLifecycleAction = async (id, body, actingUser) => {
 
       if (userActive !== undefined) {
         await User.updateOne({ _id: employee.user }, { $set: { isActive: userActive } }, { session });
+      }
+
+      // Exit clearance follows the notice.
+      if (body.action === "start_notice") await startClearance({ employee, userId: actingUser._id, session });
+      if (body.action === "withdraw_notice") await cancelClearance({ employeeId: employee._id, userId: actingUser._id, session });
+      if (body.action === "exit") {
+        await completeClearance({ employeeId: employee._id, userId: actingUser._id, overrideReason: override, session });
       }
 
       view = lifecycleView(asPlain(updated));

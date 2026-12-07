@@ -28,6 +28,7 @@ import {
 import { createInvite, unusablePasswordHash } from "../../users/services/inviteService.js";
 import { applyLifecycleAction, getLifecycle } from "../services/lifecycleService.js";
 import { getEmployeeHistory } from "../services/employeeHistoryService.js";
+import { getEmployeeClearance, setClearanceItem, startEmployeeClearance } from "../services/exitClearanceService.js";
 import { lockedFieldChanges, lockedFieldsMessage } from "../utils/employeeOrgLock.js";
 import { correctEmployeeAssignment } from "../../organization/services/employeeTransferService.js";
 import { initialEmployment } from "../services/lifecycleRules.js";
@@ -1128,6 +1129,20 @@ export const lifecycle = wrap(async (req, res) => {
 
 export const lifecycleAction = wrap(async (req, res) => {
   res.json(await applyLifecycleAction(req.params.id, req.body, req.user));
+});
+
+// Exit clearance: GET, POST (HR starts one), PATCH an item. HR, or the
+// reporting manager for the handover item.
+export const clearance = wrap(async (req, res) => {
+  res.json(await getEmployeeClearance(req.params.id, req.user, req.employee));
+});
+
+export const startClearance = wrap(async (req, res) => {
+  res.status(201).json(await startEmployeeClearance(req.params.id, req.user, req.employee));
+});
+
+export const setClearanceItemStatus = wrap(async (req, res) => {
+  res.json(await setClearanceItem(req.params.id, req.params.key, req.body, req.user, req.employee));
 });
 
 // GET /employees/:id/history: transfers, promotions, corrections and
