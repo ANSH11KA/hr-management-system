@@ -4,7 +4,9 @@
 //                0 = Sun ... 6 = Sat, set in Company Profile > Settings);
 //                RULES.WEEKLY_OFF_DAYS when the employee has no company
 //   holidays     active Holiday records of the employee's company, either
-//                company-wide or for the state of the employee's Location
+//                company-wide or limited to the employee's Location or its
+//                state; an optional holiday only once the employee chose
+//                it (OptionalHolidayChoice)
 //
 // The pure part (makeCalendar and helpers) has no database access and is
 // what attendance, leave and the tests use. loadCalendar / loadEmployeeCalendar
@@ -12,7 +14,8 @@
 
 import Company from "../../organization/models/Company.js";
 import Location from "../../organization/models/Location.js";
-import Holiday from "../models/Holiday.js";
+import Holiday, { OPTIONAL_HOLIDAY_TYPE } from "../models/Holiday.js";
+import OptionalHolidayChoice from "../models/OptionalHolidayChoice.js";
 import { RULES, addDays } from "../../../shared/utils/rules.js";
 import { dayOfWeek } from "../../../shared/utils/time.js";
 
@@ -79,22 +82,32 @@ export const countWorkingDays = (calendar, from, to) => {
 
 const normaliseState = (value) => String(value || "").trim().toLowerCase();
 
-// Whether a holiday applies to an employee of `companyId` working in
-// `state`. Pure.
+const idOf = (value) => String(value?._id || value || "");
+
+// Whether a holiday applies to an employee of `companyId` at location
+// `locationId` in `state`. Pure.
+//   - an optional holiday only when its id is in `chosen` (a Set of the
+//     employee's chosen holiday ids), unless includeOptional (lists that
+//     offer it to choose);
 //   - a holiday without a company (created before holidays were scoped)
 //     applies to everyone;
-//   - otherwise the company must match, and if `states` is set the
-//     employee's location state must be one of them (ignoring case). An
-//     employee with no location state gets only company-wide holidays.
-export const holidayApplies = (holiday, { companyId = null, state = "" } = {}) => {
+//   - otherwise the company must match; with no states and no locations it
+//     applies company-wide, else the employee's location must be one of
+//     `locations` or its state one of `states` (ignoring case). An employee
+//     with no location gets only company-wide holidays.
+export const holidayApplies = (
+  holiday,
+  { companyId = null, state = "", locationId = null, chosen = null, includeOptional = false } = {}
+) => {
+  if (holiday?.type === OPTIONAL_HOLIDAY_TYPE && !includeOptional && !chosen?.has(idOf(holiday._id))) return false;
   if (!holiday?.company) return true;
-  if (!companyId || String(holiday.company?._id || holiday.company) !== String(companyId)) return false;
+  if (!companyId || idOf(holiday.company) !== String(companyId)) return false;
   const states = (holiday.states || []).map(normaliseState).filter(Boolean);
-  if (states.length === 0) return true;
-  return states.includes(normaliseState(state));
+  const locations = (holiday.locations || []).map(idOf).filter(Boolean);
+  if (states.length === 0 && locations.length === 0) return true;
+  if (locationId && locations.includes(idOf(locationId))) return true;
+  return Boolean(state) && states.includes(normaliseState(state));
 };
-
-const idOf = (value) => String(value?._id || value || "");
 
 // --------------------------------------------------
 // Loading
@@ -107,7 +120,7 @@ export const loadHolidays = async ({ companyIds = [], from, to, session = null }
     date: { $gte: from, $lte: to },
     $or: [{ company: { $in: companyIds.filter(Boolean) } }, { company: null }, { company: { $exists: false } }],
   })
-    .select("company date name type states")
+    .select("company date name type states locations")
     .session(session)
     .lean();
 
@@ -118,24 +131,53 @@ const locationStates = async (locationIds, session = null) => {
   return new Map(locations.map((location) => [String(location._id), location.address?.state || ""]));
 };
 
-// Calendar for a company (or none) and location state over [from, to].
-export const loadCalendar = async ({ companyId = null, state = "", from, to, session = null }) => {
-  const [company, holidays] = await Promise.all([
-    companyId ? Company.findById(companyId).select("workingDays").session(session).lean() : null,
-    loadHolidays({ companyIds: [companyId], from, to, session }),
+// Optional holidays chosen in [from, to]: Map(employeeId -> Set(holidayId)).
+export const loadChosenHolidays = async (employeeIds, { from, to, session = null }) => {
+  const ids = [...new Set(employeeIds.map(idOf).filter(Boolean))];
+  const chosen = new Map(ids.map((id) => [id, new Set()]));
+  if (!ids.length) return chosen;
+  const choices = await OptionalHolidayChoice.find({ employee: { $in: ids }, status: "Chosen", date: { $gte: from, $lte: to } })
+    .select("employee holiday")
+    .session(session)
+    .lean();
+  for (const choice of choices) chosen.get(idOf(choice.employee))?.add(idOf(choice.holiday));
+  return chosen;
+};
+
+// Runs the loaders in parallel, or one after another inside a transaction
+// (its operations can't run in parallel: MongoDB refuses to start it
+// twice).
+const inOrderIfSession = async (session, loaders) => {
+  if (!session) return Promise.all(loaders.map((load) => load()));
+  const results = [];
+  for (const load of loaders) results.push(await load());
+  return results;
+};
+
+// Calendar for a company (or none), location and its state over [from, to].
+//   chosen: the employee's chosen optional holiday ids (Set)
+export const loadCalendar = async ({ companyId = null, state = "", locationId = null, chosen = null, from, to, session = null }) => {
+  const [company, holidays] = await inOrderIfSession(session, [
+    () => (companyId ? Company.findById(companyId).select("workingDays").session(session).lean() : null),
+    () => loadHolidays({ companyIds: [companyId], from, to, session }),
   ]);
   return makeCalendar({
     workingDays: workingDaysOf(company),
-    holidays: holidays.filter((holiday) => holidayApplies(holiday, { companyId, state })),
+    holidays: holidays.filter((holiday) => holidayApplies(holiday, { companyId, state, locationId, chosen })),
   });
 };
 
-// Calendar for an Employee document (uses .company and .locationId).
+// Calendar for an Employee document (uses ._id, .company and .locationId).
 export const loadEmployeeCalendar = async (employee, { from, to, session = null }) => {
-  const states = await locationStates([employee?.locationId], session);
+  const [states, chosen] = await inOrderIfSession(session, [
+    () => locationStates([employee?.locationId], session),
+    () => (employee?._id ? loadChosenHolidays([employee._id], { from, to, session }) : new Map()),
+  ]);
   return loadCalendar({
     companyId: idOf(employee?.company) || null,
     state: states.get(idOf(employee?.locationId)) || "",
+    locationId: idOf(employee?.locationId) || null,
+    chosen: chosen.get(idOf(employee?._id)) || null,
     from,
     to,
     session,
@@ -143,13 +185,17 @@ export const loadEmployeeCalendar = async (employee, { from, to, session = null 
 };
 
 // Calendars for several employees over the same range: Map(employeeId -> calendar).
-// Employees need .company and .locationId. Three queries in all.
+// Employees need ._id, .company and .locationId. Four queries in all.
 export const loadEmployeeCalendars = async (employees, { from, to }) => {
   const companyIds = [...new Set(employees.map((employee) => idOf(employee.company)).filter(Boolean))];
-  const [companies, holidays, states] = await Promise.all([
+  const [companies, holidays, states, chosenByEmployee] = await Promise.all([
     companyIds.length ? Company.find({ _id: { $in: companyIds } }).select("workingDays").lean() : [],
     loadHolidays({ companyIds, from, to }),
     locationStates(employees.map((employee) => employee.locationId)),
+    loadChosenHolidays(
+      employees.map((employee) => employee._id),
+      { from, to }
+    ),
   ]);
 
   const byCompany = new Map(companies.map((company) => [String(company._id), company]));
@@ -158,14 +204,16 @@ export const loadEmployeeCalendars = async (employees, { from, to }) => {
 
   for (const employee of employees) {
     const companyId = idOf(employee.company);
-    const state = states.get(idOf(employee.locationId)) || "";
-    const key = `${companyId}|${normaliseState(state)}`;
+    const locationId = idOf(employee.locationId) || null;
+    const state = states.get(locationId || "") || "";
+    const chosen = chosenByEmployee.get(idOf(employee._id)) || new Set();
+    const key = `${companyId}|${locationId}|${normaliseState(state)}|${[...chosen].sort().join(",")}`;
     if (!cache.has(key)) {
       cache.set(
         key,
         makeCalendar({
           workingDays: workingDaysOf(byCompany.get(companyId)),
-          holidays: holidays.filter((holiday) => holidayApplies(holiday, { companyId, state })),
+          holidays: holidays.filter((holiday) => holidayApplies(holiday, { companyId, state, locationId, chosen })),
         })
       );
     }

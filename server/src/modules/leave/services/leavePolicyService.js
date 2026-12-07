@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { leaveDates, recordLockedChange } from "../../payroll/services/lockedChanges.js";
 
 import Attendance from "../../attendance/models/Attendance.js";
 import Employee from "../../employees/models/Employee.js";
@@ -511,6 +512,7 @@ export const applyReevaluation = async (body = {}, user) => {
           await reverseAllocation(leave, { userId: user._id, session, description: "Re-evaluated by HR: LOP days paid from the balance." });
           await allocateRequest(leave, { requestedDays: leave.requestedDays, types, userId: user._id, session, description: "Re-evaluated by HR." });
           await leave.save({ session });
+          await recordLockedChange({ employee: leave.employee, dates: leaveDates(leave), source: "leave_reevaluation", sourceId: leave._id, reason: "LOP days paid from the leave balance", by: user._id }, session);
           const after = { paidDays: roundDays(leave.paidDays), unpaidDays: roundDays(leave.unpaidDays) };
           await LeaveAudit.create(
             [{ action: "leave_reevaluated", performedBy: user._id, employee: employeeId, leaveType: typeCodeOf(leave.leaveType), leaveRequest: leave._id, details: { before, after } }],
@@ -552,9 +554,23 @@ export const lopFeed = async (query = {}) => {
     filter._id = query.employeeId;
   }
   const employees = await Employee.find(filter).select(`${EMPLOYEE_FIELDS} company locationId`).populate("user", "name").sort({ employeeId: 1 }).lean();
-  if (!employees.length) return { month, today: todayStr(), rows: [] };
-  const ids = employees.map((employee) => employee._id);
+  const today = todayStr();
+  const lop = await lopRowsFor(employees, month, { today });
+  return {
+    month,
+    today,
+    rows: employees.map((employee) => ({ employee: employeeView(employee), ...lop.get(String(employee._id)) })),
+  };
+};
 
+// LOP for a list of employees and a month: Map(employeeId -> lopForMonth).
+// employees need joiningDate, employment.lastWorkingDate, company and
+// locationId (for their work calendars). Used by the feed and by payroll.
+export const lopRowsFor = async (employees, month, { today = todayStr() } = {}) => {
+  const out = new Map();
+  if (!employees.length) return out;
+  const { start, end } = monthBounds(month);
+  const ids = employees.map((employee) => employee._id);
   const [calendars, leaves, records] = await Promise.all([
     loadEmployeeCalendars(employees, { from: start, to: end }),
     LeaveRequest.find({
@@ -567,8 +583,6 @@ export const lopFeed = async (query = {}) => {
       .lean(),
     Attendance.find({ employee: { $in: ids }, date: { $gte: start, $lte: end } }).select("employee date status").lean(),
   ]);
-
-  const today = todayStr();
   const group = (items) => {
     const map = new Map();
     for (const item of items) {
@@ -580,27 +594,24 @@ export const lopFeed = async (query = {}) => {
   };
   const leavesBy = group(leaves);
   const recordsBy = group(records);
-
-  return {
-    month,
-    today,
-    rows: employees.map((employee) => {
-      const id = String(employee._id);
-      return {
-        employee: employeeView(employee),
-        ...lopForMonth({
-          month,
-          today,
-          joiningDate: employee.joiningDate,
-          lastWorkingDate: employee.employment?.lastWorkingDate || null,
-          calendar: calendars.get(id),
-          leaves: leavesBy.get(id) || [],
-          records: recordsBy.get(id) || [],
-        }),
-      };
-    }),
-  };
+  for (const employee of employees) {
+    const id = String(employee._id);
+    out.set(
+      id,
+      lopForMonth({
+        month,
+        today,
+        joiningDate: employee.joiningDate,
+        lastWorkingDate: employee.employment?.lastWorkingDate || null,
+        calendar: calendars.get(id),
+        leaves: leavesBy.get(id) || [],
+        records: recordsBy.get(id) || [],
+      })
+    );
+  }
+  return out;
 };
+
 
 // GET /leave-policy/audit (HR)
 export const listLeaveAudit = async (query = {}) => {

@@ -18,11 +18,21 @@ import * as lv from "../modules/leave/controllers/leave.js";
 import * as leavePolicy from "../modules/leave/controllers/leavePolicy.js";
 import * as task from "../modules/tasks/controllers/task.js";
 import * as taskAssignment from "../modules/tasks/controllers/taskAssignment.js";
+import * as taskDetail from "../modules/tasks/controllers/taskDetail.js";
+import * as darReview from "../modules/daily-reports/controllers/darReview.js";
 import * as payroll from "../modules/payroll/controllers/payroll.js";
+import * as payrollSettings from "../modules/payroll/controllers/payrollSettings.js";
+import * as salaryComponents from "../modules/payroll/controllers/salaryComponents.js";
+import * as statutoryRules from "../modules/payroll/controllers/statutoryRules.js";
+import * as salaryStructures from "../modules/payroll/controllers/salaryStructures.js";
+import * as payrollRuns from "../modules/payroll/controllers/payrollRuns.js";
+import * as payrollTds from "../modules/payroll/controllers/payrollTds.js";
+import * as payslips from "../modules/payroll/controllers/payslips.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
 import * as performance from "../modules/performance/controllers/performance.js";
+import * as perfCycle from "../modules/performance/controllers/performanceCycle.js";
 import * as teamHelpRequest from "../modules/tasks/controllers/teamHelpRequest.js";
 import * as organization from "../modules/organization/controllers/organization.js";
 import * as companyProfile from "../modules/organization/controllers/companyProfile.js";
@@ -35,8 +45,8 @@ import * as location from "../modules/organization/controllers/location.js";
 import * as employeeTransfer from "../modules/organization/controllers/employeeTransfer.js";
 import { requireAnyPermission, requirePermission } from "../middleware/permission.js";
 
-import { policyUpload } from "../middleware/policyUpload.js";
-import { dashboard } from "../modules/dashboard/controllers/dashboard.js";
+import { POLICY_UPLOAD_DIR } from "../modules/policies/services/policyService.js";
+import { dashboard, workDashboard } from "../modules/dashboard/controllers/dashboard.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
 
 const r = Router();
@@ -47,7 +57,6 @@ const r = Router();
 
 const admin = authorize("hr");
 const hrOnly = authorize("hr");
-const employeeOnly = authorize("employee");
 const managerOnly = authorize("manager");
 const managerOrEmployee = authorize("manager", "employee");
 const adminOrManager = authorize("hr", "manager");
@@ -57,8 +66,12 @@ const approveCompany = requirePermission("organization.company.approve");
 const companyDocumentUpload = createUpload({ subdir: companyProfile.COMPANY_DOCUMENT_DIR }).single("file");
 // Require employee profile for managers.
 // Admin accounts do not require an employee profile.
+// Leave readers and reviewers without organisation scope (leave.org.read)
+// act on their team, which needs their employee profile. From
+// permissions, not role names; the route's permission middleware runs
+// first and sets req.permissions.
 const requireManagerProfile = (req, res, next) => {
-  if (req.user?.role === "manager" && !req.employee) {
+  if (!(req.permissions || []).includes("leave.org.read") && !req.employee) {
     return res.status(403).json({
       message: "Manager employee profile not found. Please contact HR.",
     });
@@ -142,6 +155,14 @@ r.get(
   emp.downloadEmployeeDocument
 );
 
+// Who may be chosen as a reporting manager (employee forms, transfers)
+r.get(
+  "/employees/manager-options",
+  protect,
+  requireAnyPermission("employee.create", "employee.update", "organization.transfer.manage"),
+  emp.managerOptions
+);
+
 // Get individual employee (self, reports, HR)
 r.get(
   "/employees/:id",
@@ -162,6 +183,24 @@ r.patch(
 const manageLifecycle = requirePermission("employee.lifecycle.manage");
 r.get("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycle);
 r.post("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycleAction);
+
+// History (transfers, promotions, corrections, lifecycle): HR anyone's,
+// an employee their own, a manager their reports' (checked in the
+// service). And HR's "Correct a mistake" in the organization assignment.
+r.get(
+  "/employees/:id/history",
+  protect,
+  requireAnyPermission("employee.update", "employee.read", "employee.profile.read"),
+  emp.history
+);
+r.post("/employees/:id/corrections", protect, requirePermission("employee.correct"), emp.correct);
+
+// Exit clearance (HR with employee.clearance.manage; a reporting manager
+// sees their report's and clears the handover item: checked in the service)
+const seesClearance = requireAnyPermission("employee.clearance.manage", "employee.read");
+r.get("/employees/:id/clearance", protect, seesClearance, emp.clearance);
+r.post("/employees/:id/clearance", protect, requirePermission("employee.clearance.manage"), emp.startClearance);
+r.patch("/employees/:id/clearance/items/:key", protect, seesClearance, emp.setClearanceItemStatus);
 
 // =====================================
 // ATTENDANCE MANAGEMENT
@@ -204,6 +243,15 @@ r.get(
   att.listAll
 );
 
+// Monthly report (muster roll and totals), same scope as above
+r.get(
+  "/attendance/reports/monthly",
+  protect,
+  requireAnyPermission("attendance.org.read", "attendance.team.read"),
+  requireManagerProfile,
+  att.monthlyReport
+);
+
 // Start lunch break
 r.post(
   "/attendance/lunch-out",
@@ -231,6 +279,9 @@ r.patch("/attendance/regularisations/:id/cancel", protect, regulariseOwn, requir
 r.get("/attendance/regularisations", protect, reviewRegularisations, regularisation.list);
 r.patch("/attendance/regularisations/:id/review", protect, reviewRegularisations, regularisation.review);
 
+// HR enters a day for an employee (recorded as an approved regularisation)
+r.post("/attendance/manual-entries", protect, requirePermission("attendance.manual_entry"), regularisation.manualEntry);
+
 // =====================================
 // HOLIDAYS
 // =====================================
@@ -239,8 +290,16 @@ r.patch("/attendance/regularisations/:id/review", protect, reviewRegularisations
 // see those that apply to them.
 r.get("/holidays", protect, requirePermission("holiday.read"), holiday.list);
 
+// Choose / withdraw one's own optional holiday (Holiday.type "Optional")
+r.post("/holidays/:id/choose", protect, requirePermission("holiday.read"), requireEmployeeProfile, holiday.choose);
+r.delete("/holidays/:id/choose", protect, requirePermission("holiday.read"), requireEmployeeProfile, holiday.withdraw);
+
 // HR (holiday.manage)
 const manageHolidays = requirePermission("holiday.manage");
+// Transfers and promotions: organization.transfer.manage (HR by default).
+const manageTransfers = requirePermission("organization.transfer.manage");
+const manageAnnouncements = requirePermission("announcement.manage");
+const managePolicies = requirePermission("policy.manage");
 r.post("/holidays", protect, manageHolidays, holiday.create);
 r.put("/holidays/:id", protect, manageHolidays, holiday.update);
 r.delete("/holidays/:id", protect, manageHolidays, holiday.remove);
@@ -262,221 +321,111 @@ r.get("/shifts/:id/candidates", protect, manageShifts, shift.candidates);
 // TASK TEMPLATES
 // =====================================
 
-// Create predefined task template (Admin)
-r.post(
-  "/tasks",
-  protect,
-  admin,
-  task.createTask
-);
-
-// List predefined task templates (Manager / Employee)
-r.get(
-  "/tasks",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  task.listTasks
-);
-
-// Update predefined task template (Admin)
-r.put(
-  "/tasks/:id",
-  protect,
-  admin,
-  task.updateTask
-);
-
-// Deactivate predefined task template (Admin)
-r.patch(
-  "/tasks/:id/deactivate",
-  protect,
-  admin,
-  task.deactivateTask
-);
+// Templates: task.manage creates and edits them and sees them all; task.read
+// sees those for the user's department and designation.
+const manageTaskTemplates = requirePermission("task.manage");
+r.post("/tasks", protect, manageTaskTemplates, task.createTask);
+r.get("/tasks", protect, requireAnyPermission("task.read", "task.manage"), task.listTasks);
+r.put("/tasks/:id", protect, manageTaskTemplates, task.updateTask);
+r.patch("/tasks/:id/deactivate", protect, manageTaskTemplates, task.deactivateTask);
 
 // =====================================
 // EMPLOYEE TASK ASSIGNMENTS
 // =====================================
+// Scope (taskAssignmentRules): task_assignment.org.read everyone,
+// task_assignment.team.read own and the reporting tree, otherwise own
+// (and tasks the user helps on). Create: self-assign, or assign to
+// someone in scope.
+const readTasks = requireAnyPermission("task_assignment.read", "task_assignment.team.read", "task_assignment.org.read");
+const reviewTasks = requireAnyPermission("task_assignment.review");
+const progressTasks = requirePermission("task_assignment.progress");
 
-// Assign task to employee (Admin / Manager)
-// Create or assign task (Admin / Manager / Employee)
-r.post(
-  "/task-assignments",
-  protect,
-  authorize("hr", "manager", "employee"),
-  requireManagerProfile,
-  taskAssignment.createAssignment
-);
+r.post("/task-assignments", protect, requireAnyPermission("task_assignment.create"), taskAssignment.createAssignment);
+r.get("/task-assignments", protect, readTasks, taskAssignment.listAssignments);
 
-// List assigned tasks
-// Admin: All assignments
-// Manager: Direct and indirect reports
-// Employee: Own assignments
-r.get(
-  "/task-assignments",
-  protect,
-  requireManagerProfile,
-  taskAssignment.listAssignments
-);
+// Edit (title, description, priority, dates) and reopen a completed task:
+// the assigner only; a completed task can't be edited
+r.patch("/task-assignments/:id", protect, requireAnyPermission("task_assignment.create"), taskAssignment.editAssignment);
+r.patch("/task-assignments/:id/reopen", protect, requireAnyPermission("task_assignment.create"), taskAssignment.reopenAssignment);
+// Helpers added or removed directly by the assigner (people in their scope)
+r.post("/task-assignments/:id/helpers", protect, requireAnyPermission("task_assignment.create"), taskAssignment.addHelper);
+r.delete("/task-assignments/:id/helpers/:employeeId", protect, requireAnyPermission("task_assignment.create"), taskAssignment.removeHelper);
 
-// Update own task progress (Employee)
-r.patch(
-  "/task-assignments/:id/progress",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  taskAssignment.updateProgress
-);
+// One task with its history, comments and files (anyone who can see it);
+// comments by anyone who can see it; files by the assignee, a helper or
+// the assigner (not once completed), removed by whoever added them
+const taskAttachmentUpload = createUpload({ subdir: taskDetail.TASK_ATTACHMENT_DIR }).single("file");
+r.get("/task-assignments/:id", protect, readTasks, taskDetail.getAssignment);
+r.post("/task-assignments/:id/comments", protect, readTasks, taskDetail.addComment);
+r.post("/task-assignments/:id/attachments", protect, readTasks, taskAttachmentUpload, taskDetail.uploadAttachment);
+r.get("/task-assignments/:id/attachments/:attachmentId", protect, readTasks, taskDetail.downloadAttachment);
+r.delete("/task-assignments/:id/attachments/:attachmentId", protect, readTasks, taskDetail.removeAttachment);
 
-// Save breakdown steps (Employee)
-r.put(
-  "/task-assignments/:id/breakdown",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  taskAssignment.saveBreakdown
-);
+// Progress and breakdown: the assignee or a helper
+r.patch("/task-assignments/:id/progress", protect, progressTasks, requireEmployeeProfile, taskAssignment.updateProgress);
+r.put("/task-assignments/:id/breakdown", protect, progressTasks, requireEmployeeProfile, taskAssignment.saveBreakdown);
 
-// Save remark on a breakdown step (HR / Manager)
-r.patch(
-  "/task-assignments/:id/breakdown/:stepId/manager-remark",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  taskAssignment.saveManagerRemark
-);
-
-// Deactivate assignment (Admin / Manager)
-r.patch(
-  "/task-assignments/:id/deactivate",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  taskAssignment.deactivateAssignment
-);
+// Review remark on a breakdown step, and deactivation (in scope; never on
+// one's own task, except deactivating one the user created)
+r.patch("/task-assignments/:id/breakdown/:stepId/manager-remark", protect, reviewTasks, taskAssignment.saveManagerRemark);
+r.patch("/task-assignments/:id/deactivate", protect, reviewTasks, taskAssignment.deactivateAssignment);
 
 // =====================================
 // TEAM HELP REQUEST ROUTES
 // =====================================
 
-// List requests: Admin, Manager, Employee
-r.get(
-  "/help-requests",
-  protect,
-  authorize("hr", "manager", "employee"),
-  requireManagerProfile,
-  teamHelpRequest.listHelpRequests
-);
+// Scope: help_request.org.read everything; otherwise requests the user
+// made, helps on or reviews (helpRequestRules). The requester creates and
+// cancels (help_request.create); the helper answers and reports progress
+// (help_request.respond); the helper's manager, or HR when nobody can,
+// approves, rejects and revokes (help_request.manage). Nobody acts on
+// their own request.
+const readHelp = requireAnyPermission("help_request.read", "help_request.org.read");
+const askHelp = requireAnyPermission("help_request.create");
+const giveHelp = requireAnyPermission("help_request.respond");
+const reviewHelp = requireAnyPermission("help_request.manage");
 
-// List eligible teammates: Employee
-r.get(
-  "/help-requests/team-members",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  teamHelpRequest.listTeamMembers
-);
-
-// Create help request: Employee
-r.post(
-  "/help-requests",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  teamHelpRequest.createHelpRequest
-);
-
-// Helper accepts or declines: Employee
-r.patch(
-  "/help-requests/:id/helper-response",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  teamHelpRequest.respondToHelpRequest
-);
-
-// Manager or HR approves/rejects: Manager, Admin
-r.patch(
-  "/help-requests/:id/manager-response",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  teamHelpRequest.respondToManagerHelpRequest
-);
-
-r.patch(
-  "/help-requests/:id/revoke",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  teamHelpRequest.revokeHelpRequest
-);
-// Requester cancels: Employee
-r.patch(
-  "/help-requests/:id/cancel",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  teamHelpRequest.cancelHelpRequest
-);
+r.get("/help-requests", protect, readHelp, teamHelpRequest.listHelpRequests);
+r.get("/help-requests/team-members", protect, askHelp, requireEmployeeProfile, teamHelpRequest.listTeamMembers);
+r.get("/help-requests/contributions", protect, readHelp, teamHelpRequest.helperContributions);
+r.post("/help-requests", protect, askHelp, requireEmployeeProfile, teamHelpRequest.createHelpRequest);
+r.patch("/help-requests/:id/helper-response", protect, giveHelp, requireEmployeeProfile, teamHelpRequest.respondToHelpRequest);
+r.patch("/help-requests/:id/progress", protect, giveHelp, requireEmployeeProfile, teamHelpRequest.updateHelpProgress);
+r.patch("/help-requests/:id/manager-response", protect, reviewHelp, teamHelpRequest.respondToManagerHelpRequest);
+r.patch("/help-requests/:id/revoke", protect, reviewHelp, teamHelpRequest.revokeHelpRequest);
+r.patch("/help-requests/:id/cancel", protect, askHelp, requireEmployeeProfile, teamHelpRequest.cancelHelpRequest);
 
 // =====================================
 // DAILY ACTIVITY REPORTS (DAR)
 // =====================================
 
-// Submit DAR (Employee)
-r.post(
-  "/reports",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  rep.createReport
-);
+// Scope: own (dar.own.read), team (dar.team.read), organisation
+// (dar.org.read). Drafts are seen only by their owner. A draft or a report
+// sent back for revision can be edited and (re)submitted on a later day.
+// Reviews: in scope, never one's own (darRules, controller).
+const readDar = requireAnyPermission("dar.own.read", "dar.team.read", "dar.org.read");
+r.post("/reports", protect, requirePermission("dar.create"), requireEmployeeProfile, rep.createReport);
+r.put("/reports/:id", protect, requirePermission("dar.update"), requireEmployeeProfile, rep.updateReport);
+r.get("/reports/me", protect, requirePermission("dar.own.read"), requireEmployeeProfile, rep.myReports);
+r.get("/reports/me/status", protect, requirePermission("dar.own.read"), requireEmployeeProfile, rep.myDarStatus);
+r.get("/reports", protect, readDar, rep.listReports);
+// Weekly / monthly report: ?week=YYYY-MM-DD | month=YYYY-MM | from=&to=, &format=csv
+r.get("/reports/summary", protect, readDar, rep.darSummary);
+r.get("/reports/:id", protect, readDar, rep.getReport);
 
-// Update own DAR (Employee)
-r.put(
-  "/reports/:id",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  rep.updateReport
-);
+// One decision on the whole report, optional remarks per line (in team or
+// organisation scope, never one's own).
+r.post("/reports/:id/review", protect, requirePermission("dar.review"), requireAnyPermission("dar.team.read", "dar.org.read"), darReview.reviewReport);
 
-// Own DAR history
-r.get(
-  "/reports/me",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  rep.myReports
-);
+// Files: the owner adds them until the report is decided and removes their
+// own while it is editable; anyone who can see the report downloads them.
+const darAttachmentUpload = createUpload({ subdir: darReview.DAR_ATTACHMENT_DIR }).single("file");
+// Policy documents: PDF only, field "document" (as before).
+const policyUpload = createUpload({ subdir: POLICY_UPLOAD_DIR, allowedTypes: ["application/pdf"], typeError: "Only PDF documents are allowed." }).single("document");
+r.post("/reports/:id/attachments", protect, requirePermission("dar.update"), requireEmployeeProfile, darAttachmentUpload, darReview.uploadReportAttachment);
+r.get("/reports/:id/attachments/:attachmentId", protect, readDar, darReview.downloadReportAttachment);
+r.delete("/reports/:id/attachments/:attachmentId", protect, requirePermission("dar.update"), darReview.removeReportAttachment);
 
-// List DAR reports (Admin / Manager)
-r.get(
-  "/reports",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  rep.listReports
-);
-
-// Manager reviews individual DAR task
-r.patch(
-  "/reports/:id/tasks/:taskEntryId/review",
-  protect,
-  managerOnly,
-  requireEmployeeProfile,
-  rep.reviewTask
-);
-
-// Admin reopens overdue task review
-r.patch(
-  "/reports/:id/tasks/:taskEntryId/reopen",
-  protect,
-  admin,
-  rep.reopenTaskReview
-);
 
 // =====================================
 // LEAVE MANAGEMENT (permissions; default roles keep the access the role
@@ -540,6 +489,10 @@ r.post("/leave-balances/:employeeId/adjust", protect, requirePermission("leave.b
 
 // Policy start date and backfill, re-evaluation, LOP feed, audit
 r.get("/leave-policy/settings", protect, manageLeavePolicy, leavePolicy.settings);
+// Approval chain: levels a new leave request passes through (empty = the
+// manager, or HR when there is none)
+r.get("/leave-policy/approval-chain", protect, manageLeavePolicy, leavePolicy.approvalChain);
+r.put("/leave-policy/approval-chain", protect, manageLeavePolicy, leavePolicy.saveChain);
 r.post("/leave-policy/backfill/preview", protect, manageLeavePolicy, leavePolicy.backfillPreview);
 r.post("/leave-policy/backfill/apply", protect, manageLeavePolicy, leavePolicy.backfillApply);
 r.get("/leave-policy/reevaluation", protect, manageLeavePolicy, leavePolicy.reevaluationPreview);
@@ -547,50 +500,88 @@ r.post("/leave-policy/reevaluation/apply", protect, manageLeavePolicy, leavePoli
 r.get("/leave-policy/lop", protect, manageLeavePolicy, leavePolicy.lop);
 r.get("/leave-policy/audit", protect, manageLeavePolicy, leavePolicy.audit);
 
+// Leave taken in a range, by employee, type and department (same scope as
+// balances); ?format=csv downloads it
+r.get("/leave-reports/summary", protect, readLeaves, requireManagerProfile, leavePolicy.report);
+
 // =====================================
 // PAYROLL MANAGEMENT
+// Salary amounts need salary.read / salary.manage; payroll runs
+// payroll.manage / payroll.approve. Nobody holds them by default (granted
+// with grantPermission.js). Everyone: their own salary and payslips.
 // =====================================
 
-// HR: View all employee salary structures
-r.get(
-  "/payroll",
-  protect,
-  admin,
-  payroll.listSalaryStructures
-);
+// Salary structures (older records): salary.read to view, salary.manage to change
+r.get("/payroll", protect, requirePermission("salary.read"), payroll.listSalaryStructures);
+r.get("/payroll/employees/:employeeId", protect, requirePermission("salary.read"), payroll.getEmployeeSalaryHistory);
+r.post("/payroll/salary-structures", protect, requirePermission("salary.manage"), payroll.createSalaryStructure);
+r.put("/payroll/salary-structures/:id", protect, requirePermission("salary.manage"), payroll.updateSalaryStructure);
 
-// HR: View one employee's salary history
-r.get(
-  "/payroll/employees/:employeeId",
-  protect,
-  admin,
-  payroll.getEmployeeSalaryHistory
-);
+// Company payroll settings: proration basis, rounding, pay day
+r.get("/payroll/settings/:companyId", protect, requirePermission("payroll.manage"), payrollSettings.getSettings);
+r.put("/payroll/settings/:companyId", protect, requirePermission("payroll.manage"), payrollSettings.updateSettings);
 
-// HR: Create a salary structure
-r.post(
-  "/payroll/salary-structures",
-  protect,
-  admin,
-  payroll.createSalaryStructure
-);
+// Salary components per company (seeded on first view)
+const viewPayrollSetup = requireAnyPermission("salary.read", "salary.manage", "payroll.manage", "payroll.approve");
+r.get("/payroll/components/:companyId", protect, viewPayrollSetup, salaryComponents.list);
+r.post("/payroll/components/:companyId", protect, requirePermission("salary.manage"), salaryComponents.create);
+r.get("/payroll/component/:id", protect, viewPayrollSetup, salaryComponents.get);
+r.put("/payroll/component/:id", protect, requirePermission("salary.manage"), salaryComponents.update);
 
-// HR: Update the active salary structure
-r.put(
-  "/payroll/salary-structures/:id",
-  protect,
-  admin,
-  payroll.updateSalaryStructure
-);
+// Statutory rule sets (PF, ESI, PT and LWF per state, TDS estimate)
+r.get("/payroll/statutory", protect, viewPayrollSetup, statutoryRules.list);
+r.get("/payroll/statutory/:id", protect, viewPayrollSetup, statutoryRules.get);
+r.post("/payroll/statutory", protect, requirePermission("payroll.manage"), statutoryRules.create);
+r.put("/payroll/statutory/:id", protect, requirePermission("payroll.manage"), statutoryRules.update);
+r.post("/payroll/statutory/:id/verify", protect, requireAnyPermission("payroll.manage", "payroll.approve"), statutoryRules.verify);
 
-// Employee: View own salary and salary history
-r.get(
-  "/payroll/me",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  payroll.getMySalary
-);
+// Salary structure templates
+r.get("/payroll/templates/:companyId", protect, viewPayrollSetup, salaryStructures.listTemplates);
+r.post("/payroll/templates/:companyId", protect, requirePermission("salary.manage"), salaryStructures.createTemplate);
+r.get("/payroll/template/:id", protect, viewPayrollSetup, salaryStructures.getTemplate);
+r.put("/payroll/template/:id", protect, requirePermission("salary.manage"), salaryStructures.updateTemplate);
+r.post("/payroll/template/:id/state", protect, requirePermission("salary.manage"), salaryStructures.templateAction);
+
+// Employee salaries (assignments): never in general employee lists
+r.get("/payroll/assignments", protect, requirePermission("salary.read"), salaryStructures.roster);
+r.get("/payroll/assignments/employee/:employeeId", protect, requirePermission("salary.read"), salaryStructures.history);
+r.post("/payroll/assignments/preview", protect, requireAnyPermission("salary.manage", "salary.read"), salaryStructures.preview);
+r.post("/payroll/assignments", protect, requirePermission("salary.manage"), salaryStructures.assign);
+r.get("/payroll/proposals", protect, requirePermission("salary.read"), salaryStructures.proposals);
+r.post("/payroll/proposals/:id/confirm", protect, requirePermission("salary.manage"), salaryStructures.confirmProposal);
+r.post("/payroll/proposals/:id/reject", protect, requirePermission("salary.manage"), salaryStructures.rejectProposal);
+
+// Payroll runs (one per company and month)
+const viewRuns = requireAnyPermission("payroll.manage", "payroll.approve");
+r.get("/payroll/runs", protect, viewRuns, payrollRuns.list);
+r.post("/payroll/runs", protect, requirePermission("payroll.manage"), payrollRuns.create);
+r.get("/payroll/runs/:id", protect, viewRuns, payrollRuns.get);
+r.get("/payroll/runs/:id/entries/:entryId", protect, viewRuns, payrollRuns.entry);
+r.post("/payroll/runs/:id/calculate", protect, requirePermission("payroll.manage"), payrollRuns.calculate);
+r.post("/payroll/runs/:id/entries/:entryId/one-offs", protect, requirePermission("payroll.manage"), payrollRuns.addOneOff);
+r.delete("/payroll/runs/:id/entries/:entryId/one-offs/:lineId", protect, requirePermission("payroll.manage"), payrollRuns.removeOneOff);
+r.post("/payroll/runs/:id/submit", protect, requirePermission("payroll.manage"), payrollRuns.submit);
+r.post("/payroll/runs/:id/return", protect, viewRuns, payrollRuns.returnRun);
+r.post("/payroll/runs/:id/approve", protect, requirePermission("payroll.approve"), payrollRuns.approve);
+r.post("/payroll/runs/:id/lock", protect, viewRuns, payrollRuns.lock);
+r.get("/payroll/carry-overs", protect, viewRuns, payrollRuns.carryOvers);
+
+// TDS per employee and month: entered, imported (CSV) or copied from the
+// labelled estimate
+r.get("/payroll/tds", protect, requirePermission("payroll.manage"), payrollTds.list);
+r.post("/payroll/tds/import", protect, requirePermission("payroll.manage"), payrollTds.importCsv);
+r.put("/payroll/tds/:employeeId", protect, requirePermission("payroll.manage"), payrollTds.set);
+r.post("/payroll/tds/:employeeId/use-estimate", protect, requirePermission("payroll.manage"), payrollTds.useEstimate);
+
+// Payslips: own (locked runs only); any employee's for payroll viewers
+const viewAnyPayslip = requireAnyPermission("salary.read", "payroll.manage", "payroll.approve");
+r.get("/payslips/me", protect, requirePermission("payslip.own.read"), requireEmployeeProfile, payslips.mine);
+r.get("/payslips/me/:entryId/pdf", protect, requirePermission("payslip.own.read"), requireEmployeeProfile, payslips.myPdf);
+r.get("/payroll/employees/:employeeId/payslips", protect, viewAnyPayslip, payslips.forEmployee);
+r.get("/payroll/payslips/:entryId/pdf", protect, viewAnyPayslip, payslips.anyPdf);
+
+// Own salary and salary history
+r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);
 
 // =====================================
 // NOTIFICATIONS
@@ -601,25 +592,37 @@ r.get(
 r.get(
   "/notifications",
   protect,
+  requirePermission("notification.own.read"),
   notification.getNotifications
 );
+
+// My notification settings (email per category)
+r.get("/notifications/preferences", protect, requirePermission("notification.own.read"), notification.myPreferences);
+r.put("/notifications/preferences", protect, requirePermission("notification.own.read"), notification.updateMyPreferences);
+
+// Reminder jobs (DAR, task deadlines, policies to acknowledge, announcements
+// that went live): not scheduled; run by hand with notification.jobs.run
+r.get("/notifications/jobs", protect, requirePermission("notification.jobs.run"), notification.reminderJobs);
+r.post("/notifications/jobs/:job/run", protect, requirePermission("notification.jobs.run"), notification.runReminderJob);
 
 // Mark one of them as read
 r.patch(
   "/notifications/:id/read",
   protect,
+  requirePermission("notification.own.read"),
   notification.markNotificationRead
 );
 
 // =====================================
 // HR ANNOUNCEMENTS
+// announcement.manage to manage (HR by default), announcement.read to read
 // =====================================
 
 // HR: Create announcement
 r.post(
   "/announcements",
   protect,
-  admin,
+  manageAnnouncements,
   announcement.createAnnouncement
 );
 
@@ -627,7 +630,7 @@ r.post(
 r.get(
   "/announcements",
   protect,
-  admin,
+  manageAnnouncements,
   announcement.listAnnouncements
 );
 
@@ -636,44 +639,33 @@ r.get(
 r.get(
   "/announcements/employee",
   protect,
-  authorize("hr", "manager", "employee"),
-  requireManagerProfile,
+  requirePermission("announcement.read"),
   announcement.listPublishedAnnouncements
 );
 
-// HR: View individual announcement
-r.get(
-  "/announcements/:id",
-  protect,
-  admin,
-  announcement.getAnnouncement
-);
+// Read (the viewer, live and meant for them) / who has read it (HR, CSV)
+r.post("/announcements/:id/read", protect, requirePermission("announcement.read"), announcement.markAnnouncementRead);
+r.get("/announcements/:id/reads", protect, manageAnnouncements, announcement.announcementReads);
 
-// HR: Edit announcement
-r.put(
-  "/announcements/:id",
-  protect,
-  admin,
-  announcement.updateAnnouncement
-);
+// One announcement: HR any (with history), others a live one meant for them
+r.get("/announcements/:id", protect, requireAnyPermission("announcement.manage", "announcement.read"), announcement.getAnnouncement);
 
-// HR: Deactivate announcement
-r.patch(
-  "/announcements/:id/deactivate",
-  protect,
-  admin,
-  announcement.deactivateAnnouncement
-);
+// HR: edit, publish, archive (/deactivate kept for older clients)
+r.put("/announcements/:id", protect, manageAnnouncements, announcement.updateAnnouncement);
+r.post("/announcements/:id/publish", protect, manageAnnouncements, announcement.publishAnnouncement);
+r.patch("/announcements/:id/archive", protect, manageAnnouncements, announcement.archiveAnnouncement);
+r.patch("/announcements/:id/deactivate", protect, manageAnnouncements, announcement.archiveAnnouncement);
 
 // =====================================
 // COMPANY POLICIES
+// policy.manage to manage (HR by default), policy.read to read
 // =====================================
 
 // HR: Create policy with optional PDF
 r.post(
   "/policies",
   protect,
-  admin,
+  managePolicies,
   policyUpload,
   policy.createPolicy
 );
@@ -682,7 +674,7 @@ r.post(
 r.get(
   "/policies",
   protect,
-  admin,
+  managePolicies,
   policy.listPolicies
 );
 
@@ -690,17 +682,15 @@ r.get(
 r.get(
   "/policies/employee",
   protect,
-  managerOrEmployee,
-  requireManagerProfile,
-  policy.listPolicies
+  requirePermission("policy.read"),
+  policy.listPublishedPolicies
 );
 
 // HR / Employee / Manager: View or download policy PDF
 r.get(
   "/policies/:id/document",
   protect,
-  authorize("hr", "manager", "employee"),
-  requireManagerProfile,
+  requirePermission("policy.read"),
   policy.getPolicyDocument
 );
 
@@ -708,7 +698,7 @@ r.get(
 r.get(
   "/policies/:id",
   protect,
-  admin,
+  managePolicies,
   policy.getPolicy
 );
 
@@ -716,7 +706,7 @@ r.get(
 r.put(
   "/policies/:id",
   protect,
-  admin,
+  managePolicies,
   policyUpload,
   policy.updatePolicy
 );
@@ -725,81 +715,55 @@ r.put(
 r.patch(
   "/policies/:id/deactivate",
   protect,
-  admin,
-  policy.deactivatePolicy
+  managePolicies,
+  policy.archivePolicy
 );
+
+// HR: publish a draft, publish a new version (employees acknowledge it
+// again), archive
+r.post("/policies/:id/publish", protect, managePolicies, policy.publishPolicy);
+r.post("/policies/:id/versions", protect, managePolicies, policyUpload, policy.publishNewVersion);
+r.patch("/policies/:id/archive", protect, managePolicies, policy.archivePolicy);
+
+// Acknowledging the current version (the employee) and who has / hasn't
+// (HR, ?format=csv)
+r.post("/policies/:id/acknowledge", protect, requirePermission("policy.read"), requireEmployeeProfile, policy.acknowledgePolicy);
+r.get("/policies/:id/acknowledgements", protect, managePolicies, policy.acknowledgementReport);
 
 // =====================================
 // PERFORMANCE MANAGEMENT
 // =====================================
 
-// Manager: Get employees assigned to this manager
-r.get(
-  "/performance/manager/team",
-  protect,
-  managerOnly,
-  requireEmployeeProfile,
-  performance.getManagerTeam
-);
+// Legacy single ratings (daily by the manager, monthly by HR) stay
+// readable. Daily entry is retired (410); HR's monthly rating remains.
+const perfOwn = requirePermission("performance.own.read");
+const perfTeamRead = requirePermission("performance.team.read");
+const perfTeamSubmit = requirePermission("performance.team.submit");
+const perfHr = requirePermission("performance.hr.manage");
+r.get("/performance/manager/team", protect, perfTeamSubmit, requireEmployeeProfile, performance.getManagerTeam);
+r.post("/performance/manager/daily", protect, perfTeamSubmit, performance.dailyReviewRetired);
+r.get("/performance/manager/team-reviews", protect, perfTeamRead, requireEmployeeProfile, performance.getManagerTeamReviews);
+r.get("/performance/hr/employees", protect, perfHr, performance.getHREmployees);
+r.post("/performance/hr/monthly", protect, perfHr, performance.submitHRMonthlyReview);
+r.get("/performance/hr/monthly", protect, perfHr, performance.getHRMonthlyReviews);
+r.get("/performance/hr/daily", protect, perfHr, performance.getHRDailyReviews);
+r.get("/performance/me", protect, perfOwn, requireEmployeeProfile, performance.getMyPerformance);
 
-// Manager: Submit or update daily employee rating
-r.post(
-  "/performance/manager/daily",
-  protect,
-  managerOnly,
-  requireEmployeeProfile,
-  performance.submitManagerDailyReview
-);
-
-// Manager: View daily ratings given to their team
-r.get(
-  "/performance/manager/team-reviews",
-  protect,
-  managerOnly,
-  requireEmployeeProfile,
-  performance.getManagerTeamReviews
-);
-
-// HR: Get all active employees, including managers
-r.get(
-  "/performance/hr/employees",
-  protect,
-  admin,
-  performance.getHREmployees
-);
-
-// HR: Submit or update monthly employee rating
-r.post(
-  "/performance/hr/monthly",
-  protect,
-  admin,
-  performance.submitHRMonthlyReview
-);
-
-// HR: View monthly performance reviews
-r.get(
-  "/performance/hr/monthly",
-  protect,
-  admin,
-  performance.getHRMonthlyReviews
-);
-
-// HR: View manager daily reviews for a selected month
-r.get(
-  "/performance/hr/daily",
-  protect,
-  admin,
-  performance.getHRDailyReviews
-);
-
-// Employee / Manager: View own performance history
-r.get(
-  "/performance/me",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  performance.getMyPerformance
-);
+// Review cycle (performance/services/performanceRules.js): scope own /
+// team (performance.team.read) / organisation (performance.hr.manage).
+// A finaliser (performance.review.finalise) sees only reviews waiting for HR.
+const perfRead = requireAnyPermission("performance.own.read", "performance.team.read", "performance.hr.manage", "performance.review.finalise");
+const perfOpen = requireAnyPermission("performance.team.submit", "performance.hr.manage");
+r.get("/performance/report", protect, requireAnyPermission("performance.team.read", "performance.hr.manage"), perfCycle.performanceReport);
+r.get("/performance/reviews", protect, perfRead, perfCycle.listReviews);
+r.post("/performance/reviews", protect, perfOpen, perfCycle.openReview);
+r.post("/performance/reviews/bulk", protect, perfOpen, perfCycle.openReviewsInBulk);
+r.get("/performance/reviews/:id", protect, perfRead, perfCycle.getReview);
+r.patch("/performance/reviews/:id/self", protect, requirePermission("performance.self.submit"), requireEmployeeProfile, perfCycle.saveSelfAssessment);
+r.patch("/performance/reviews/:id/evaluation", protect, perfOpen, perfCycle.saveEvaluation);
+r.patch("/performance/reviews/:id/hr", protect, requireAnyPermission("performance.hr.manage", "performance.review.finalise"), perfCycle.hrReview);
+r.patch("/performance/reviews/:id/cancel", protect, perfOpen, perfCycle.cancelReview);
+r.patch("/performance/reviews/:id/plan", protect, perfOpen, perfCycle.updatePlan);
 // =====================================
 // ORGANIZATION — COMPANY MANAGEMENT
 // HR ONLY
@@ -1233,54 +1197,54 @@ r.patch(
 );
 // =====================================
 // ORGANIZATION — EMPLOYEE TRANSFERS
-// HR ONLY
+// organization.transfer.manage (HR by default; no team scope)
 // =====================================
 
 r.post(
   "/organization/transfers",
   protect,
-  hrOnly,
+  manageTransfers,
   employeeTransfer.createEmployeeTransfer
 );
 r.get(
   "/organization/transfers",
   protect,
-   hrOnly,
+   manageTransfers,
   employeeTransfer.listEmployeeTransfers
 );
 
 r.get(
   "/organization/transfers/:id",
   protect,
-    hrOnly,
+    manageTransfers,
   employeeTransfer.getEmployeeTransfer
 );
 
 r.patch(
   "/organization/transfers/:id/submit",
   protect,
-    hrOnly,
+    manageTransfers,
   employeeTransfer.submitEmployeeTransfer
 );
 
 r.patch(
   "/organization/transfers/:id/review",
   protect,
-    hrOnly,
+    manageTransfers,
   employeeTransfer.reviewEmployeeTransfer
 );
 
 r.patch(
   "/organization/transfers/:id/cancel",
   protect,
-  hrOnly,
+  manageTransfers,
   employeeTransfer.cancelEmployeeTransfer
 );
 
 r.patch(
   "/organization/transfers/:id/apply",
   protect,
-  hrOnly,
+  manageTransfers,
   employeeTransfer.applyEmployeeTransfer
 );
 // =====================================
@@ -1293,5 +1257,8 @@ r.get(
   requireManagerProfile,
   dashboard
 );
+// Tasks, DARs, hours, help, productivity and reviews; each widget follows
+// its own module's permissions and scope.
+r.get("/dashboard/work", protect, requirePermission("dashboard.read"), workDashboard);
 
 export default r;

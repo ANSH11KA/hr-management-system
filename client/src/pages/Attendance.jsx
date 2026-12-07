@@ -29,6 +29,7 @@ import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
 import {
   FullDayRequestForm,
+  ManualEntryForm,
   MyRegularisations,
   RegularisationForm,
   RegularisationReview,
@@ -268,6 +269,15 @@ function RecordNotes({ record }) {
 
   if (hasFlag(record, "missed_punch")) {
     notes.push({ key: "missed", tone: "bg-rose-50 text-rose-700", text: "Missed punch" });
+  }
+
+  if (hasFlag(record, "left_early")) {
+    const minutes = Number(record.earlyDepartureMinutes) || 0;
+    notes.push({
+      key: "early",
+      tone: "bg-amber-50 text-amber-700",
+      text: minutes ? `Left ${minutes} min early` : "Left early",
+    });
   }
 
   if (hasFlag(record, "full_day_approved")) {
@@ -625,6 +635,10 @@ export default function Attendance() {
     employee && permissions.includes("attendance.regularise");
   const canReviewRegularisation =
     teamView && permissions.includes("attendance.regularisation.review");
+  // HR enters a day for an employee (shown on the team view).
+  const canEnterAttendance =
+    teamView && permissions.includes("attendance.manual_entry");
+  const [enteringAttendance, setEnteringAttendance] = useState(false);
 
   const regulariseButton = record =>
     canRequestRegularisation && canRegularise(getRecordDate(record)) ? (
@@ -727,9 +741,12 @@ export default function Attendance() {
 
             const today = todayIST();
 
-            const record = todayItems.find(
-              item => getRecordDate(item) === today
-            );
+            // The server's current record also covers a night shift that
+            // started yesterday; older servers only send items.
+            const record =
+              todayData?.current !== undefined
+                ? todayData.current
+                : todayItems.find(item => getRecordDate(item) === today);
 
             setTodayRecord(record || null);
             setCurrentShift(todayData?.shift || null);
@@ -1055,6 +1072,29 @@ export default function Attendance() {
         lateInfo={lateWarning}
         onClose={() => setLateWarning(null)}
       />
+
+      {canEnterAttendance && !enteringAttendance && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            className="btn-secondary h-10"
+            onClick={() => setEnteringAttendance(true)}
+          >
+            Enter attendance for an employee
+          </button>
+        </div>
+      )}
+
+      {canEnterAttendance && enteringAttendance && (
+        <ManualEntryForm
+          onClose={() => setEnteringAttendance(false)}
+          onSaved={text => {
+            setEnteringAttendance(false);
+            setMsg({ type: "ok", text });
+            setReloadKey(key => key + 1);
+          }}
+        />
+      )}
 
       {canReviewRegularisation && (
         <RegularisationReview onReviewed={() => setReloadKey(key => key + 1)} />

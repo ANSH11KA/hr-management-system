@@ -1,4 +1,4 @@
-// API smoke test of Company Profile and the Day 4 flows, against the dev
+// API smoke test of Company Profile and the Day 4-6 flows, against the dev
 // database only:
 //
 //   npm run dev          (in another terminal; the API on hrms_dev)
@@ -14,6 +14,7 @@
 // SMOKE_API_URL overrides http://localhost:5000/api.
 import "../src/config/dns.js";
 
+import jwt from "jsonwebtoken";
 import { connectDB } from "../src/config/db.js";
 import { finishScript } from "../src/config/runScript.js";
 import { dbNameFromUri } from "../src/config/dbGuard.js";
@@ -21,6 +22,8 @@ import User from "../src/modules/users/models/User.js";
 import Role from "../src/modules/users/models/Role.js";
 import Employee from "../src/modules/employees/models/Employee.js";
 import Attendance from "../src/modules/attendance/models/Attendance.js";
+import Policy from "../src/modules/policies/models/Policy.js";
+import Announcement from "../src/modules/announcements/models/Announcement.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
 import { todayStr } from "../src/shared/utils/time.js";
@@ -36,12 +39,13 @@ const API = process.env.SMOKE_API_URL || "http://localhost:5000/api";
 
 // The demo accounts' password: printed once by npm run seed; kept only in
 // .env.development.local (DEMO_PASSWORD), never in the repository.
-const DEMO_PASSWORD = process.env.DEMO_PASSWORD;
-if (!DEMO_PASSWORD) {
-  console.error("DEMO_PASSWORD is not set. Put the password npm run seed printed (hrms_dev) in .env.development.local as DEMO_PASSWORD=...");
-  process.exit(1);
-}
+// Optional: when it is unset or no longer works (you set your own password
+// with resetPassword.js), the demo accounts get a signed session instead
+// (demoSession below).
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD || "";
 const RUN = Date.now().toString(36).slice(-5);
+// Notifications created by this run (ISO time, compared with createdAt).
+const STARTED_AT = new Date(Date.now() - 60000).toISOString();
 const results = [];
 const record = (area, check, pass, detail = "") => {
   results.push({ area, check, result: pass ? "PASS" : "FAIL", detail: String(detail).slice(0, 160) });
@@ -79,6 +83,29 @@ const login = async (email, manager = false, password = DEMO_PASSWORD) => {
   const r = await call("POST", manager ? "/auth/manager-login" : "/auth/login", null, { email, password });
   if (r.status !== 200) throw new Error(`login ${email}: ${msg(r)}`);
   return r.data.token;
+};
+
+// A session for a seeded demo account (hr@demo.com, emp@demo.com). Logs in
+// with DEMO_PASSWORD when it still works. Otherwise signs the session token
+// the API would issue at login (auth.js generateToken: { id }, JWT_SECRET
+// from .env.development.local), so the run doesn't depend on the demo
+// accounts' passwords. The login flow itself is still checked through the
+// accounts this run creates and signs in with (Invite, Create employee).
+const demoLogins = {};
+const demoSession = async (email) => {
+  if (DEMO_PASSWORD) {
+    const r = await call("POST", "/auth/login", null, { email, password: DEMO_PASSWORD });
+    if (r.status === 200) {
+      demoLogins[email] = "DEMO_PASSWORD";
+      return r.data.token;
+    }
+    if (r.status !== 401) throw new Error(`login ${email}: ${msg(r)}`);
+  }
+  const user = await User.findOne({ email }).select("_id isActive").lean();
+  if (!user || user.isActive === false) throw new Error(`${email} isn't an active user on ${DEV_DB}. Run npm run seed.`);
+  if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is not set in .env.development.local.");
+  demoLogins[email] = "signed session (DEMO_PASSWORD doesn't match)";
+  return jwt.sign({ id: String(user._id) }, process.env.JWT_SECRET, { expiresIn: "1h" });
 };
 const balanceOf = (data, code) => {
   const row = (data?.balances || []).find((item) => item.code === code);
@@ -118,12 +145,20 @@ try {
   await finishScript();
   process.exit(1);
 }
-const hr = await login("hr@demo.com");
-const emp = await login("emp@demo.com");
+const hr = await demoSession("hr@demo.com");
+const emp = await demoSession("emp@demo.com");
+for (const [email, how] of Object.entries(demoLogins)) console.log(`${email}: ${how}`);
 
-// The API must be using the same database as the fixtures.
+// The API must be using the same database (and, for a signed session, the
+// same JWT_SECRET) as the fixtures.
 {
   const me = await call("GET", "/auth/me", hr);
+  if (me.status === 401) {
+    console.error(`Refusing to run: the API at ${API} rejects the hr@demo.com session (${msg(me)}). Is it running with .env.development.local (npm run dev)?`);
+    process.exitCode = 1;
+    await finishScript();
+    process.exit(1);
+  }
   const apiUserId = String(me.data?.user?._id || me.data?.user?.id || me.data?._id || me.data?.id || "");
   const local = await User.findOne({ email: "hr@demo.com" }).select("_id").lean();
   if (!local || apiUserId !== String(local._id)) {
@@ -428,7 +463,7 @@ await check("Leave", "employee applies (2 EL days)", async () => {
 });
 await check("Leave", "outsider employee can't approve", async () => expect(await call("PATCH", `/leaves/${empLeave}/approve`, outsider.token, {}), 403));
 await check("Leave", "manager can't approve outside their team", async () => expect(await call("PATCH", `/leaves/${empLeave}/approve`, mgr.token, {}), 403));
-await check("Leave", "HR approves (applicant has no manager)", async () => expect(await call("PATCH", `/leaves/${empLeave}/approve`, hr, {}), 200));
+await check("Leave", "HR approves an employee's leave", async () => expect(await call("PATCH", `/leaves/${empLeave}/approve`, hr, {}), 200));
 await check("Balances", "EL debited on approval (2 days)", async () => {
   const r = await call("GET", "/leave-balances/me", emp);
   return { pass: balanceOf(r.data, "EL") === EXPECTED_EL - 2, detail: `EL=${balanceOf(r.data, "EL")}` };
@@ -629,6 +664,63 @@ await check("Holidays", "leave over the holiday doesn't count it", async () => {
 });
 await check("Holidays", "HR updates it", async () => expect(await call("PUT", `/holidays/${holidayId}`, hr, { name: "Smoke holiday (renamed)", date: HOLIDAY, company: companyId }), 200));
 
+// One holiday for several companies: one record each, sharing a group.
+const GROUP_DAY = D(22);
+const company = async (name) => {
+  const r = await call("POST", "/organization/companies", hr, { name: `${name} ${RUN} Pvt Ltd`, entityType: "private_limited", workingDays: [1, 2, 3, 4, 5, 6] });
+  return r.data?.company?._id;
+};
+const companyB = await company("Smoke B");
+const companyC = await company("Smoke C");
+const companyOff = await company("Smoke Off");
+await call("PATCH", `/organization/companies/${companyOff}/status`, hr, { isActive: false });
+let groupHolidayId;
+await check("Holidays", "one holiday for 2 companies: both created, one group", async () => {
+  const r = await call("POST", "/holidays", hr, { name: "Smoke group day", date: GROUP_DAY, companyIds: [companyId, companyB] });
+  groupHolidayId = r.data?.created?._id;
+  return expect(r, 201, (d) => d.createdCount === 2 && d.skipped?.length === 0 && Boolean(d.groupId) && d.created?.companies?.length === 2);
+});
+await check("Holidays", "the same again: every company skipped -> 409 with reasons", async () =>
+  expect(await call("POST", "/holidays", hr, { name: "Smoke group day", date: GROUP_DAY, companyIds: [companyId, companyB] }), 409, (d) =>
+    d.createdCount === 0 && d.skipped?.length === 2 && d.skipped.every((item) => /already has/.test(item.reason))));
+await check("Holidays", "a clash skips only that company; the others are created", async () =>
+  expect(await call("POST", "/holidays", hr, { name: "Smoke group day", date: GROUP_DAY, companyIds: [companyId, companyB, companyC] }), 201, (d) =>
+    d.createdCount === 1 && d.created?.companies?.[0]?._id === companyC && d.skipped?.length === 2));
+await check("Holidays", "regional holidays for different states on one date don't clash", async () => {
+  const day = D(23);
+  await call("POST", "/holidays", hr, { name: "Smoke Onam", date: day, companyIds: [companyB], states: ["Kerala"] });
+  return expect(await call("POST", "/holidays", hr, { name: "Smoke Bonalu", date: day, companyIds: [companyB], states: ["Telangana"] }), 201, (d) => d.createdCount === 1);
+});
+await check("Holidays", "an inactive company can't be picked", async () =>
+  expect(await call("POST", "/holidays", hr, { name: "Smoke off", date: D(24), companyIds: [companyB, companyOff] }), 400, (d) => Boolean(d.fields?.companyIds)));
+await check("Holidays", "no company selected -> 400 on companyIds", async () =>
+  expect(await call("POST", "/holidays", hr, { name: "Smoke none", date: D(24), companyIds: [] }), 400, (d) => Boolean(d.fields?.companyIds)));
+await check("Holidays", "employee can't create for several companies", async () =>
+  expect(await call("POST", "/holidays", emp, { name: "X", date: D(24), companyIds: [companyId, companyB] }), 403));
+await check("Holidays", "the list shows the group once, with its 2 companies; the company filter keeps the group whole", async () => {
+  const all = await call("GET", `/holidays?year=${GROUP_DAY.slice(0, 4)}`, hr);
+  const rows = (all.data?.items || []).filter((item) => item.name === "Smoke group day" && item.date === GROUP_DAY);
+  const group = rows.find((item) => item.holidayIds?.includes(groupHolidayId));
+  const filtered = await call("GET", `/holidays?year=${GROUP_DAY.slice(0, 4)}&company=${companyB}`, hr);
+  const inFilter = (filtered.data?.items || []).find((item) => item.holidayIds?.includes(groupHolidayId));
+  return { pass: group?.groupSize === 2 && inFilter?.companies?.length === 2, detail: `group=${group?.groupSize} filtered=${inFilter?.companies?.length}` };
+});
+await check("Holidays", "edit all companies of the group", async () =>
+  expect(await call("PUT", `/holidays/${groupHolidayId}?scope=group`, hr, { name: "Smoke group day (renamed)" }), 200, (d) => d.updatedCount === 2 && d.groupSize === 2));
+await check("Holidays", "edit only one company: it leaves the group", async () => {
+  const list = await call("GET", `/holidays?year=${GROUP_DAY.slice(0, 4)}&company=${companyB}`, hr);
+  const row = (list.data?.items || []).find((item) => item.holidayIds?.includes(groupHolidayId));
+  const other = row?.companies?.find((item) => item._id === companyB)?.holidayId;
+  const r = await call("PUT", `/holidays/${other}?scope=one`, hr, { description: "Only B" });
+  const after = await call("GET", `/holidays?year=${GROUP_DAY.slice(0, 4)}`, hr);
+  const rowB = (after.data?.items || []).find((item) => item.holidayIds?.includes(other));
+  return { pass: r.status === 200 && rowB?.groupSize === 1 && rowB?.description === "Only B", detail: `${msg(r)} groupSize=${rowB?.groupSize}` };
+});
+await check("Holidays", "delete the whole group", async () => {
+  const r = await call("DELETE", `/holidays/${groupHolidayId}?scope=group`, hr);
+  return expect(r, 200, (d) => d.deletedCount === 1);
+});
+
 // ---------- Shifts ----------
 let shiftId;
 await check("Shifts", "HR creates a shift", async () => {
@@ -660,8 +752,1256 @@ await check("Audit", "leave audit lists backfill and adjustment", async () => {
   return { pass: r.status === 200 && text.includes("balance_adjusted") && text.includes("policy_start_set"), detail: r.status };
 });
 
+// ====================================================================
+// Day 4 follow-ups: night shift, early departure, HR manual entry,
+// reports, optional holidays, promotion / correction / locked fields,
+// exit clearance with a held DSC, rejoin, and a 2-level approval chain.
+// ====================================================================
+
+// The raw response (CSV exports).
+const callRaw = async (path, token) => {
+  const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } });
+  return { status: res.status, type: res.headers.get("content-type") || "", text: await res.text() };
+};
+const istClock = () => {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false })
+    .format(new Date())
+    .split(":")
+    .map(Number);
+  return (h % 24) * 60 + m;
+};
+const hhmm = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+// A shift ending about an hour from now (23:59 at the latest), so checking
+// out now is an early departure whatever time the smoke test runs.
+const SOON = hhmm(Math.min(istClock() + 60, 23 * 60 + 59));
+const snapshot = (fields) => ({ name: "Smoke", startTime: "09:00", endTime: SOON, graceMinutes: 15, halfDayMinutes: 240, fullDayMinutes: 480, maxBreakMinutes: 60, isNightShift: false, ...fields });
+const YESTERDAY = addDays(TODAY, -1);
+
+// ---------- Night shift and early departure ----------
+const night = await createEmployee("night", "employee");
+await Attendance.create({
+  employee: night.id,
+  date: YESTERDAY,
+  checkInAt: at(YESTERDAY, "22:00"),
+  status: "Present",
+  shiftSnapshot: snapshot({ name: "Smoke night", startTime: "22:00", isNightShift: true }),
+});
+await check("Night shift", "check-out this morning closes last night's shift (yesterday's record)", async () => {
+  const r = await call("POST", "/attendance/check-out", night.token, {});
+  return expect(r, 200, (d) => d.record?.date === YESTERDAY && Boolean(d.record?.checkOutAt));
+});
+await check("Night shift", "no open shift left: a second check-out is refused", async () => {
+  const r = await call("POST", "/attendance/check-out", night.token, {});
+  return { pass: r.status === 400 || r.status === 409, detail: msg(r) };
+});
+
+const early = await createEmployee("early", "employee");
+await Attendance.create({
+  employee: early.id,
+  date: TODAY,
+  checkInAt: new Date(Date.now() - 2 * 3600e3),
+  status: "Present",
+  shiftSnapshot: snapshot(),
+});
+await check("Early departure", `check-out before the shift ends (${SOON}) is flagged`, async () => {
+  const r = await call("POST", "/attendance/check-out", early.token, {});
+  return expect(r, 200, (d) => d.attendanceSummary?.earlyDepartureMinutes > 0 && d.record?.flags?.includes("left_early"));
+});
+await check("Early departure", "shown in own history", async () => {
+  const r = await call("GET", `/attendance/me?month=${MONTH}`, early.token);
+  return { pass: r.status === 200 && JSON.stringify(r.data).includes("left_early"), detail: msg(r) };
+});
+
+// ---------- HR manual entry ----------
+const MANUAL_DAY = HALF_DAY; // outsider has no record that day
+await check("Manual entry", "HR enters a day for an employee -> Present, approved, source hr", async () => {
+  const r = await call("POST", "/attendance/manual-entries", hr, { employee: outsider.id, date: MANUAL_DAY, checkIn: "09:30", checkOut: "18:30", reason: "Biometric device was down" });
+  const day = await Attendance.findOne({ employee: outsider.id, date: MANUAL_DAY }).lean();
+  return { pass: r.status === 201 && r.data?.source === "hr" && r.data?.status === "Approved" && day?.status === "Present", detail: `${msg(r)} day=${day?.status}` };
+});
+await check("Manual entry", "a manager can't", async () =>
+  expect(await call("POST", "/attendance/manual-entries", mgr.token, { employee: emp2.id, date: MANUAL_DAY, checkIn: "09:30", checkOut: "18:30", reason: "Device was down" }), 403));
+await check("Manual entry", "HR can't enter their own", async () =>
+  expect(await call("POST", "/attendance/manual-entries", hr, { employee: hrEmployee._id, date: MANUAL_DAY, checkIn: "09:30", checkOut: "18:30", reason: "Device was down" }), 403));
+await check("Manual entry", "older than the 90-day window -> 400", async () => {
+  const r = await call("POST", "/attendance/manual-entries", hr, { employee: outsider.id, date: addDays(TODAY, -120), checkIn: "09:30", checkOut: "18:30", reason: "Device was down" });
+  return expect(r, 400);
+});
+
+// ---------- Monthly attendance report ----------
+const REPORT_MONTH = MANUAL_DAY.slice(0, 7);
+await check("Attendance report", "HR: the month for the company lists its employees", async () => {
+  const r = await call("GET", `/attendance/reports/monthly?month=${REPORT_MONTH}&company=${companyId}`, hr);
+  const text = JSON.stringify(r.data);
+  return { pass: r.status === 200 && text.includes(`OUT${RUN}`) && text.includes(`EMP${RUN}`), detail: `${msg(r)} ${text.length} chars` };
+});
+await check("Attendance report", "CSV export", async () => {
+  const r = await callRaw(`/attendance/reports/monthly?month=${REPORT_MONTH}&company=${companyId}&format=csv`, hr);
+  return { pass: r.status === 200 && r.type.includes("text/csv") && r.text.includes(`OUT${RUN}`), detail: `${r.status} ${r.type} ${r.text.split("\n")[0].slice(0, 60)}` };
+});
+await check("Attendance report", "a manager sees only their team", async () => {
+  const r = await call("GET", `/attendance/reports/monthly?month=${REPORT_MONTH}`, mgr.token);
+  const text = JSON.stringify(r.data);
+  return { pass: r.status === 200 && text.includes(`EMP${RUN}`) && !text.includes(`OUT${RUN}`), detail: msg(r) };
+});
+await check("Attendance report", "an employee can't", async () => expect(await call("GET", `/attendance/reports/monthly?month=${REPORT_MONTH}`, emp), 403));
+await check("Attendance report", "bad month -> 400", async () => expect(await call("GET", "/attendance/reports/monthly?month=2026-13", hr), 400));
+
+// ---------- Leave report ----------
+const LR = `from=${D(0)}&to=${D(30)}`;
+await check("Leave report", "HR: approved leave in the range (the report's EL day)", async () => {
+  const r = await call("GET", `/leave-reports/summary?${LR}`, hr);
+  return { pass: r.status === 200 && JSON.stringify(r.data).includes(`EMP${RUN}`), detail: msg(r) };
+});
+await check("Leave report", "CSV export", async () => {
+  const r = await callRaw(`/leave-reports/summary?${LR}&format=csv`, hr);
+  return { pass: r.status === 200 && r.type.includes("text/csv") && r.text.includes(`EMP${RUN}`), detail: `${r.status} ${r.type}` };
+});
+await check("Leave report", "a manager sees only their team", async () => {
+  const r = await call("GET", `/leave-reports/summary?${LR}`, mgr.token);
+  const text = JSON.stringify(r.data);
+  return { pass: r.status === 200 && text.includes(`EMP${RUN}`) && !text.includes(`OUT${RUN}`), detail: msg(r) };
+});
+await check("Leave report", "an employee can't", async () => expect(await call("GET", `/leave-reports/summary?${LR}`, emp), 403));
+
+// ---------- Optional holidays ----------
+// Three working days in one calendar year (the quota is per year).
+const OPTIONAL_DAYS = (() => {
+  for (let start = D(17); ; start = addDays(start, 1)) {
+    const days = [start, addDays(start, 1), addDays(start, 2)];
+    if (days.every((day) => !isWeeklyOff(day) && day.slice(0, 4) === start.slice(0, 4))) return days;
+  }
+})();
+const optionalIds = [];
+for (const [index, day] of OPTIONAL_DAYS.entries()) {
+  const r = await call("POST", "/holidays", hr, { name: `Smoke optional ${index + 1}`, date: day, type: "Optional", company: companyId });
+  optionalIds.push(r.data?._id || r.data?.holiday?._id || r.data?.created?._id);
+}
+const daysOn = async (day) => (await call("GET", `/leaves/preview?leaveType=EL&startDate=${day}&endDate=${day}`, emp2.token)).data?.requestedDays;
+await check("Optional holiday", "created for the company (type Optional)", async () => ({ pass: optionalIds.every(Boolean), detail: optionalIds.join(",") }));
+await check("Optional holiday", "a working day until the employee opts in", async () => {
+  const days = await daysOn(OPTIONAL_DAYS[0]);
+  return { pass: days === 1, detail: `days=${days}` };
+});
+await check("Optional holiday", "the employee opts in: the day is off for them", async () => {
+  const r = await call("POST", `/holidays/${optionalIds[0]}/choose`, emp2.token, {});
+  const days = await daysOn(OPTIONAL_DAYS[0]);
+  return { pass: r.status < 300 && days === 0, detail: `${msg(r)} days=${days}` };
+});
+await check("Optional holiday", "the quota (2 a year) refuses a third", async () => {
+  const second = await call("POST", `/holidays/${optionalIds[1]}/choose`, emp2.token, {});
+  const third = await call("POST", `/holidays/${optionalIds[2]}/choose`, emp2.token, {});
+  return { pass: second.status < 300 && third.status >= 400 && third.status < 500, detail: `second ${second.status}, third ${msg(third)}` };
+});
+await check("Optional holiday", "withdrawing makes it a working day again", async () => {
+  const r = await call("DELETE", `/holidays/${optionalIds[0]}/choose`, emp2.token);
+  const days = await daysOn(OPTIONAL_DAYS[0]);
+  return { pass: r.status === 200 && days === 1, detail: `${msg(r)} days=${days}` };
+});
+await check("Optional holiday", "someone else's choice doesn't affect them", async () => {
+  const days = (await call("GET", `/leaves/preview?leaveType=EL&startDate=${OPTIONAL_DAYS[1]}&endDate=${OPTIONAL_DAYS[1]}`, early.token)).data?.requestedDays;
+  return { pass: days === 1, detail: `days=${days}` };
+});
+
+// ---------- Organization: locked fields, correction, promotion, history ----------
+const orgCreate = async (path, body) => {
+  const r = await call("POST", path, hr, body);
+  return r.data?._id || r.data?.designation?._id || r.data?.jobLevel?._id || r.data?.location?._id || r.data?.data?._id || null;
+};
+const engineer = await orgCreate("/organization/designations", { company: companyId, name: `Smoke Engineer ${RUN}`, code: `SE${RUN}`.toUpperCase() });
+const senior = await orgCreate("/organization/designations", { company: companyId, name: `Smoke Senior Engineer ${RUN}`, code: `SSE${RUN}`.toUpperCase() });
+const site = await orgCreate("/organization/locations", { company: companyId, name: `Smoke Site ${RUN}`, code: `SS${RUN}`.toUpperCase(), type: "Branch Office" });
+const fmgr = await createEmployee("fmgr", "manager");
+await check("Org setup", "designations, a location and a functional manager created", async () => ({ pass: Boolean(engineer && senior && site), detail: `${engineer} ${senior} ${site}` }));
+
+await check("Locked fields", "the employee PUT refuses designation, company and location", async () => {
+  const a = await call("PUT", `/employees/${emp2.id}`, hr, { designationId: engineer });
+  const b = await call("PUT", `/employees/${emp2.id}`, hr, { company: companyB });
+  const c = await call("PUT", `/employees/${emp2.id}`, hr, { locationId: site });
+  const d = await call("PUT", `/employees/${emp2.id}`, hr, { employmentStatus: "inactive" });
+  return { pass: [a, b, c, d].every((r) => r.status === 400), detail: [a, b, c, d].map(msg).join(" / ").slice(0, 160) };
+});
+await check("Locked fields", "other fields still save", async () => expect(await call("PUT", `/employees/${emp2.id}`, hr, { phone: "9876501234" }), 200));
+
+await check("Correction", "without a reason -> 400", async () =>
+  expect(await call("POST", `/employees/${emp2.id}/corrections`, hr, { to: { designation: engineer }, reason: "oops" }), 400));
+await check("Correction", "a manager can't", async () =>
+  expect(await call("POST", `/employees/${emp2.id}/corrections`, mgr.token, { to: { designation: engineer }, reason: "Designation was missed at onboarding" }), 403));
+await check("Correction", "HR corrects designation, location and functional manager with a reason", async () => {
+  const r = await call("POST", `/employees/${emp2.id}/corrections`, hr, {
+    to: { designation: engineer, location: site, functionalManager: fmgr.id },
+    reason: "Missed at onboarding: designation, site and functional manager",
+  });
+  const saved = await Employee.findById(emp2.id).select("designationId locationId functionalManager").lean();
+  return {
+    pass: r.status === 201 && String(saved.designationId) === engineer && String(saved.locationId) === site && String(saved.functionalManager) === fmgr.id,
+    detail: msg(r),
+  };
+});
+
+let promotionId;
+await check("Promotion", "a promotion that doesn't change designation or job level -> 400", async () => {
+  const current = await Employee.findById(emp2.id).lean();
+  const r = await call("POST", "/organization/transfers", hr, {
+    employeeId: emp2.id,
+    transferType: "Promotion",
+    effectiveDate: TODAY,
+    reason: "Annual promotion cycle",
+    to: { company: companyId, designation: String(current.designationId), location: site, reportingManager: mgr.id, functionalManager: fmgr.id, siteManager: outsider.id },
+  });
+  return expect(r, 400);
+});
+await check("Promotion", "draft -> submit -> another HR user approves -> apply: designation changes", async () => {
+  const draft = await call("POST", "/organization/transfers", hr, {
+    employeeId: emp2.id,
+    transferType: "Promotion",
+    effectiveDate: TODAY,
+    reason: "Annual promotion cycle",
+    to: { company: companyId, designation: senior, location: site, reportingManager: mgr.id, functionalManager: fmgr.id },
+  });
+  promotionId = draft.data?.transfer?._id;
+  const submit = await call("PATCH", `/organization/transfers/${promotionId}/submit`, hr, {});
+  // Reviewed by another HR user: nobody approves a transfer they requested.
+  const review = await call("PATCH", `/organization/transfers/${promotionId}/review`, hr2.token, { decision: "Approved" });
+  const apply = await call("PATCH", `/organization/transfers/${promotionId}/apply`, hr, {});
+  const saved = await Employee.findById(emp2.id).select("designationId manager functionalManager").lean();
+  return {
+    pass: draft.status === 201 && apply.status === 200 && String(saved.designationId) === senior && String(saved.manager) === mgr.id && String(saved.functionalManager) === fmgr.id,
+    detail: `draft ${msg(draft)}; submit ${submit.status}; review ${review.status}; apply ${msg(apply)}`,
+  };
+});
+const kinds = (r) => (r.data?.events || []).map((event) => event.kind);
+await check("History", "the employee sees their own: promotion and correction", async () => {
+  const r = await call("GET", `/employees/${emp2.id}/history`, emp2.token);
+  return { pass: r.status === 200 && kinds(r).includes("promotion") && kinds(r).includes("correction"), detail: `${msg(r)} ${kinds(r)}` };
+});
+await check("History", "their manager sees it; HR sees it", async () => {
+  const m = await call("GET", `/employees/${emp2.id}/history`, mgr.token);
+  const h = await call("GET", `/employees/${emp2.id}/history`, hr);
+  return { pass: m.status === 200 && h.status === 200, detail: `${m.status} / ${h.status}` };
+});
+await check("History", "someone outside the team can't", async () => {
+  const a = await call("GET", `/employees/${emp2.id}/history`, outsider.token);
+  const b = await call("GET", `/employees/${outsider.id}/history`, mgr.token);
+  return { pass: a.status === 403 && b.status === 403, detail: `${a.status} / ${b.status}` };
+});
+
+// ---------- Exit clearance (with a held DSC), exit, rejoin ----------
+const leaver = await createEmployee("leaver", "employee", mgr.id);
+const lifecycle = (body) => call("POST", `/employees/${leaver.id}/lifecycle`, hr, body);
+const clearanceOf = async () => (await call("GET", `/employees/${leaver.id}/clearance`, hr)).data?.clearance;
+const item = (clearance, key) => (clearance?.items || []).find((entry) => entry.key === key);
+const dscId = (await call("GET", `/organization/companies/${companyId}/signatories`, hr)).data?.signatories?.[0]?.dscs?.[0]?._id;
+const dscUrl = (action) => `/organization/companies/${companyId}/dscs/${dscId}/${action}`;
+await check("Exit clearance", "the leaver holds a DSC (issued and accepted)", async () => {
+  const issue = await call("POST", dscUrl("issue"), hr, { employeeId: leaver.id });
+  const accept = await call("POST", `/dscs/${dscId}/accept`, leaver.token);
+  return { pass: issue.status === 200 && accept.status === 200, detail: `issue ${msg(issue)}; accept ${msg(accept)}` };
+});
+await check("Exit clearance", "notice starts: a clearance opens with the 5 items and the DSC item pending", async () => {
+  const r = await lifecycle({ action: "start_notice", noticeStartDate: addDays(TODAY, -2), lastWorkingDate: YESTERDAY, reason: "Moving to another city" });
+  const clearance = await clearanceOf();
+  const keys = (clearance?.items || []).map((entry) => entry.key);
+  return {
+    pass: r.status === 200 && ["it", "finance", "admin", "manager", "hr", "dsc"].every((key) => keys.includes(key)) && item(clearance, "dsc")?.status === "Pending" && item(clearance, "dsc")?.heldDscs?.length === 1,
+    detail: `${msg(r)} items=${keys} dsc=${item(clearance, "dsc")?.status}`,
+  };
+});
+await check("Exit clearance", "the exit is refused while items are pending", async () => expect(await lifecycle({ action: "exit" }), 409));
+await check("Exit clearance", "the reporting manager clears the handover, not IT", async () => {
+  const handover = await call("PATCH", `/employees/${leaver.id}/clearance/items/manager`, mgr.token, { status: "Cleared" });
+  const it = await call("PATCH", `/employees/${leaver.id}/clearance/items/it`, mgr.token, { status: "Cleared" });
+  return { pass: handover.status === 200 && it.status === 403, detail: `manager ${msg(handover)}; it ${it.status}` };
+});
+await check("Exit clearance", "the DSC item can't be cleared by hand", async () =>
+  expect(await call("PATCH", `/employees/${leaver.id}/clearance/items/dsc`, hr, { status: "Cleared" }), 400));
+await check("Exit clearance", "HR clears the rest; still refused while the DSC is held", async () => {
+  for (const key of ["it", "finance", "admin"]) await call("PATCH", `/employees/${leaver.id}/clearance/items/${key}`, hr, { status: "Cleared" });
+  const na = await call("PATCH", `/employees/${leaver.id}/clearance/items/hr`, hr, { status: "Not applicable", note: "Exit interview declined" });
+  const exit = await lifecycle({ action: "exit" });
+  const clearance = await clearanceOf();
+  return { pass: na.status === 200 && exit.status === 409 && clearance?.pending?.length === 1, detail: `na ${na.status}; exit ${msg(exit)}; pending ${clearance?.pending}` };
+});
+await check("Exit clearance", "the DSC is returned and accepted: the clearance is complete", async () => {
+  const back = await call("POST", `/dscs/${dscId}/return`, leaver.token);
+  const accepted = await call("POST", dscUrl("accept-return"), hr);
+  const clearance = await clearanceOf();
+  return { pass: back.status === 200 && accepted.status === 200 && clearance?.complete === true, detail: `return ${back.status}; accept ${accepted.status}; complete ${clearance?.complete}` };
+});
+await check("Exit", "recorded; the login is turned off", async () => {
+  const r = await lifecycle({ action: "exit" });
+  const signIn = await call("POST", "/auth/login", null, { email: `leaver.${RUN}@demo.com`, password: NEW_PASSWORD });
+  return { pass: r.status === 200 && signIn.status !== 200, detail: `${msg(r)}; login ${signIn.status}` };
+});
+await check("Rejoin", "rejoins today as confirmed: login back, both joining dates kept", async () => {
+  const r = await lifecycle({ action: "rejoin", rejoinDate: TODAY, stage: "confirmed", reason: "Rehired after the move fell through" });
+  const saved = await Employee.findById(leaver.id).select("joiningDate originalJoiningDate employmentStatus employment.previousStints").lean();
+  const signIn = await call("POST", "/auth/login", null, { email: `leaver.${RUN}@demo.com`, password: NEW_PASSWORD });
+  return {
+    pass:
+      r.status === 200 &&
+      todayStr(saved.joiningDate) === TODAY &&
+      todayStr(saved.originalJoiningDate) === "2025-01-15" &&
+      saved.employmentStatus === "active" &&
+      saved.employment.previousStints.length === 1 &&
+      signIn.status === 200,
+    detail: `${msg(r)} joining=${saved?.joiningDate?.toISOString?.().slice(0, 10)} original=${saved?.originalJoiningDate?.toISOString?.().slice(0, 10)} login=${signIn.status}`,
+  };
+});
+await check("Rejoin", "EL credits count from the rejoining date", async () => {
+  await runMonthlyCreditJob({});
+  const token = await login(`leaver.${RUN}@demo.com`, false, NEW_PASSWORD);
+  const r = await call("GET", "/leave-balances/me", token);
+  const expected = Number(TODAY.slice(8, 10)) <= 15 ? 1 : 0; // joiners after the 15th start next month
+  return { pass: balanceOf(r.data, "EL") === expected, detail: `EL=${balanceOf(r.data, "EL")} expected ${expected} (not ${EXPECTED_EL})` };
+});
+await check("Rejoin", "the history shows notice, exit and rejoin", async () => {
+  const r = await call("GET", `/employees/${leaver.id}/history`, hr);
+  const types = (r.data?.events || []).map((event) => event.type);
+  return { pass: ["start_notice", "exit", "rejoin"].every((type) => types.includes(type)), detail: `${types}` };
+});
+
+// ---------- Approval chain: functional manager, then HR ----------
+try {
+  await check("Approval chain", "HR saves 2 levels: functional manager, then HR", async () =>
+    expect(await call("PUT", "/leave-policy/approval-chain", hr, { chain: [{ kind: "functional_manager" }, { kind: "hr" }] }), 200, (d) => d.chain?.length === 2));
+  await check("Approval chain", "a manager can't change it", async () => expect(await call("PUT", "/leave-policy/approval-chain", mgr.token, { chain: [] }), 403));
+  let chained;
+  await check("Approval chain", "a new request gets both levels, waiting for the functional manager", async () => {
+    const r = await call("POST", "/leaves", emp2.token, { leaveType: "EL", startDate: D(8), endDate: D(8), reason: "Chain test" });
+    chained = leaveId(r);
+    const stages = r.data?.leave?.approvalStages || r.data?.approvalStages || [];
+    return { pass: r.status === 201 && stages.length === 2 && stages[0].status === "Pending", detail: `${msg(r)} stages=${stages.map((s) => s.kind)}` };
+  });
+  await check("Approval chain", "the reporting manager isn't a level: refused", async () => expect(await call("PATCH", `/leaves/${chained}/approve`, mgr.token, {}), 403));
+  await check("Approval chain", "the functional manager sees it waiting for them", async () => {
+    const r = await call("GET", "/leaves?awaiting=me", fmgr.token);
+    const all = await call("GET", "/leaves", fmgr.token);
+    const has = (res) => (Array.isArray(res.data) ? res.data : []).some((l) => l._id === chained);
+    return { pass: has(r) && has(all), detail: `${r.status} / ${all.status}` };
+  });
+  await check("Approval chain", "the functional manager approves level 1: still pending, now waiting for HR", async () => {
+    const r = await call("PATCH", `/leaves/${chained}/approve`, fmgr.token, { reviewNote: "Fine by me" });
+    const leave = r.data?.leave;
+    return { pass: r.status === 200 && leave?.status === "Pending" && leave.approvalStages?.[0]?.status === "Approved", detail: `${msg(r)} ${leave?.status}` };
+  });
+  await check("Approval chain", "notified: the applicant (level approved) and the HR inbox (to review)", async () => {
+    const mine = await call("GET", "/notifications", emp2.token);
+    const inbox = await call("GET", "/notifications", hr);
+    const forLeave = (list, type) => (list.data?.notifications || []).some((n) => n.type === type && String(n.leaveRequest?._id || n.leaveRequest) === String(chained));
+    return { pass: forLeave(mine, "LEAVE_STAGE_APPROVED") && forLeave(inbox, "LEAVE_SUBMITTED"), detail: `${mine.status} / ${inbox.status}` };
+  });
+  await check("Approval chain", "the functional manager can't decide the HR level", async () => expect(await call("PATCH", `/leaves/${chained}/approve`, fmgr.token, {}), 403));
+  await check("Approval chain", "HR approves level 2: approved, EL debited", async () => {
+    const before = balanceOf((await call("GET", "/leave-balances/me", emp2.token)).data, "EL");
+    const r = await call("PATCH", `/leaves/${chained}/approve`, hr, {});
+    const after = balanceOf((await call("GET", "/leave-balances/me", emp2.token)).data, "EL");
+    return { pass: r.status === 200 && r.data?.leave?.status === "Approved" && after === before - 1, detail: `${msg(r)} EL ${before} -> ${after}` };
+  });
+  await call("PATCH", `/leaves/${chained}/cancel`, emp2.token, {});
+} finally {
+  // Back to the default for everyone else on hrms_dev.
+  await call("PUT", "/leave-policy/approval-chain", hr, { chain: [] });
+}
+await check("Approval chain", "cleared again: a new request has no levels (the one-step review)", async () => {
+  const r = await call("POST", "/leaves", emp2.token, { leaveType: "EL", startDate: D(9), endDate: D(9), reason: "No chain" });
+  const stages = r.data?.leave?.approvalStages || r.data?.approvalStages || [];
+  await call("PATCH", `/leaves/${leaveId(r)}/cancel`, emp2.token, {});
+  return { pass: r.status === 201 && stages.length === 0, detail: `${msg(r)} stages=${stages.length}` };
+});
+
+// ====================================================================
+// Day 5: tasks, help requests, DARs, performance, dashboards
+// ====================================================================
+
+// multipart upload of a small in-memory file
+const upload = async (path, token, name, type, content) => {
+  const form = new FormData();
+  form.append("file", new Blob([content], { type }), name);
+  const res = await fetch(API + path, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* empty body */
+  }
+  return { status: res.status, data };
+};
+const notified = async (token, type, field, id) =>
+  ((await call("GET", "/notifications", token)).data?.notifications || []).some((n) => n.type === type && String(n[field]?._id || n[field]) === String(id));
+const taskIn = (r, id) => (r.data?.assignments || []).some((t) => t._id === id);
+const helperEmp = await createEmployee("helper", "employee", mgr.id);
+
+// ---------- Tasks ----------
+let selfTask;
+let teamTask;
+let hrTask;
+await check("Tasks", "an employee self-assigns (start today), recorded as created", async () => {
+  const r = await call("POST", "/task-assignments", emp2.token, { title: `Self ${RUN}`, dueDate: D(5) });
+  selfTask = r.data?.assignment?._id;
+  const detail = await call("GET", `/task-assignments/${selfTask}`, emp2.token);
+  const t = detail.data?.assignment;
+  return { pass: r.status === 201 && t?.assignedByKind === "self" && t?.startDate === TODAY && t?.activityHistory?.[0]?.action === "created", detail: msg(r) };
+});
+await check("Tasks", "an employee can't assign to someone else", async () =>
+  expect(await call("POST", "/task-assignments", emp2.token, { title: "No", dueDate: D(5), assignedTo: outsider.id }), 403));
+await check("Tasks", "a manager assigns to a report (assigned by manager); the report is notified", async () => {
+  const r = await call("POST", "/task-assignments", mgr.token, { title: `Team ${RUN}`, dueDate: D(6), startDate: TODAY, priority: "High", assignedTo: emp2.id });
+  teamTask = r.data?.assignment?._id;
+  const t = (await call("GET", `/task-assignments/${teamTask}`, mgr.token)).data?.assignment;
+  return { pass: r.status === 201 && t?.assignedByKind === "manager" && (await notified(emp2.token, "TASK_ASSIGNED", "taskAssignment", teamTask)), detail: msg(r) };
+});
+await check("Tasks", "a manager can't assign outside the team", async () =>
+  expect(await call("POST", "/task-assignments", mgr.token, { title: "No", dueDate: D(6), assignedTo: outsider.id }), 403));
+await check("Tasks", "HR assigns to anyone (assigned by HR), here already overdue", async () => {
+  const r = await call("POST", "/task-assignments", hr, { title: `HR ${RUN}`, startDate: addDays(TODAY, -3), dueDate: YESTERDAY, assignedTo: outsider.id });
+  hrTask = r.data?.assignment?._id;
+  return expect(r, 201, (d) => d.assignment?.assignedByKind === "hr");
+});
+await check("Tasks", "the start date can't be after the due date", async () =>
+  expect(await call("POST", "/task-assignments", emp2.token, { title: "Bad", startDate: D(6), dueDate: D(5) }), 400));
+await check("Tasks", "visibility: the outsider can't open a team task; the manager and the report can", async () => {
+  const out = await call("GET", `/task-assignments/${teamTask}`, outsider.token);
+  const m = await call("GET", "/task-assignments", mgr.token);
+  const mine = await call("GET", "/task-assignments?view=mine", emp2.token);
+  return { pass: out.status === 404 && taskIn(m, teamTask) && taskIn(mine, teamTask) && taskIn(mine, selfTask), detail: `${out.status} ${m.status} ${mine.status}` };
+});
+await check("Tasks", "filters: priority, employee and overdue on the server", async () => {
+  const pri = await call("GET", `/task-assignments?priority=High&employee=${emp2.id}`, hr);
+  const overdue = await call("GET", "/task-assignments?overdue=true", hr);
+  const notOverdue = await call("GET", "/task-assignments?overdue=true", emp2.token);
+  return {
+    pass: taskIn(pri, teamTask) && !taskIn(pri, selfTask) && taskIn(overdue, hrTask) && !taskIn(overdue, teamTask) && !taskIn(notOverdue, teamTask),
+    detail: `${pri.status} ${overdue.status} total=${overdue.data?.total}`,
+  };
+});
+await check("Tasks", "status Pending -> In Progress: history from/to, the assigner notified", async () => {
+  const r = await call("PATCH", `/task-assignments/${teamTask}/progress`, emp2.token, { status: "In Progress", progress: 20 });
+  const t = (await call("GET", `/task-assignments/${teamTask}`, emp2.token)).data?.assignment;
+  const change = (t?.activityHistory || []).find((h) => h.action === "status_changed");
+  return { pass: r.status === 200 && change?.fromStatus === "Pending" && change?.toStatus === "In Progress" && (await notified(mgr.token, "TASK_STATUS_CHANGED", "taskAssignment", teamTask)), detail: msg(r) };
+});
+await check("Tasks", "a status can't go back to Pending", async () => expect(await call("PATCH", `/task-assignments/${teamTask}/progress`, emp2.token, { status: "Pending" }), 400));
+await check("Tasks", "the manager comments; the report is notified", async () => {
+  const r = await call("POST", `/task-assignments/${teamTask}/comments`, mgr.token, { text: "Add last quarter's figures" });
+  return { pass: r.status === 201 && (await notified(emp2.token, "TASK_COMMENTED", "taskAssignment", teamTask)), detail: msg(r) };
+});
+let fileId;
+await check("Tasks", "the report attaches a PDF; the manager downloads it, the outsider can't", async () => {
+  const r = await upload(`/task-assignments/${teamTask}/attachments`, emp2.token, "plan.pdf", "application/pdf", "%PDF-1.4 smoke");
+  fileId = r.data?.attachment?._id;
+  const dl = await callRaw(`/task-assignments/${teamTask}/attachments/${fileId}`, mgr.token);
+  const out = await callRaw(`/task-assignments/${teamTask}/attachments/${fileId}`, outsider.token);
+  return { pass: r.status === 201 && !("storedName" in (r.data?.attachment || {})) && dl.status === 200 && out.status === 404, detail: `${msg(r)} dl=${dl.status} out=${out.status}` };
+});
+await check("Tasks", "a file type that isn't allowed is refused", async () =>
+  expect(await upload(`/task-assignments/${teamTask}/attachments`, emp2.token, "run.exe", "application/x-msdownload", "MZ"), 400));
+await check("Tasks", "only the uploader removes a file", async () => {
+  const other = await call("DELETE", `/task-assignments/${teamTask}/attachments/${fileId}`, mgr.token);
+  const own = await call("DELETE", `/task-assignments/${teamTask}/attachments/${fileId}`, emp2.token);
+  return { pass: other.status === 403 && own.status === 200, detail: `${other.status} / ${own.status}` };
+});
+await check("Tasks", "the manager adds a team member as helper (notified); someone outside the team is refused", async () => {
+  const out = await call("POST", `/task-assignments/${teamTask}/helpers`, mgr.token, { employeeId: outsider.id });
+  const r = await call("POST", `/task-assignments/${teamTask}/helpers`, mgr.token, { employeeId: helperEmp.id });
+  return { pass: out.status === 403 && r.status === 201 && (await notified(helperEmp.token, "TASK_HELPER_ADDED", "taskAssignment", teamTask)), detail: `${out.status} / ${msg(r)}` };
+});
+await check("Tasks", "the helper sees it under Helping on and updates progress", async () => {
+  const list = await call("GET", "/task-assignments?view=helping", helperEmp.token);
+  const r = await call("PATCH", `/task-assignments/${teamTask}/progress`, helperEmp.token, { progress: 50 });
+  return { pass: taskIn(list, teamTask) && r.status === 200, detail: `${list.status} / ${msg(r)}` };
+});
+await check("Tasks", "only the assigner edits: the report is refused, the manager changes the due date", async () => {
+  const no = await call("PATCH", `/task-assignments/${teamTask}`, emp2.token, { title: "Mine now" });
+  const r = await call("PATCH", `/task-assignments/${teamTask}`, mgr.token, { dueDate: D(7), assignerRemarks: "One more day" });
+  return { pass: no.status === 403 && r.status === 200, detail: `${no.status} / ${msg(r)}` };
+});
+await check("Tasks", "completed is locked: no progress, no edit, no file", async () => {
+  const done = await call("PATCH", `/task-assignments/${teamTask}/progress`, emp2.token, { status: "Completed" });
+  const progress = await call("PATCH", `/task-assignments/${teamTask}/progress`, emp2.token, { progress: 10 });
+  const edit = await call("PATCH", `/task-assignments/${teamTask}`, mgr.token, { title: "Changed" });
+  const file = await upload(`/task-assignments/${teamTask}/attachments`, emp2.token, "late.pdf", "application/pdf", "%PDF-1.4");
+  return { pass: done.status === 200 && progress.status === 400 && edit.status === 400 && file.status === 400, detail: `${done.status} ${progress.status} ${edit.status} ${file.status}` };
+});
+await check("Tasks", "reopen needs the assigner and a reason; the report is notified", async () => {
+  const byReport = await call("PATCH", `/task-assignments/${teamTask}/reopen`, emp2.token, { reason: "Not done" });
+  const noReason = await call("PATCH", `/task-assignments/${teamTask}/reopen`, mgr.token, {});
+  const r = await call("PATCH", `/task-assignments/${teamTask}/reopen`, mgr.token, { reason: "Figures missing" });
+  return {
+    pass: byReport.status === 403 && noReason.status === 400 && r.status === 200 && r.data?.assignment?.status === "In Progress" && (await notified(emp2.token, "TASK_REOPENED", "taskAssignment", teamTask)),
+    detail: `${byReport.status} ${noReason.status} ${msg(r)}`,
+  };
+});
+await check("Tasks", "deactivating: not by the employee; the manager can", async () => {
+  const no = await call("PATCH", `/task-assignments/${selfTask}/deactivate`, emp2.token);
+  const r = await call("PATCH", `/task-assignments/${selfTask}/deactivate`, mgr.token);
+  return { pass: no.status === 403 && r.status === 200, detail: `${no.status} / ${msg(r)}` };
+});
+await check("Tasks", "task templates: HR manages, an employee can only list", async () => {
+  const no = await call("POST", "/tasks", emp2.token, { title: "Template" });
+  const list = await call("GET", "/tasks", emp2.token);
+  return { pass: no.status === 403 && list.status === 200, detail: `${no.status} / ${list.status}` };
+});
+
+// ---------- Help requests ----------
+// emp2 and helperEmp report to mgr (same team); far reports to mgr2
+// (another team); outsider has no manager (HR reviews).
+const mgr2 = await createEmployee("mgrtwo", "manager");
+const far = await createEmployee("far", "employee", mgr2.id);
+const ownTask = async (title) => (await call("POST", "/task-assignments", emp2.token, { title: `${title} ${RUN}`, dueDate: D(5) })).data?.assignment?._id;
+const helpTasks = { team: await ownTask("Help team"), cross: await ownTask("Help cross"), hr: await ownTask("Help HR"), cancel: await ownTask("Help cancel") };
+const ask = (taskId, helperId, reason = "Need a hand with the numbers") => call("POST", "/help-requests", emp2.token, { taskId, helperId, reason });
+const helpReq = async (token, reqId) => ((await call("GET", "/help-requests", token)).data?.requests || []).find((r) => r._id === reqId);
+
+await check("Help", "the picker lists the team first and marks who needs a review", async () => {
+  const r = await call("GET", "/help-requests/team-members", emp2.token);
+  const list = r.data?.members || [];
+  const mate = list.find((m) => m._id === helperEmp.id);
+  const other = list.find((m) => m._id === far.id);
+  return { pass: r.status === 200 && mate?.sameTeam === true && mate?.needsReview === false && other?.needsReview === true && list[0]?.sameTeam === true, detail: `${r.status} n=${list.length}` };
+});
+await check("Help", "only the task's assignee can ask; not for oneself", async () => {
+  const notMine = await call("POST", "/help-requests", helperEmp.token, { taskId: helpTasks.team, helperId: far.id, reason: "Not my task at all" });
+  const self = await ask(helpTasks.team, emp2.id);
+  return { pass: notMine.status === 404 && self.status === 400, detail: `${notMine.status} / ${self.status}` };
+});
+
+let teamHelp;
+await check("Help", "same team: no review; the helper is notified", async () => {
+  const r = await ask(helpTasks.team, helperEmp.id);
+  teamHelp = r.data?.request?._id;
+  return {
+    pass: r.status === 201 && r.data?.request?.reviewRequired === false && (await notified(helperEmp.token, "HELP_REQUESTED", "helpRequest", teamHelp)),
+    detail: msg(r),
+  };
+});
+await check("Help", "the same open request twice is refused", async () => expect(await ask(helpTasks.team, helperEmp.id), 409));
+await check("Help", "the helper accepts: approved at once, now a helper on the task, the requester notified", async () => {
+  const r = await call("PATCH", `/help-requests/${teamHelp}/helper-response`, helperEmp.token, { decision: "accepted" });
+  const task = await call("GET", `/task-assignments/${helpTasks.team}`, helperEmp.token);
+  return {
+    pass: r.status === 200 && r.data?.request?.status === "Approved" && task.status === 200 && (await notified(emp2.token, "HELP_ACCEPTED", "helpRequest", teamHelp)),
+    detail: `${msg(r)} task=${task.status}`,
+  };
+});
+await check("Help", "progress: only the helper; the requester is notified; 100% completes", async () => {
+  const byRequester = await call("PATCH", `/help-requests/${teamHelp}/progress`, emp2.token, { progress: 50 });
+  const first = await call("PATCH", `/help-requests/${teamHelp}/progress`, helperEmp.token, { progress: 40, hours: 1.5, note: "Checked Q1" });
+  const done = await call("PATCH", `/help-requests/${teamHelp}/progress`, helperEmp.token, { progress: 100, hours: 1 });
+  const req = done.data?.request;
+  return {
+    pass:
+      byRequester.status === 403 &&
+      first.data?.request?.status === "In Progress" &&
+      req?.status === "Completed" &&
+      req?.contributions?.length === 2 &&
+      (await notified(emp2.token, "HELP_COMPLETED", "helpRequest", teamHelp)),
+    detail: `${byRequester.status} ${first.status} ${msg(done)}`,
+  };
+});
+await check("Help", "every step is in the history with from/to", async () => {
+  const req = await helpReq(emp2.token, teamHelp);
+  const steps = (req?.history || []).map((h) => `${h.action}:${h.toStatus}`).join(",");
+  return { pass: steps === "created:Pending Helper,accepted:Approved,started:In Progress,completed:Completed", detail: steps };
+});
+await check("Help", "contributions: the manager sees their report's, the outsider can't", async () => {
+  const r = await call("GET", `/help-requests/contributions?employee=${helperEmp.id}`, mgr.token);
+  const out = await call("GET", `/help-requests/contributions?employee=${helperEmp.id}`, outsider.token);
+  return { pass: r.status === 200 && r.data?.completed >= 1 && r.data?.hours >= 2.5 && out.status === 403, detail: `${msg(r)} hours=${r.data?.hours} out=${out.status}` };
+});
+
+let crossHelp;
+await check("Help", "another team: the helper's manager will review", async () => {
+  const r = await ask(helpTasks.cross, far.id);
+  crossHelp = r.data?.request?._id;
+  const reviewer = r.data?.request?.manager?.email;
+  return { pass: r.status === 201 && r.data?.request?.reviewRequired === true && reviewer === `mgrtwo.${RUN}@demo.com`, detail: `${msg(r)} reviewer=${reviewer}` };
+});
+await check("Help", "after the helper accepts it waits for review; the reviewer is notified", async () => {
+  const r = await call("PATCH", `/help-requests/${crossHelp}/helper-response`, far.token, { decision: "accepted" });
+  return { pass: r.data?.request?.status === "Pending Manager" && (await notified(mgr2.token, "HELP_REVIEW_NEEDED", "helpRequest", crossHelp)), detail: msg(r) };
+});
+await check("Help", "the requester's manager and the requester can't approve it", async () => {
+  const byMgr = await call("PATCH", `/help-requests/${crossHelp}/manager-response`, mgr.token, { decision: "approved" });
+  const byRequester = await call("PATCH", `/help-requests/${crossHelp}/manager-response`, emp2.token, { decision: "approved" });
+  return { pass: byMgr.status === 403 && byRequester.status === 403, detail: `${byMgr.status} / ${byRequester.status}` };
+});
+await check("Help", "the helper's manager approves; both are notified; the helper joins the task", async () => {
+  const r = await call("PATCH", `/help-requests/${crossHelp}/manager-response`, mgr2.token, { decision: "approved", note: "Fine for two days" });
+  const task = await call("GET", `/task-assignments/${helpTasks.cross}`, far.token);
+  const last = r.data?.request?.history?.at(-1);
+  return {
+    pass: r.status === 200 && last?.action === "approved" && last?.viaFallback === false && task.status === 200 && (await notified(far.token, "HELP_APPROVED", "helpRequest", crossHelp)),
+    detail: `${msg(r)} task=${task.status}`,
+  };
+});
+await check("Help", "the reviewer revokes: the helper loses the task, both are notified", async () => {
+  const r = await call("PATCH", `/help-requests/${crossHelp}/revoke`, mgr2.token, { note: "Needed elsewhere" });
+  const task = await call("GET", `/task-assignments/${helpTasks.cross}`, far.token);
+  return { pass: r.status === 200 && task.status === 404 && (await notified(emp2.token, "HELP_REVOKED", "helpRequest", crossHelp)), detail: `${msg(r)} task=${task.status}` };
+});
+
+let hrHelp;
+await check("Help", "a helper without a manager: HR reviews (HR inbox), recorded as fallback", async () => {
+  const r = await ask(helpTasks.hr, outsider.id);
+  hrHelp = r.data?.request?._id;
+  await call("PATCH", `/help-requests/${hrHelp}/helper-response`, outsider.token, { decision: "accepted" });
+  const inbox = await notified(hr, "HELP_REVIEW_NEEDED", "helpRequest", hrHelp);
+  const listed = await call("GET", "/help-requests?view=reviewing", hr);
+  const d = await call("PATCH", `/help-requests/${hrHelp}/manager-response`, hr, { decision: "rejected", note: "Not this week" });
+  return {
+    pass: r.data?.request?.manager === null && inbox && (listed.data?.requests || []).some((x) => x._id === hrHelp) && d.data?.request?.status === "Rejected by Manager" && d.data?.request?.history?.at(-1)?.viaFallback === true,
+    detail: `${msg(r)} inbox=${inbox} ${msg(d)}`,
+  };
+});
+await check("Help", "a helper declines; the requester is notified", async () => {
+  const r = await ask(helpTasks.cancel, far.id);
+  const d = await call("PATCH", `/help-requests/${r.data?.request?._id}/helper-response`, far.token, { decision: "declined", note: "On leave" });
+  return { pass: d.data?.request?.status === "Declined by Helper" && (await notified(emp2.token, "HELP_DECLINED", "helpRequest", r.data?.request?._id)), detail: msg(d) };
+});
+await check("Help", "the requester cancels an open request (the helper is notified); not twice", async () => {
+  const r = await ask(helpTasks.cancel, helperEmp.id);
+  const id = r.data?.request?._id;
+  const byHelper = await call("PATCH", `/help-requests/${id}/cancel`, helperEmp.token);
+  const c = await call("PATCH", `/help-requests/${id}/cancel`, emp2.token);
+  const again = await call("PATCH", `/help-requests/${id}/cancel`, emp2.token);
+  return {
+    pass: byHelper.status === 403 && c.status === 200 && again.status === 409 && (await notified(helperEmp.token, "HELP_CANCELLED", "helpRequest", id)),
+    detail: `${byHelper.status} ${c.status} ${again.status}`,
+  };
+});
+await check("Help", "listing scope: the outsider sees only their own; HR sees all", async () => {
+  const out = await call("GET", "/help-requests", outsider.token);
+  const all = await call("GET", "/help-requests", hr);
+  const outIds = (out.data?.requests || []).map((x) => x._id);
+  return {
+    pass: outIds.includes(hrHelp) && !outIds.includes(teamHelp) && [teamHelp, crossHelp, hrHelp].every((id) => (all.data?.requests || []).some((x) => x._id === id)),
+    detail: `${out.status} n=${outIds.length} / ${all.status}`,
+  };
+});
+
+// ---------- Daily activity reports ----------
+// emp2 and helperEmp report to mgr; mgr has no manager (HR reviews mgr).
+const PAST = addDays(TODAY, -3);
+const line = (title, extra = {}) => ({ taskNameSnapshot: `${title} ${RUN}`, description: "Work done", ...extra });
+let draftDar;
+let pastDar;
+let mgrDar;
+await check("DAR", "a draft needs no lines; nobody else sees it", async () => {
+  const r = await call("POST", "/reports", emp2.token, { reportDate: TODAY, draft: true, workDescription: "Started on billing" });
+  draftDar = r.data?.report?._id;
+  const list = await call("GET", `/reports?employee=${emp2.id}`, mgr.token);
+  const one = await call("GET", `/reports/${draftDar}`, mgr.token);
+  const mine = await call("GET", `/reports/${draftDar}`, emp2.token);
+  return {
+    pass: r.status === 201 && r.data?.report?.overallStatus === "Draft" && !(list.data || []).some((x) => x._id === draftDar) && one.status === 404 && mine.status === 200,
+    detail: `${msg(r)} list=${list.status} one=${one.status}`,
+  };
+});
+await check("DAR", "submitting the draft: hours from start and end, history, the manager notified", async () => {
+  const r = await call("PUT", `/reports/${draftDar}`, emp2.token, {
+    tasks: [line("Billing", { startTime: `${TODAY}T09:00:00+05:30`, endTime: `${TODAY}T11:30:00+05:30` }), line("Calls", { hoursSpent: 1 })],
+    completedWork: "Rounding fixed",
+  });
+  const rep = r.data?.report;
+  const steps = (rep?.history || []).map((h) => h.action).join(",");
+  return {
+    pass: r.status === 200 && rep?.overallStatus === "Submitted" && rep?.totalHours === 3.5 && rep?.workCompleted === "Rounding fixed" && steps === "draft_saved,submitted" && (await notified(mgr.token, "DAR_SUBMITTED", "dailyReport", draftDar)),
+    detail: `${msg(r)} hours=${rep?.totalHours} history=${steps}`,
+  };
+});
+await check("DAR", "more than 24 hours, a future date and a second report for one day are refused", async () => {
+  const big = await call("POST", "/reports", emp2.token, { reportDate: addDays(TODAY, -1), tasks: [line("A", { hoursSpent: 20 }), line("B", { hoursSpent: 5 })] });
+  const future = await call("POST", "/reports", emp2.token, { reportDate: addDays(TODAY, 1), draft: true });
+  const twice = await call("POST", "/reports", emp2.token, { reportDate: TODAY, tasks: [line("Again")] });
+  return { pass: big.status === 400 && future.status === 400 && twice.status === 409, detail: `${big.status} ${future.status} ${twice.status}` };
+});
+await check("DAR", "linked tasks: one's own or one helps on; not someone else's", async () => {
+  const helper = await call("POST", "/reports", helperEmp.token, { reportDate: TODAY, tasks: [{ taskAssignment: helpTasks.team, description: "Helped" }] });
+  const other = await call("POST", "/reports", outsider.token, { reportDate: TODAY, tasks: [{ taskAssignment: helpTasks.team, description: "Not mine" }] });
+  return { pass: helper.status === 201 && other.status === 400, detail: `${msg(helper)} / ${other.status}` };
+});
+await check("DAR", "a past day submitted after its deadline is marked late", async () => {
+  const r = await call("POST", "/reports", emp2.token, { reportDate: PAST, tasks: [line("Old work", { hoursSpent: 6 })] });
+  pastDar = r.data?.report?._id;
+  return { pass: r.status === 201 && r.data?.report?.isLate === true && r.data?.report?.lateMinutes > 0, detail: msg(r) };
+});
+await check("DAR", "the employee can't review; another team's manager can't", async () => {
+  const own = await call("POST", `/reports/${pastDar}/review`, emp2.token, { decision: "approved" });
+  const other = await call("POST", `/reports/${pastDar}/review`, mgr2.token, { decision: "approved" });
+  return { pass: own.status === 403 && other.status === 403, detail: `${own.status} / ${other.status}` };
+});
+await check("DAR", "a revision needs remarks; sent back with a line remark, the employee notified", async () => {
+  const bare = await call("POST", `/reports/${pastDar}/review`, mgr.token, { decision: "revision" });
+  const rep = (await call("GET", `/reports/${pastDar}`, mgr.token)).data?.report;
+  const r = await call("POST", `/reports/${pastDar}/review`, mgr.token, {
+    decision: "revision",
+    remarks: "Split the six hours",
+    lineRemarks: [{ taskEntryId: rep?.tasks?.[0]?._id, remarks: "Which tickets?" }],
+  });
+  const out = r.data?.report;
+  return {
+    pass: bare.status === 400 && out?.overallStatus === "Revision Required" && out?.tasks?.[0]?.review?.remarks === "Which tickets?" && (await notified(emp2.token, "DAR_REVISION_REQUESTED", "dailyReport", pastDar)),
+    detail: `${bare.status} ${msg(r)}`,
+  };
+});
+await check("DAR", "resubmitted on a later day: the late flag stays, the manager notified", async () => {
+  const r = await call("PUT", `/reports/${pastDar}`, emp2.token, { tasks: [line("Ticket 101", { hoursSpent: 4 }), line("Ticket 102", { hoursSpent: 2 })] });
+  const steps = (r.data?.report?.history || []).map((h) => h.action).join(",");
+  return {
+    pass: r.status === 200 && r.data?.report?.overallStatus === "Submitted" && r.data?.report?.isLate === true && steps.endsWith("revision_requested,resubmitted") && (await notified(mgr.token, "DAR_RESUBMITTED", "dailyReport", pastDar)),
+    detail: `${msg(r)} ${steps}`,
+  };
+});
+await check("DAR", "files: the employee adds one; the manager downloads it, the outsider can't; only the uploader removes", async () => {
+  const up = await upload(`/reports/${pastDar}/attachments`, emp2.token, "tickets.pdf", "application/pdf", "%PDF-1.4 dar");
+  const fid = up.data?.attachment?._id;
+  const dl = await callRaw(`/reports/${pastDar}/attachments/${fid}`, mgr.token);
+  const out = await callRaw(`/reports/${pastDar}/attachments/${fid}`, outsider.token);
+  const byMgr = await call("DELETE", `/reports/${pastDar}/attachments/${fid}`, mgr.token);
+  return { pass: up.status === 201 && dl.status === 200 && out.status === 404 && byMgr.status === 403, detail: `${up.status} ${dl.status} ${out.status} ${msg(byMgr)}` };
+});
+await check("DAR", "approved: locked for edits and files; the employee notified", async () => {
+  const r = await call("POST", `/reports/${pastDar}/review`, mgr.token, { decision: "approved" });
+  const again = await call("POST", `/reports/${pastDar}/review`, mgr.token, { decision: "rejected", remarks: "Too late" });
+  const edit = await call("PUT", `/reports/${pastDar}`, emp2.token, { challenges: "x" });
+  const file = await upload(`/reports/${pastDar}/attachments`, emp2.token, "late.pdf", "application/pdf", "%PDF-1.4");
+  return {
+    pass: r.data?.report?.overallStatus === "Approved" && again.status === 409 && edit.status === 403 && file.status === 400 && (await notified(emp2.token, "DAR_APPROVED", "dailyReport", pastDar)),
+    detail: `${msg(r)} ${again.status} ${edit.status} ${file.status}`,
+  };
+});
+await check("DAR", "a manager writes their own DAR (HR inbox notified), can't review it; HR can", async () => {
+  const r = await call("POST", "/reports", mgr.token, { reportDate: TODAY, tasks: [line("Team planning", { hoursSpent: 2 })] });
+  mgrDar = r.data?.report?._id;
+  const own = await call("POST", `/reports/${mgrDar}/review`, mgr.token, { decision: "approved" });
+  const inbox = await notified(hr, "DAR_SUBMITTED", "dailyReport", mgrDar);
+  const byHr = await call("POST", `/reports/${mgrDar}/review`, hr, { decision: "approved" });
+  return { pass: r.status === 201 && own.status === 403 && inbox && byHr.status === 200, detail: `${msg(r)} own=${own.status} inbox=${inbox} hr=${byHr.status}` };
+});
+await check("DAR", "listing scope: the manager sees the team's, the outsider only their own", async () => {
+  const m = await call("GET", "/reports", mgr.token);
+  const o = await call("GET", "/reports", outsider.token);
+  const other = await call("GET", `/reports?employee=${emp2.id}`, outsider.token);
+  const late = await call("GET", "/reports?late=true", mgr.token);
+  return {
+    pass: (m.data || []).some((x) => x._id === pastDar) && !(o.data || []).some((x) => x._id === pastDar) && other.status === 403 && (late.data || []).every((x) => x.isLate === true),
+    detail: `${m.status} ${o.status} ${other.status} late=${(late.data || []).length}`,
+  };
+});
+await check("DAR", "my status: 7 days, the late day shows as approved", async () => {
+  const r = await call("GET", "/reports/me/status", emp2.token);
+  const day = (r.data?.days || []).find((d) => d.date === PAST);
+  return { pass: r.status === 200 && r.data?.days?.length === 7 && day?.status === "approved" && day?.report?.isLate === true, detail: `${msg(r)} ${day?.status}` };
+});
+await check("DAR", "weekly report for the team and its CSV; an employee can't ask for someone else", async () => {
+  const r = await call("GET", `/reports/summary?week=${PAST}`, mgr.token);
+  const row = (r.data?.rows || []).find((x) => x.employee._id === emp2.id);
+  const csv = await callRaw(`/reports/summary?week=${PAST}&format=csv`, mgr.token);
+  const other = await call("GET", `/reports/summary?week=${PAST}&employee=${mgr.id}`, emp2.token);
+  return {
+    pass: r.status === 200 && row?.submitted >= 1 && row?.late >= 1 && row?.days?.length === 7 && csv.type.includes("text/csv") && csv.text.includes("DARs due") && other.status === 403,
+    detail: `${msg(r)} submitted=${row?.submitted} csv=${csv.status} other=${other.status}`,
+  };
+});
+await check("DAR", "monthly report for HR covers the organisation", async () => {
+  const r = await call("GET", `/reports/summary?month=${PAST.slice(0, 7)}`, hr);
+  const ids = (r.data?.rows || []).map((x) => x.employee._id);
+  return { pass: r.status === 200 && r.data?.period === "month" && ids.includes(emp2.id) && ids.includes(mgr.id), detail: `${msg(r)} rows=${ids.length}` };
+});
+
+// ---------- Performance reviews ----------
+// emp2 and helperEmp report to mgr; far reports to mgr2.
+const PERIOD = addDays(`${TODAY.slice(0, 7)}-01`, -1).slice(0, 7); // last month
+const allRatings = (rating) =>
+  ["taskCompletion", "quality", "productivity", "punctuality", "teamwork", "communication", "responsibility", "goalAchievement"].map((criterion) => ({ criterion, rating }));
+let perf;
+await check("Performance", "a manager opens a review for the team; the employee is notified; twice, one's own or the future refused", async () => {
+  const r = await call("POST", "/performance/reviews", mgr.token, { employeeId: emp2.id, periodKey: PERIOD });
+  perf = r.data?.review?._id;
+  const twice = await call("POST", "/performance/reviews", mgr.token, { employeeId: emp2.id, periodKey: PERIOD });
+  const own = await call("POST", "/performance/reviews", mgr.token, { employeeId: mgr.id, periodKey: PERIOD });
+  const future = await call("POST", "/performance/reviews", mgr.token, { employeeId: emp2.id, periodKey: addDays(TODAY, 40).slice(0, 7) });
+  const other = await call("POST", "/performance/reviews", mgr.token, { employeeId: far.id, periodKey: PERIOD });
+  return {
+    pass: r.status === 201 && r.data?.review?.status === "Self Assessment" && twice.status === 409 && own.status === 403 && future.status === 400 && other.status === 403 && (await notified(emp2.token, "PERF_REVIEW_OPENED", "performanceReview", perf)),
+    detail: `${msg(r)} twice=${twice.status} own=${own.status} future=${future.status} other=${other.status}`,
+  };
+});
+await check("Performance", "visibility: the employee and the manager see it, the outsider doesn't", async () => {
+  const mine = await call("GET", `/performance/reviews/${perf}`, emp2.token);
+  const team = await call("GET", "/performance/reviews?view=team", mgr.token);
+  const out = await call("GET", `/performance/reviews/${perf}`, outsider.token);
+  return {
+    pass: mine.status === 200 && (team.data?.reviews || []).some((x) => x._id === perf) && out.status === 404 && mine.data?.facts?.dar !== undefined,
+    detail: `${mine.status} team=${team.status} out=${out.status}`,
+  };
+});
+await check("Performance", "facts show no data as null, never as zero", async () => {
+  const r = await call("GET", `/performance/reviews/${perf}`, mgr.token);
+  const f = r.data?.facts;
+  const ok = (group, rate) => (group?.noData ? group[rate] === null : group?.[rate] === null || typeof group?.[rate] === "number");
+  return { pass: r.status === 200 && ok(f?.tasks, "onTimeRate") && ok(f?.attendance, "punctualityRate") && ok(f?.dar, "submissionRate"), detail: JSON.stringify({ t: f?.tasks?.onTimeRate, a: f?.attendance?.punctualityRate, d: f?.dar?.submissionRate }) };
+});
+await check("Performance", "the manager can't evaluate before the self-assessment without a reason", async () => {
+  const r = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr.token, { ratings: allRatings(4), overallRating: 4 });
+  return { pass: r.status === 409, detail: msg(r) };
+});
+await check("Performance", "self-assessment: a draft, then submit needs all eight; the manager notified", async () => {
+  const draft = await call("PATCH", `/performance/reviews/${perf}/self`, emp2.token, { ratings: [{ criterion: "quality", rating: 4 }], achievements: "Shipped billing" });
+  const early = await call("PATCH", `/performance/reviews/${perf}/self`, emp2.token, { submit: true });
+  const r = await call("PATCH", `/performance/reviews/${perf}/self`, emp2.token, { ratings: allRatings(4), submit: true });
+  return {
+    pass: draft.status === 200 && early.status === 400 && r.data?.review?.status === "Manager Evaluation" && (await notified(mgr.token, "PERF_SELF_SUBMITTED", "performanceReview", perf)),
+    detail: `${draft.status} ${early.status} ${msg(r)}`,
+  };
+});
+await check("Performance", "nobody evaluates their own review; another team's manager can't", async () => {
+  const own = await call("PATCH", `/performance/reviews/${perf}/evaluation`, emp2.token, { ratings: allRatings(5), overallRating: 5 });
+  const other = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr2.token, { ratings: allRatings(5), overallRating: 5 });
+  return { pass: own.status === 403 && [403, 404].includes(other.status), detail: `${own.status} / ${other.status}` };
+});
+await check("Performance", "evaluation: overall rating required; submitted with goals and a plan; HR inbox notified; hidden from the employee", async () => {
+  const bare = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr.token, { ratings: allRatings(3), submit: true });
+  const r = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr.token, {
+    ratings: allRatings(3),
+    overallRating: 4,
+    comments: "Solid month",
+    goals: [{ title: `Lead the release ${RUN}`, targetDate: addDays(TODAY, 30) }],
+    improvementPlan: { areas: "Estimates", actions: "Weekly check-ins" },
+    submit: true,
+  });
+  const mine = await call("GET", `/performance/reviews/${perf}`, emp2.token);
+  return {
+    pass: bare.status === 400 && r.data?.review?.status === "HR Review" && r.data?.review?.managerEvaluation?.averageRating === 3 && mine.data?.review?.managerEvaluation?.hidden === true && (await notified(hr, "PERF_EVALUATED", "performanceReview", perf)),
+    detail: `${bare.status} ${msg(r)} hidden=${mine.data?.review?.managerEvaluation?.hidden}`,
+  };
+});
+await check("Performance", "HR returns with comments (the manager notified); the manager resubmits; HR completes", async () => {
+  const byMgr = await call("PATCH", `/performance/reviews/${perf}/hr`, mgr.token, { decision: "complete" });
+  const bare = await call("PATCH", `/performance/reviews/${perf}/hr`, hr, { decision: "return" });
+  const back = await call("PATCH", `/performance/reviews/${perf}/hr`, hr, { decision: "return", comments: "Add examples" });
+  const returned = await notified(mgr.token, "PERF_RETURNED", "performanceReview", perf);
+  const again = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr.token, { comments: "Solid month: billing, invoices", submit: true });
+  const done = await call("PATCH", `/performance/reviews/${perf}/hr`, hr, { decision: "complete", finalRating: 4 });
+  return {
+    pass: byMgr.status === 403 && bare.status === 400 && back.data?.review?.status === "Manager Evaluation" && returned && again.data?.review?.status === "HR Review" && done.data?.review?.status === "Completed" && done.data?.review?.finalRating === 4,
+    detail: `${byMgr.status} ${bare.status} ${back.status} returned=${returned} ${again.status} ${msg(done)}`,
+  };
+});
+await check("Performance", "completed: the employee sees the evaluation and is notified; the history has every step", async () => {
+  const r = await call("GET", `/performance/reviews/${perf}`, emp2.token);
+  const steps = (r.data?.review?.history || []).map((h) => h.action).join(",");
+  return {
+    pass: r.data?.review?.managerEvaluation?.overallRating === 4 && r.data?.review?.finalRating === 4 && steps === "opened,self_saved,self_submitted,evaluated,returned,evaluated,completed" && (await notified(emp2.token, "PERF_COMPLETED", "performanceReview", perf)),
+    detail: steps,
+  };
+});
+await check("Performance", "HR evaluates in place of a manager; that HR user can't then complete it", async () => {
+  const open = await call("POST", "/performance/reviews", hr, { employeeId: far.id, periodKey: PERIOD });
+  const id = open.data?.review?._id;
+  const ev = await call("PATCH", `/performance/reviews/${id}/evaluation`, hr, { skipSelf: true, skipNote: "Smoke: no self-assessment", ratings: allRatings(4), overallRating: 4, submit: true });
+  const done = await call("PATCH", `/performance/reviews/${id}/hr`, hr, { decision: "complete" });
+  const cancel = await call("PATCH", `/performance/reviews/${id}/cancel`, hr, { reason: "Smoke clean-up" });
+  return {
+    pass: open.status === 201 && ev.data?.review?.managerEvaluation?.viaFallback === true && done.status === 403 && cancel.status === 200,
+    detail: `${open.status} ${msg(ev)} done=${done.status} cancel=${cancel.status}`,
+  };
+});
+await check("Performance", "a cancel needs a reason; the employee is notified", async () => {
+  const open = await call("POST", "/performance/reviews", mgr.token, { employeeId: helperEmp.id, periodKey: PERIOD });
+  const id = open.data?.review?._id;
+  const bare = await call("PATCH", `/performance/reviews/${id}/cancel`, mgr.token, {});
+  const r = await call("PATCH", `/performance/reviews/${id}/cancel`, mgr.token, { reason: "Opened by mistake" });
+  return { pass: bare.status === 400 && r.data?.review?.status === "Cancelled" && (await notified(helperEmp.token, "PERF_CANCELLED", "performanceReview", id)), detail: `${bare.status} ${msg(r)}` };
+});
+await check("Performance", "team report and CSV: the team's rows without the manager's; an employee can't", async () => {
+  const r = await call("GET", `/performance/report?period=${PERIOD}`, mgr.token);
+  const row = (r.data?.rows || []).find((x) => x.employee._id === emp2.id);
+  const self = (r.data?.rows || []).some((x) => x.employee._id === mgr.id);
+  const csv = await callRaw(`/performance/report?period=${PERIOD}&format=csv`, mgr.token);
+  const emp = await call("GET", `/performance/report?period=${PERIOD}`, emp2.token);
+  return {
+    pass: r.status === 200 && row?.status === "Completed" && row?.finalRating === 4 && !self && csv.type.includes("text/csv") && csv.text.includes("On-time rate") && emp.status === 403,
+    detail: `${msg(r)} row=${row?.status} self=${self} csv=${csv.status} emp=${emp.status}`,
+  };
+});
+await check("Performance", "earlier ratings: daily entry retired (410), history still readable", async () => {
+  const daily = await call("POST", "/performance/manager/daily", mgr.token, { employeeId: emp2.id, date: TODAY, rating: 8, reasoning: "Good day of work" });
+  const mine = await call("GET", "/performance/me", emp2.token);
+  const team = await call("GET", "/performance/manager/team-reviews", mgr.token);
+  return { pass: daily.status === 410 && mine.status === 200 && team.status === 200, detail: `${daily.status} ${mine.status} ${team.status}` };
+});
+
+// ---------- Dashboards ----------
+await check("Dashboard", "an employee: own tasks, DAR, hours, help and review; no team or organisation", async () => {
+  const r = await call("GET", "/dashboard/work", emp2.token);
+  const me = r.data?.me;
+  return {
+    pass: r.status === 200 && typeof me?.tasks?.open === "number" && me?.dar?.week?.length === 7 && me?.hours?.days?.length === 7 && me?.help && "open" in (me?.performance || {}) && !r.data.team && !r.data.org,
+    detail: `${r.status} open=${me?.tasks?.open} dar=${me?.dar?.today} team=${Boolean(r.data?.team)} org=${Boolean(r.data?.org)}`,
+  };
+});
+await check("Dashboard", "a manager: the team without themselves, overdue, DAR status, productivity, reviews", async () => {
+  const r = await call("GET", "/dashboard/work", mgr.token);
+  const t = r.data?.team;
+  const names = (t?.productivity?.rows || []).map((x) => x.employee._id);
+  return {
+    pass: r.status === 200 && t?.size >= 2 && names.includes(emp2.id) && !names.includes(mgr.id) && typeof t?.tasks?.overdue === "number" && t?.dar?.yesterday && t?.help && t?.performance?.byStatus && !r.data.org,
+    detail: `${r.status} size=${t?.size} overdue=${t?.tasks?.overdue} perf=${JSON.stringify(t?.performance?.byStatus)}`,
+  };
+});
+await check("Dashboard", "HR: organisation statistics, productivity by department, pending reviews, team comparison", async () => {
+  const r = await call("GET", "/dashboard/work", hr);
+  const o = r.data?.org;
+  return {
+    pass: r.status === 200 && o?.size > 0 && typeof o?.tasks?.completedThisMonth === "number" && Array.isArray(o?.productivity?.departments) && typeof o?.performance?.awaitingHr === "number" && Array.isArray(o?.performance?.comparison?.departments) && typeof o?.pending?.leaves === "number",
+    detail: `${r.status} size=${o?.size} depts=${o?.productivity?.departments?.length} awaitingHr=${o?.performance?.awaitingHr}`,
+  };
+});
+await check("Dashboard", "the summary dashboard follows the attendance scope", async () => {
+  const [e, m, h] = [await call("GET", "/dashboard", emp2.token), await call("GET", "/dashboard", mgr.token), await call("GET", "/dashboard", hr)];
+  return { pass: e.data?.role === "employee" && m.data?.role === "manager" && h.data?.role === "hr", detail: `${e.data?.role} ${m.data?.role} ${h.data?.role}` };
+});
+
+// ---------- Day 5 across modules ----------
+await check("Day 5 rules", "every new route needs a signed-in user", async () => {
+  const paths = ["/task-assignments", "/help-requests", "/reports/me/status", "/reports/summary", "/performance/reviews", "/performance/report", "/dashboard/work"];
+  const statuses = [];
+  for (const path of paths) statuses.push((await call("GET", path, null)).status);
+  return { pass: statuses.every((s) => s === 401), detail: statuses.join(" ") };
+});
+await check("Day 5 rules", "an employee sees only their own: no team tasks, DAR summary or performance report of others", async () => {
+  const tasks = await call("GET", `/task-assignments?employee=${emp2.id}`, outsider.token);
+  const dar = await call("GET", `/reports/summary?week=${TODAY}&employee=${emp2.id}`, outsider.token);
+  const perfList = await call("GET", "/performance/reviews", outsider.token);
+  const perfReport = await call("GET", "/performance/report", outsider.token);
+  const others = (perfList.data?.reviews || []).filter((x) => String(x.employee?._id || x.employee) !== outsider.id);
+  // The task filter is combined with the scope: nobody else's tasks come back.
+  const leaked = (tasks.data?.assignments || []).filter((x) => String(x.assignedTo?._id || x.assignedTo) !== outsider.id);
+  return { pass: tasks.status === 200 && leaked.length === 0 && dar.status === 403 && perfList.status === 200 && others.length === 0 && perfReport.status === 403, detail: `${tasks.status}/${leaked.length} ${dar.status} ${perfList.status}/${others.length} ${perfReport.status}` };
+});
+await check("Day 5 rules", "bell links open the right page: help, DAR, performance", async () => {
+  const mine = (await call("GET", "/notifications", emp2.token)).data?.notifications || [];
+  const link = (prefix) => mine.some((n) => (n.link || "").startsWith(prefix));
+  return { pass: link("/reports?report=") && link("/performance?review="), detail: `dar=${link("/reports?report=")} perf=${link("/performance?review=")}` };
+});
+await check("Day 5 rules", "earlier records stay readable: my DARs, earlier ratings, my tasks", async () => {
+  const [dars, ratings, tasks] = [await call("GET", "/reports/me", emp), await call("GET", "/performance/me", emp), await call("GET", "/task-assignments?view=mine", emp)];
+  return { pass: dars.status === 200 && ratings.status === 200 && tasks.status === 200, detail: `${dars.status} ${ratings.status} ${tasks.status}` };
+});
+
+// ---------- Day 5 follow-ups ----------
+await check("Follow-ups", "a manager sees their report's profile and history, not an outsider's", async () => {
+  const [p1, p2, h1, h2] = [
+    await call("GET", `/employees/${emp2.id}`, mgr.token),
+    await call("GET", `/employees/${outsider.id}`, mgr.token),
+    await call("GET", `/employees/${emp2.id}/history`, mgr.token),
+    await call("GET", `/employees/${outsider.id}/history`, mgr.token),
+  ];
+  return { pass: p1.status === 200 && p2.status === 403 && h1.status === 200 && h2.status === 403, detail: `${p1.status} ${p2.status} ${h1.status} ${h2.status}` };
+});
+await check("Follow-ups", "a manager: the employee list, attendance and leave hold no outsider", async () => {
+  const list = await call("GET", "/employees?limit=50", mgr.token);
+  const listed = (list.data?.items || []).some((e) => e._id === outsider.id);
+  const att = await call("GET", `/attendance?employee=${outsider.id}`, mgr.token);
+  const leaves = await call("GET", "/leaves", mgr.token);
+  const leaked = (Array.isArray(leaves.data) ? leaves.data : leaves.data?.leaves || []).some((l) => String(l.employee?._id || l.employee) === outsider.id);
+  return { pass: list.status === 200 && !listed && att.status === 403 && leaves.status === 200 && !leaked, detail: `${list.status}/${listed} ${att.status} ${leaves.status}/${leaked}` };
+});
+await check("Follow-ups", "transfers are organisation-only: a manager is refused, HR lists them", async () => {
+  const [m, h] = [await call("GET", "/organization/transfers", mgr.token), await call("GET", "/organization/transfers", hr)];
+  return { pass: m.status === 403 && h.status === 200, detail: `${m.status} ${h.status}` };
+});
+await check("Follow-ups", "the per-line DAR review and reopen endpoints are gone (404)", async () => {
+  const fake = "64b000000000000000000001";
+  const [a, b] = [await call("PATCH", `/reports/${fake}/tasks/${fake}/review`, mgr.token, { action: "Approved" }), await call("PATCH", `/reports/${fake}/tasks/${fake}/reopen`, hr, {})];
+  return { pass: a.status === 404 && b.status === 404, detail: `${a.status} ${b.status}` };
+});
+await check("Follow-ups", "DAR bell links: the owner's open My reports (tab=mine), the reviewer's the team tab", async () => {
+  const own = ((await call("GET", "/notifications", emp2.token)).data?.notifications || []).filter((n) => /^DAR_(APPROVED|REJECTED|REVISION_REQUESTED)$/.test(n.type) && n.createdAt >= STARTED_AT);
+  const toReview = ((await call("GET", "/notifications", mgr.token)).data?.notifications || []).filter((n) => /^DAR_(SUBMITTED|RESUBMITTED)$/.test(n.type) && n.createdAt >= STARTED_AT);
+  return {
+    pass: own.length > 0 && own.every((n) => n.link.endsWith("&tab=mine")) && toReview.length > 0 && toReview.every((n) => n.link.endsWith("&tab=team")),
+    detail: `own=${own.length} review=${toReview.length}`,
+  };
+});
+await check("Follow-ups", "a review only its evaluator could complete says it waits for a finaliser", async () => {
+  const open = await call("POST", "/performance/reviews", hr, { employeeId: far.id, periodKey: PERIOD });
+  const id = open.data?.review?._id;
+  const ev = await call("PATCH", `/performance/reviews/${id}/evaluation`, hr, { skipSelf: true, skipNote: "Smoke: finaliser check", ratings: allRatings(3), overallRating: 3, submit: true });
+  const got = await call("GET", `/performance/reviews/${id}`, hr);
+  const state = got.data?.finalising;
+  const done = await call("PATCH", `/performance/reviews/${id}/hr`, hr, { decision: "complete", finalRating: 3 });
+  const list = await call("GET", "/performance/reviews?view=finalise", hr);
+  await call("PATCH", `/performance/reviews/${id}/cancel`, hr, { reason: "Smoke clean-up" });
+  // With another HR user on hrms_dev it isn't waiting; either way the evaluator can't complete it.
+  const consistent = state?.needsFinaliser ? /performance\.review\.finalise/.test(state.message) && /performance\.review\.finalise/.test(done.data?.message || "") : state?.needsFinaliser === false;
+  return {
+    pass: open.status === 201 && ev.status === 200 && got.status === 200 && consistent && done.status === 403 && list.status === 403,
+    detail: `needsFinaliser=${state?.needsFinaliser} done=${done.status} list=${list.status}`,
+  };
+});
+
+// ---------- Role names moved to permissions ----------
+await check("Permissions", "login page: a manager is sent to the manager login; /auth/me says where each signs in", async () => {
+  const wrong = await call("POST", "/auth/login", null, { email: `mgr.${RUN}@demo.com`, password: NEW_PASSWORD });
+  const [m, h, e] = [await call("GET", "/auth/me", mgr.token), await call("GET", "/auth/me", hr), await call("GET", "/auth/me", emp)];
+  return {
+    pass: wrong.status === 403 && m.data?.user?.loginPath === "/manager-login" && h.data?.user?.loginPath === "/login" && e.data?.user?.loginPath === "/login",
+    detail: `${wrong.status} ${m.data?.user?.loginPath} ${h.data?.user?.loginPath} ${e.data?.user?.loginPath}`,
+  };
+});
+await check("Permissions", "manager options: team-level holders only; a manager can't list them", async () => {
+  const r = await call("GET", "/employees/manager-options", hr);
+  const ids = (r.data?.items || []).map((x) => x._id);
+  const asMgr = await call("GET", "/employees/manager-options", mgr.token);
+  return { pass: r.status === 200 && ids.includes(mgr.id) && !ids.includes(emp2.id) && asMgr.status === 403, detail: `${r.status} n=${ids.length} mgr=${ids.includes(mgr.id)} emp=${ids.includes(emp2.id)} asMgr=${asMgr.status}` };
+});
+await check("Permissions", "a plain employee can't be made someone's manager", async () => {
+  // Checked when an employee is created (later changes go through transfers).
+  const r = await call("POST", "/employees", hr, { email: `notmgr.${RUN}@demo.com`, role: "employee", employeeId: `NOTMGR${RUN}`, department: "Engineering", joiningDate: "2025-01-15", personal: { firstName: "Smoke", lastName: "notmgr" }, company: companyId, manager: emp2.id });
+  return { pass: r.status === 400 && /team-level permission/.test(r.data?.message || ""), detail: msg(r) };
+});
+await check("Permissions", "announcements and policies: everyone reads the published ones; only HR manages", async () => {
+  const [ea, ep, eAll, pAll, hAll, hp] = [
+    await call("GET", "/announcements/employee", emp),
+    await call("GET", "/policies/employee", emp),
+    await call("GET", "/announcements", emp),
+    await call("GET", "/policies", mgr.token),
+    await call("GET", "/announcements", hr),
+    await call("GET", "/policies", hr),
+  ];
+  return { pass: ea.status === 200 && ep.status === 200 && eAll.status === 403 && pAll.status === 403 && hAll.status === 200 && hp.status === 200, detail: [ea, ep, eAll, pAll, hAll, hp].map((x) => x.status).join(" ") };
+});
+
+// ====================================================================
+// Day 6 Part 1: policies, announcements, notifications
+// ====================================================================
+
+// The notification of `type` whose link mentions `id`, waiting briefly for
+// ones sent after the response (publishing notifies in the background).
+const inboxHas = async (token, type, id, { tries = 10 } = {}) => {
+  for (let i = 0; i < tries; i += 1) {
+    const list = (await call("GET", "/notifications", token)).data?.notifications || [];
+    const found = list.filter((n) => n.type === type && String(n.link || "").includes(String(id)));
+    if (found.length) return found;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return [];
+};
+// Raw response (CSV, PDF).
+const rawGet = async (path, token) => {
+  const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } });
+  return { status: res.status, type: res.headers.get("content-type") || "", text: await res.text() };
+};
+const pdfUpload = async (method, path, token, fields, name, content) => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, typeof value === "string" ? value : JSON.stringify(value));
+  if (content !== undefined) form.append("document", new Blob([content], { type: "application/pdf" }), name);
+  const res = await fetch(API + path, { method, headers: { Authorization: `Bearer ${token}` }, body: form });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* empty body */
+  }
+  return { status: res.status, data };
+};
+// The run's people are in companyId / Engineering; whether the seeded
+// employee is too decides what they should see.
+const AUDIENCE = { companies: [companyId], departments: ["Engineering"] };
+const seededInAudience = String(seededEmp?.company || "") === String(companyId) && String(seededEmp?.department || "").toLowerCase() === "engineering";
+const sees = (r, id) => (r.data?.policies || r.data?.announcements || []).find((x) => x._id === id);
+
+// ---------- Policies ----------
+let policyId;
+await check("Policies", "a legacy category can't be used for a new policy; a fake PDF is refused", async () => {
+  const legacy = await call("POST", "/policies", hr, { title: `Old ${RUN}`, content: "x", category: "HR Policies" });
+  const fake = await pdfUpload("POST", "/policies", hr, { title: `Fake ${RUN}`, category: "Other" }, "fake.pdf", "not a pdf at all");
+  return { pass: legacy.status === 400 && fake.status === 400 && /valid PDF/.test(fake.data?.message || ""), detail: `${msg(legacy)} | ${msg(fake)}` };
+});
+await check("Policies", "HR creates a WFH draft with a PDF for one company and department; employees don't see drafts", async () => {
+  const r = await pdfUpload("POST", "/policies", hr, { title: `WFH ${RUN}`, category: "WFH", content: "Two days a week.", audience: AUDIENCE }, "wfh.pdf", "%PDF-1.4\n%smoke\n");
+  policyId = r.data?.policy?._id;
+  const list = await call("GET", "/policies/employee", emp2.token);
+  return { pass: r.status === 201 && r.data.policy.status === "Draft" && !sees(list, policyId), detail: msg(r) };
+});
+await check("Policies", "publishing makes version 1; the audience sees it to acknowledge, others per audience", async () => {
+  const r = await call("POST", `/policies/${policyId}/publish`, hr, { changeNote: "Launch" });
+  const [mine, seeded] = [await call("GET", "/policies/employee", emp2.token), await call("GET", "/policies/employee", emp)];
+  const p = sees(mine, policyId);
+  return {
+    pass: r.status === 200 && r.data.policy.version === 1 && p?.needsAcknowledgement === true && Boolean(sees(seeded, policyId)) === seededInAudience,
+    detail: `${msg(r)} v=${r.data?.policy?.version} need=${p?.needsAcknowledgement} seeded=${Boolean(sees(seeded, policyId))}/${seededInAudience}`,
+  };
+});
+await check("Policies", "the audience is notified (bell) of the new policy", async () => {
+  const found = await inboxHas(emp2.token, "POLICY_PUBLISHED", policyId);
+  return { pass: found.length === 1, detail: `found ${found.length}` };
+});
+await check("Policies", "the employee opens the PDF of a policy meant for them", async () => {
+  const r = await rawGet(`/policies/${policyId}/document`, emp2.token);
+  return { pass: r.status === 200 && r.type.includes("application/pdf") && r.text.startsWith("%PDF-"), detail: `${r.status} ${r.type}` };
+});
+await check("Policies", "acknowledge once per version (again: 200, not a second record)", async () => {
+  const first = await call("POST", `/policies/${policyId}/acknowledge`, emp2.token);
+  const again = await call("POST", `/policies/${policyId}/acknowledge`, emp2.token);
+  const list = sees(await call("GET", "/policies/employee", emp2.token), policyId);
+  return { pass: first.status === 201 && again.status === 200 && again.data.created === false && list?.needsAcknowledgement === false, detail: `${msg(first)} | ${msg(again)}` };
+});
+await check("Policies", "report: who has / hasn't acknowledged, with CSV", async () => {
+  const r = await call("GET", `/policies/${policyId}/acknowledgements`, hr);
+  const row = (id) => (r.data?.rows || []).find((x) => String(x.employeeId) === String(id));
+  const csv = await rawGet(`/policies/${policyId}/acknowledgements?format=csv`, hr);
+  const asEmp = await call("GET", `/policies/${policyId}/acknowledgements`, emp2.token);
+  return {
+    pass: r.status === 200 && row(emp2.id)?.acknowledged === true && row(mgr.id)?.acknowledged === false && csv.status === 200 && csv.type.includes("text/csv") && csv.text.includes("Acknowledged on") && asEmp.status === 403,
+    detail: `${r.status} total=${r.data?.total} ack=${r.data?.acknowledged} csv=${csv.status} emp=${asEmp.status}`,
+  };
+});
+await check("Policies", "a published policy's text changes only by a new version", async () => {
+  const r = await call("PUT", `/policies/${policyId}`, hr, { content: "Three days a week." });
+  const title = await call("PUT", `/policies/${policyId}`, hr, { description: "Edited in place" });
+  return { pass: r.status === 409 && title.status === 200, detail: `${msg(r)} | ${msg(title)}` };
+});
+await check("Policies", "a new version needs acknowledging again; version 1's report keeps the first acknowledgement", async () => {
+  const r = await call("POST", `/policies/${policyId}/versions`, hr, { changeNote: "Three days", content: "Three days a week." });
+  const p = sees(await call("GET", "/policies/employee", emp2.token), policyId);
+  const [v2, v1] = [await call("GET", `/policies/${policyId}/acknowledgements`, hr), await call("GET", `/policies/${policyId}/acknowledgements?version=1`, hr)];
+  const ack = (rep) => (rep.data?.rows || []).find((x) => String(x.employeeId) === String(emp2.id))?.acknowledged;
+  const notified = await inboxHas(emp2.token, "POLICY_NEW_VERSION", policyId);
+  return {
+    pass: r.status === 201 && r.data.policy.version === 2 && p?.needsAcknowledgement === true && ack(v2) === false && ack(v1) === true && notified.length === 1,
+    detail: `${msg(r)} need=${p?.needsAcknowledgement} v2=${ack(v2)} v1=${ack(v1)} bell=${notified.length}`,
+  };
+});
+await check("Policies", "archived: gone for employees, read-only, history recorded", async () => {
+  const r = await call("PATCH", `/policies/${policyId}/archive`, hr, { reason: "Smoke" });
+  const list = await call("GET", "/policies/employee", emp2.token);
+  const edit = await call("PUT", `/policies/${policyId}`, hr, { title: "x" });
+  const one = await call("GET", `/policies/${policyId}`, hr);
+  const actions = (one.data?.policy?.history || []).map((h) => h.action);
+  const want = ["created", "published", "edited", "new_version", "archived"];
+  return { pass: r.status === 200 && !sees(list, policyId) && edit.status === 409 && want.every((a) => actions.includes(a)), detail: `${msg(r)} edit=${edit.status} ${actions.join(",")}` };
+});
+
+// ---------- Announcements ----------
+let annId;
+await check("Announcements", "a Department announcement must name a department; expiry must be ahead", async () => {
+  const r = await call("POST", "/announcements", hr, { title: `Dept ${RUN}`, description: "x", type: "Department" });
+  const past = await call("POST", "/announcements", hr, { title: `Past ${RUN}`, description: "x", status: "Published", expiresAt: addDays(TODAY, -1) });
+  return { pass: r.status === 400 && /at least one department/.test(r.data?.message || "") && past.status === 400, detail: `${msg(r)} | ${msg(past)}` };
+});
+await check("Announcements", "an important Department announcement reaches its audience unread, important first", async () => {
+  const r = await call("POST", "/announcements", hr, { title: `Townhall ${RUN}`, description: "Friday 4pm", type: "Department", important: true, audience: AUDIENCE, status: "Published" });
+  annId = r.data?.announcement?._id;
+  const [mine, seeded] = [await call("GET", "/announcements/employee", emp2.token), await call("GET", "/announcements/employee", emp)];
+  const a = sees(mine, annId);
+  const firstImportant = (mine.data?.announcements || [])[0]?.important === true;
+  return {
+    pass: r.status === 201 && a?.read === false && a?.important === true && firstImportant && mine.data.unreadCount >= 1 && Boolean(sees(seeded, annId)) === seededInAudience,
+    detail: `${msg(r)} read=${a?.read} unread=${mine.data?.unreadCount} seeded=${Boolean(sees(seeded, annId))}/${seededInAudience}`,
+  };
+});
+await check("Announcements", "the audience gets one bell notification (important)", async () => {
+  const found = await inboxHas(emp2.token, "ANNOUNCEMENT_IMPORTANT", annId);
+  return { pass: found.length === 1, detail: `found ${found.length}` };
+});
+await check("Announcements", "marking read; HR sees who has and hasn't read it (CSV)", async () => {
+  const read = await call("POST", `/announcements/${annId}/read`, emp2.token);
+  const again = await call("POST", `/announcements/${annId}/read`, emp2.token);
+  const a = sees(await call("GET", "/announcements/employee", emp2.token), annId);
+  const rep = await call("GET", `/announcements/${annId}/reads`, hr);
+  const row = (id) => (rep.data?.rows || []).find((x) => String(x.employeeId) === String(id));
+  const csv = await rawGet(`/announcements/${annId}/reads?format=csv`, hr);
+  return {
+    pass: read.status === 201 && again.status === 200 && a?.read === true && row(emp2.id)?.read === true && row(mgr.id)?.read === false && csv.status === 200 && csv.text.includes("Read on"),
+    detail: `${read.status}/${again.status} read=${a?.read} report=${rep.status} ${rep.data?.read}/${rep.data?.total} csv=${csv.status}`,
+  };
+});
+let scheduledId;
+await check("Announcements", "scheduled for tomorrow: HR sees Scheduled; employees don't see it yet", async () => {
+  const r = await call("POST", "/announcements", hr, { title: `Later ${RUN}`, description: "Soon", important: true, audience: AUDIENCE, status: "Published", publishAt: addDays(TODAY, 1) });
+  scheduledId = r.data?.announcement?._id;
+  const hrList = (await call("GET", "/announcements", hr)).data?.announcements || [];
+  const mine = await call("GET", "/announcements/employee", emp2.token);
+  const read = await call("POST", `/announcements/${scheduledId}/read`, emp2.token);
+  return { pass: r.status === 201 && hrList.find((x) => x._id === scheduledId)?.state === "Scheduled" && !sees(mine, scheduledId) && read.status === 404, detail: `${msg(r)} read=${read.status}` };
+});
+await check("Announcements", "drafts and archived ones are HR-only", async () => {
+  const draft = await call("POST", "/announcements", hr, { title: `Draft ${RUN}`, description: "x", audience: AUDIENCE });
+  const one = await call("GET", `/announcements/${draft.data?.announcement?._id}`, emp2.token);
+  const arch = await call("PATCH", `/announcements/${annId}/archive`, hr, { reason: "Smoke" });
+  const mine = await call("GET", "/announcements/employee", emp2.token);
+  const hist = (await call("GET", `/announcements/${annId}`, hr)).data?.announcement?.history || [];
+  return {
+    pass: draft.status === 201 && one.status === 404 && arch.status === 200 && !sees(mine, annId) && hist.map((h) => h.action).join(",") === "created,published,archived",
+    detail: `${one.status} ${arch.status} ${hist.map((h) => h.action).join(",")}`,
+  };
+});
+
+// ---------- Notification preferences ----------
+await check("Notifications", "preferences: email per category; payslip email can't be switched off", async () => {
+  const get = await call("GET", "/notifications/preferences", emp2.token);
+  const payslip = (get.data?.preferences || get.data?.categories || []).find?.((c) => c.key === "payslip");
+  const locked = await call("PUT", "/notifications/preferences", emp2.token, { categories: { payslip: { email: false } } });
+  const tasks = await call("PUT", "/notifications/preferences", emp2.token, { categories: { tasks: { email: false } } });
+  const after = await call("GET", "/notifications/preferences", emp2.token);
+  const t = (after.data?.preferences || after.data?.categories || []).find?.((c) => c.key === "tasks");
+  return {
+    pass: get.status === 200 && payslip?.emailLocked === true && locked.status === 400 && tasks.status === 200 && t?.email === false && t?.inApp === true,
+    detail: `${get.status} locked=${payslip?.emailLocked} ${msg(locked)} tasks=${tasks.status} email=${t?.email}`,
+  };
+});
+
+// ---------- Reminder jobs (not scheduled; run by hand) ----------
+await check("Reminders", "only holders of notification.jobs.run can see or run jobs; none is scheduled", async () => {
+  const [asEmp, asMgr, list] = [await call("GET", "/notifications/jobs", emp2.token), await call("POST", "/notifications/jobs/dar-reminders/run", mgr.token), await call("GET", "/notifications/jobs", hr)];
+  const keys = (list.data?.jobs || []).map((j) => j.key);
+  return {
+    pass: asEmp.status === 403 && asMgr.status === 403 && list.status === 200 && ["dar-reminders", "task-deadlines", "policy-acks", "announcements-due"].every((k) => keys.includes(k)) && list.data.jobs.every((j) => j.scheduled === false),
+    detail: `${asEmp.status} ${asMgr.status} ${list.status} ${keys.join(",")}`,
+  };
+});
+// Fixture: a policy published 3 days ago (past the 2-day grace).
+let oldPolicyId;
+{
+  const r = await call("POST", "/policies", hr, { title: `Conduct ${RUN}`, category: "Code of Conduct", content: "Be kind.", audience: AUDIENCE, status: "Published" });
+  oldPolicyId = r.data?.policy?._id;
+  const threeDaysAgo = new Date(Date.now() - 3 * 86400000);
+  await Policy.updateOne({ _id: oldPolicyId }, { $set: { publishedAt: threeDaysAgo, "versions.0.publishedAt": threeDaysAgo } });
+}
+await check("Reminders", "policy-acks: reminds the audience once; running again sends nothing new", async () => {
+  const first = await call("POST", "/notifications/jobs/policy-acks/run", hr);
+  const second = await call("POST", "/notifications/jobs/policy-acks/run", hr);
+  const mine = await inboxHas(emp2.token, "POLICY_ACK_REMINDER", oldPolicyId, { tries: 1 });
+  return { pass: first.status === 200 && first.data.result.sent >= 1 && second.status === 200 && second.data.result.sent === 0 && mine.length === 1, detail: `sent ${first.data?.result?.sent}/${second.data?.result?.sent} emp2=${mine.length}` };
+});
+await check("Reminders", "announcements-due: a scheduled important announcement is announced once when live", async () => {
+  await Announcement.updateOne({ _id: scheduledId }, { $set: { publishAt: new Date(Date.now() - 60000) } });
+  const first = await call("POST", "/notifications/jobs/announcements-due/run", hr);
+  const second = await call("POST", "/notifications/jobs/announcements-due/run", hr);
+  const mine = await inboxHas(emp2.token, "ANNOUNCEMENT_IMPORTANT", scheduledId, { tries: 1 });
+  return { pass: first.status === 200 && first.data.result.sent >= 1 && second.data?.result?.sent === 0 && mine.length === 1, detail: `sent ${first.data?.result?.sent}/${second.data?.result?.sent} emp2=${mine.length}` };
+});
+await check("Reminders", "dar-reminders and task-deadlines run, and a second run sends nothing new", async () => {
+  const out = [];
+  for (const job of ["dar-reminders", "task-deadlines"]) {
+    const a = await call("POST", `/notifications/jobs/${job}/run`, hr);
+    const b = await call("POST", `/notifications/jobs/${job}/run`, hr);
+    out.push({ job, ok: a.status === 200 && b.status === 200 && b.data.result.sent === 0, detail: `${job} ${a.status}:${a.data?.result?.sent} ${b.status}:${b.data?.result?.sent}` });
+  }
+  return { pass: out.every((o) => o.ok), detail: out.map((o) => o.detail).join(" | ") };
+});
+await check("Reminders", "each run is recorded with who ran it", async () => {
+  const list = await call("GET", "/notifications/jobs", hr);
+  const last = (list.data?.jobs || []).find((j) => j.key === "policy-acks")?.lastRuns?.[0];
+  return { pass: last?.status === "done" && Boolean(last?.by?.name) && typeof last?.result?.sent === "number", detail: `${last?.status} by ${last?.by?.name}` };
+});
+
 // ---------- Report ----------
-const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
+const width =(key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
 const w = Object.fromEntries(cols.map((c) => [c, Math.min(width(c), c === "detail" ? 90 : 70)]));
 console.log(cols.map((c) => c.padEnd(w[c])).join(" | "));

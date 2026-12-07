@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { recordLockedChange } from "../../payroll/services/lockedChanges.js";
 
 import Attendance from "../models/Attendance.js";
 import AttendanceRegularisation from "../models/AttendanceRegularisation.js";
@@ -10,6 +11,7 @@ import { getUserPermissionCodes } from "../../users/services/permissionService.j
 import { todayStr } from "../../../shared/utils/time.js";
 import { leaveDaysByDate, offDayReason } from "./attendanceDays.js";
 import {
+  MANUAL_ENTRY_WINDOW_DAYS,
   assertCanReviewFullDay,
   assertCanReviewRegularisation,
   canReviewRequest,
@@ -31,8 +33,12 @@ import { loadEmployeeCalendar } from "./workCalendar.js";
 // HR users ask too (they are employees). Their request goes to their
 // manager, or to another HR user when they have no active manager; nobody
 // reviews their own (regularisationRules.js).
+//   attendance.manual_entry           HR enters a day for an employee
+//                                     (createManualEntry): an approved
+//                                     request with source "hr"
 
-const isHr = (user) => user?.role === "hr" || (user?.roles || []).some((role) => role?.code === "hr" && role.isActive !== false);
+// "HR" here means organisation-wide attendance (attendance.org.read), the
+// same as for the requester (requesterContexts), not a role name.
 
 const httpError = (statusCode, message, fields) =>
   Object.assign(new Error(message), { statusCode, ...(fields ? { fields } : {}) });
@@ -132,7 +138,7 @@ export const cancelRegularisation = async (employee, id) => {
   const request = await AttendanceRegularisation.findOneAndUpdate(
     { _id: id, employee: employee._id, status: "Pending" },
     { $set: { status: "Cancelled" } },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (request) return request;
   const exists = await AttendanceRegularisation.exists({ _id: id, employee: employee._id });
@@ -192,7 +198,7 @@ export const listRegularisationsForReview = async (user, reviewerEmployee, query
   // Only what this reviewer may act on: Full-day requests are HR's, and an
   // HR colleague's request is their manager's (regularisationRules.js).
   const contexts = await requesterContexts(found.map((request) => request.employee?._id));
-  const reviewer = { isHr: isHr(user), reviewerEmployeeId: reviewerEmployee?._id || null, orgWide, subordinateIds };
+  const reviewer = { isHr: orgWide, reviewerEmployeeId: reviewerEmployee?._id || null, orgWide, subordinateIds };
   const requests = found.filter((request) =>
     canReviewRequest(request, { ...reviewer, ...contexts.get(String(request.employee?._id)) })
   );
@@ -211,6 +217,141 @@ export const listRegularisationsForReview = async (user, reviewerEmployee, query
     ...view(request),
     current: byKey.get(`${request.employee?._id}|${request.date}`) || null,
   }));
+};
+
+// Write an approved "times" request to its day: recompute the record by
+// its shift (or create it), keep what it held in request.previous and
+// link both. Sets request.previous and request.attendance; the caller
+// saves the request.
+const applyTimes = async (request, session) => {
+  const employee = await Employee.findById(request.employee).session(session);
+  if (!employee) throw httpError(404, "Employee not found.");
+
+  // One at a time: this runs inside a transaction.
+  const record = await Attendance.findOne({ employee: employee._id, date: request.date }).session(session);
+  const calendar = await loadEmployeeCalendar(employee, { from: request.date, to: request.date, session });
+  const leave = await leaveOn(employee._id, request.date, session);
+
+  const shift = record?.shiftSnapshot || (await loadShiftForEmployee(employee, session));
+  const fields = regularisedFields({
+    record,
+    checkInAt: request.checkInAt,
+    checkOutAt: request.checkOutAt,
+    shift,
+    offDay: offDayReason(calendar, request.date, leave),
+    date: request.date,
+    leave,
+  });
+
+  request.previous = record
+    ? {
+        existed: true,
+        checkInAt: record.checkInAt,
+        checkOutAt: record.checkOutAt,
+        workingMinutes: record.workingMinutes,
+        status: record.status,
+        isLate: record.isLate,
+        flags: [...(record.flags || [])],
+      }
+    : { existed: false };
+
+  let saved;
+  if (record) {
+    Object.assign(record, fields, { regularisation: request._id });
+    saved = await record.save({ session });
+  } else {
+    [saved] = await Attendance.create(
+      [
+        {
+          ...fields,
+          employee: employee._id,
+          date: request.date,
+          shift: shift._id || null,
+          shiftSnapshot: shiftSnapshot(shift),
+          regularisation: request._id,
+        },
+      ],
+      { session }
+    );
+  }
+  request.attendance = saved._id;
+};
+
+// POST /attendance/manual-entries { employee, date, checkIn, checkOut, reason }
+// HR enters a day's times for an employee (attendance.manual_entry): a
+// "times" regularisation with source "hr", approved at once by the person
+// entering it, so the day keeps the same audit trail (request.previous).
+// Not for one's own attendance; not while the employee has a pending
+// request for that day (review that instead). Up to
+// MANUAL_ENTRY_WINDOW_DAYS back, today included once its times are past.
+export const createManualEntry = async (user, hrEmployee, body = {}) => {
+  const employeeId = body?.employee;
+  if (!isId(employeeId)) throw httpError(400, "Select the employee.", { employee: "Select the employee." });
+  if (hrEmployee && String(hrEmployee._id) === String(employeeId)) {
+    throw httpError(403, "You can't enter your own attendance. Send a regularisation request instead.");
+  }
+
+  const employee = await Employee.findById(employeeId).lean();
+  if (!employee) throw httpError(404, "Employee not found.");
+
+  const date = typeof body.date === "string" ? body.date.trim() : "";
+  const record = date ? await Attendance.findOne({ employee: employee._id, date }).lean() : null;
+  const isNightShift = Boolean(
+    record?.shiftSnapshot ? record.shiftSnapshot.isNightShift : (await loadShiftForEmployee(employee)).isNightShift
+  );
+  const now = new Date();
+  const values = validateRegularisationInput(body, {
+    today: todayStr(now),
+    joiningDate: dateOf(employee.joiningDate),
+    isNightShift,
+    windowDays: MANUAL_ENTRY_WINDOW_DAYS,
+    now,
+    byHr: true,
+  });
+  const exitDate = employee.employment?.exitDate || null;
+  if (exitDate && values.date >= exitDate) {
+    throw httpError(400, `The employee left on ${exitDate}; enter days before that.`, { date: "After the employee's exit." });
+  }
+
+  const session = await mongoose.startSession();
+  let result;
+  try {
+    await session.withTransaction(async () => {
+      const pending = await AttendanceRegularisation.exists({ employee: employee._id, date: values.date, status: "Pending" }).session(
+        session
+      );
+      if (pending) {
+        throw httpError(409, "The employee has a pending request for this day. Review it instead.", {
+          date: "A request for this day is pending.",
+        });
+      }
+
+      const [request] = await AttendanceRegularisation.create(
+        [
+          {
+            ...values,
+            type: "times",
+            source: "hr",
+            employee: employee._id,
+            requestedBy: user._id,
+            status: "Approved",
+            reviewedBy: user._id,
+            reviewedAt: now,
+            reviewNote: "Entered by HR.",
+          },
+        ],
+        { session }
+      );
+      await applyTimes(request, session);
+      await request.save({ session });
+      // In a locked payroll month: paid in the next run (carry-over).
+      await recordLockedChange({ employee: employee._id, dates: [request.date], source: "manual_entry", sourceId: request._id, reason: request.reason || "Entered by HR", by: user._id }, session);
+      result = request.toObject();
+    });
+  } finally {
+    await session.endSession();
+  }
+  return result;
 };
 
 // PATCH /attendance/regularisations/:id/review { status, note }
@@ -234,7 +375,7 @@ export const reviewRegularisation = async (id, body, user, reviewerEmployee) => 
       const requester = (await requesterContexts([request.employee], session)).get(String(request.employee)) || {};
       if (request.type === "full_day") {
         assertCanReviewFullDay({
-          isHr: isHr(user),
+          isHr: scope.orgWide,
           requestEmployeeId: request.employee,
           reviewerEmployeeId: reviewerEmployee?._id || null,
           subordinateIds: scope.subordinateIds,
@@ -273,59 +414,14 @@ export const reviewRegularisation = async (id, body, user, reviewerEmployee) => 
         await record.save({ session });
         request.attendance = record._id;
       } else if (status === "Approved") {
-        const employee = await Employee.findById(request.employee).session(session);
-        if (!employee) throw httpError(404, "Employee not found.");
-
-        const [record, calendar, leave] = await Promise.all([
-          Attendance.findOne({ employee: employee._id, date: request.date }).session(session),
-          loadEmployeeCalendar(employee, { from: request.date, to: request.date, session }),
-          leaveOn(employee._id, request.date, session),
-        ]);
-
-        const shift = record?.shiftSnapshot || (await loadShiftForEmployee(employee, session));
-        const fields = regularisedFields({
-          record,
-          checkInAt: request.checkInAt,
-          checkOutAt: request.checkOutAt,
-          shift,
-          offDay: offDayReason(calendar, request.date, leave),
-        });
-
-        request.previous = record
-          ? {
-              existed: true,
-              checkInAt: record.checkInAt,
-              checkOutAt: record.checkOutAt,
-              workingMinutes: record.workingMinutes,
-              status: record.status,
-              isLate: record.isLate,
-              flags: [...(record.flags || [])],
-            }
-          : { existed: false };
-
-        let saved;
-        if (record) {
-          Object.assign(record, fields, { regularisation: request._id });
-          saved = await record.save({ session });
-        } else {
-          [saved] = await Attendance.create(
-            [
-              {
-                ...fields,
-                employee: employee._id,
-                date: request.date,
-                shift: shift._id || null,
-                shiftSnapshot: shiftSnapshot(shift),
-                regularisation: request._id,
-              },
-            ],
-            { session }
-          );
-        }
-        request.attendance = saved._id;
+        await applyTimes(request, session);
       }
 
       await request.save({ session });
+      if (status === "Approved") {
+        // In a locked payroll month: paid in the next run (carry-over).
+        await recordLockedChange({ employee: request.employee, dates: [request.date], source: "regularisation", sourceId: request._id, reason: request.reason || "Regularised", by: user._id }, session);
+      }
       result = request.toObject();
     });
   } finally {

@@ -8,8 +8,8 @@ import { fileURLToPath } from "url";
 // Files go to server/private_uploads/<subdir>/ under a random UUID name and are
 // only ever served through authenticated controllers (resolveUploadPath).
 //
-// The older employeeUpload.js / policyUpload.js predate this factory and can
-// move onto it later; new upload endpoints should use it.
+// The older employeeUpload.js predates this factory and can move onto it
+// later; new upload endpoints should use it.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

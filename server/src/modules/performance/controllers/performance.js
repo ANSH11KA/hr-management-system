@@ -112,80 +112,6 @@ export const getManagerTeam = wrap(async (req, res) => {
 });
 
 // =====================================================
-// MANAGER: SUBMIT OR UPDATE DAILY PERFORMANCE REVIEW
-// =====================================================
-
-export const submitManagerDailyReview = wrap(async (req, res) => {
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Manager employee profile not found.",
-    });
-  }
-
-  const { employeeId, date } = req.body;
-
-  if (!isValidId(employeeId)) {
-    return res.status(400).json({
-      message: "Valid employee ID is required.",
-    });
-  }
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) {
-    return res.status(400).json({
-      message: "Date must be in YYYY-MM-DD format.",
-    });
-  }
-
-  const targetEmployee = await Employee.findOne({
-    _id: employeeId,
-    manager: req.employee._id,
-    employmentStatus: {
-      $in: ["active", "probation"],
-    },
-  });
-
-  if (!targetEmployee) {
-    return res.status(403).json({
-      message: "You can only rate employees assigned to you.",
-    });
-  }
-
-  const review = validateReview(req.body);
-
-  if (review.error) {
-    return res.status(400).json({
-      message: review.error,
-    });
-  }
-
-  const savedReview = await PerformanceReview.findOneAndUpdate(
-    {
-      employee: targetEmployee._id,
-      reviewType: "ManagerDaily",
-      periodKey: date,
-    },
-    {
-      $set: {
-        ...review,
-        reviewer: req.user._id,
-        reviewerEmployee: req.employee._id,
-      },
-    },
-    {
-      new: true,
-      upsert: true,
-      runValidators: true,
-      setDefaultsOnInsert: true,
-    }
-  );
-
-  res.status(200).json({
-    message: "Daily performance review saved successfully.",
-    review: savedReview,
-  });
-});
-
-// =====================================================
 // MANAGER: VIEW DAILY REVIEWS FOR ASSIGNED TEAM
 // =====================================================
 
@@ -313,6 +239,13 @@ export const submitHRMonthlyReview = wrap(async (req, res) => {
     });
   }
 
+  // Nobody rates their own record.
+  if (req.employee && String(req.employee._id) === String(targetEmployee._id)) {
+    return res.status(403).json({
+      message: "You can't review, approve or rate your own record.",
+    });
+  }
+
   const review = validateReview(req.body);
 
   if (review.error) {
@@ -335,7 +268,7 @@ export const submitHRMonthlyReview = wrap(async (req, res) => {
       },
     },
     {
-      new: true,
+      returnDocument: "after",
       upsert: true,
       runValidators: true,
       setDefaultsOnInsert: true,
@@ -498,3 +431,8 @@ export const getMyPerformance = wrap(async (req, res) => {
     totalDailyReviews: dailyReviews.length,
   });
 });
+
+// Daily rating entry is retired: performance is reviewed per cycle
+// (performanceCycle.js). Earlier daily ratings stay readable.
+export const dailyReviewRetired = (req, res) =>
+  res.status(410).json({ message: "Daily ratings are no longer entered. Use Performance Reviews instead." });

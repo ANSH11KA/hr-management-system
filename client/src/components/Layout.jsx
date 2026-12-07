@@ -9,7 +9,8 @@ import {
  ArrowLeftRight,
  Scale,
  Settings2,
- KeyRound
+ KeyRound,
+ FileSpreadsheet
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -28,27 +29,35 @@ const adminLinks = [
   ["/organization/transfers", "Employee Transfers", ArrowLeftRight, ["organization.transfer.manage"]],
   ["/tasks", "All Tasks", ClipboardList, ["task.read"]],
   ["/attendance", "Attendance", Clock, ["attendance.org.read"]],
+  ["/attendance/report", "Attendance Report", FileSpreadsheet, ["attendance.org.read"]],
   ["/reports", "Daily Reports", FileText, ["dar.review"]],
   ["/leaves", "Leave Requests", CalendarDays, ["leave.org.read", "leave.review"]],
   ["/leave-balances", "Leave Balances", Scale, ["leave.org.read"]],
+  ["/leave-report", "Leave Report", FileSpreadsheet, ["leave.org.read"]],
   ["/leave-policy", "Leave Policy", Settings2, ["leave.policy.manage"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.manage", "holiday.read"]],
   ["/shifts", "Shifts", Clock, ["shift.manage"]],
-  ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "payroll.org.read"]],
+  ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "salary.read"]],
   ["/announcements", "Announcements", Megaphone, ["announcement.manage"]],
   ["/policies", "Company Policies", FileText, ["policy.manage"]],
-  ["/hr-performance", "Performance Management", Award, ["performance.hr.manage"]],
+  ["/performance", "Performance Reviews", Award, ["performance.hr.manage", "performance.review.finalise"]],
+  ["/hr-performance", "Monthly Ratings", Award, ["performance.hr.manage"]],
 ];
 
 const managerLinks = [
   ["/", "Dashboard", LayoutDashboard, ["dashboard.read"]],
   ["/tasks", "Team Tasks", ClipboardList, ["task_assignment.read"]],
   ["/attendance", "Team Attendance", Clock, ["attendance.team.read"]],
+  ["/attendance/report", "Team Attendance Report", FileSpreadsheet, ["attendance.team.read"]],
   ["/reports", "Review Daily Reports", ClipboardCheck, ["dar.team.read", "dar.review"]],
   ["/leaves", "Team Leave Requests", CalendarDays, ["leave.team.read", "leave.review"]],
   ["/leave-balances", "Leave Balances", Scale, ["leave.team.read", "leave.own.read"]],
+  ["/leave-report", "Team Leave Report", FileSpreadsheet, ["leave.team.read"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
-  ["/manager-performance", "Daily Performance", Award, ["performance.team.read"]],
+  ["/my-announcements", "Announcements", Megaphone, ["announcement.read"]],
+  ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],
+  ["/performance", "Performance Reviews", Award, ["performance.team.read", "performance.own.read", "performance.review.finalise"]],
+  ["/manager-performance", "Earlier Daily Ratings", Award, ["performance.team.read"]],
   ["/my-dscs", "My DSCs", KeyRound, ["dsc.own.manage"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
 ];
@@ -63,8 +72,10 @@ const empLinks = [
   ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
   ["/my-payroll", "My Payroll", ReceiptText, ["payroll.own.read"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
+  ["/my-announcements", "Announcements", Megaphone, ["announcement.read"]],
   ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],
-  ["/my-performance", "My Performance", Award, ["performance.own.read"]],
+  ["/performance", "My Performance", Award, ["performance.own.read", "performance.review.finalise"]],
+  ["/my-performance", "Earlier Ratings", Award, ["performance.own.read"]],
   ["/my-dscs", "My DSCs", KeyRound, ["dsc.own.manage"]],
 ];
 
@@ -140,7 +151,9 @@ function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }
 }
 
 function NotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
-  if (n.type === "COMPANY_EXPIRY" || n.type === "COMP_OFF_MISMATCH" || n.type?.startsWith("LEAVE_") || n.type?.startsWith("DSC_")) {
+  // Every type except late arrivals: a title, message and link (company
+  // expiry, comp-off, leave, DSC, tasks, help requests, DARs, reviews).
+  if (n.type !== "LATE_ARRIVAL") {
     return <ExpiryNotificationItem notification={n} onMarkRead={onMarkRead} marking={marking} onOpen={onOpen} />;
   }
   const e = n.employee || {}, data = n.data || {};
@@ -294,9 +307,10 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
 
   const handleLogout = () => {
     if (window.confirm("Log out of HRMS?")) {
-      const manager = user.role === "manager";
+      // The server says which login page applies (from permissions).
+      const loginPath = user.loginPath || "/login";
       logout();
-      nav(manager ? "/manager-login" : "/login", { replace: true });
+      nav(loginPath, { replace: true });
     }
   };
 
@@ -318,7 +332,9 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
           {links.map(([to, label, Icon]) => (
-            <NavLink key={to} to={to} end={to === "/"} onClick={() => setOpen(false)}
+            // Exact match when another link sits under this one
+            // (/attendance and /attendance/report).
+            <NavLink key={to} to={to} end={to === "/" || links.some(([other]) => other.startsWith(`${to}/`))} onClick={() => setOpen(false)}
               className={({ isActive }) => `group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${isActive ? "bg-indigo-600 text-white" : "text-slate-400 hover:bg-white/10 hover:text-white"}`}>
               <Icon size={18} />
               <span className="flex-1">{label}</span>

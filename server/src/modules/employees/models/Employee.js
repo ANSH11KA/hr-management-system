@@ -39,6 +39,17 @@ const lifecycleEventSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const previousStintSchema = new mongoose.Schema(
+  {
+    joiningDate: { type: String, default: null },
+    lastWorkingDate: { type: String, default: null },
+    exitDate: { type: String, default: null },
+    exitType: { type: String, enum: [...EXIT_TYPES, null], default: null },
+    exitReason: { type: String, trim: true, maxlength: 1000, default: "" },
+  },
+  { _id: false }
+);
+
 const employmentSchema = new mongoose.Schema(
   {
     stage: { type: String, enum: [...LIFECYCLE_STAGES, null], default: null },
@@ -52,6 +63,8 @@ const employmentSchema = new mongoose.Schema(
     exitType: { type: String, enum: [...EXIT_TYPES, null], default: null },
     exitReason: { type: String, trim: true, maxlength: 1000, default: "" },
     history: { type: [lifecycleEventSchema], default: [] },
+    // Earlier stints of someone who left and rejoined (oldest first).
+    previousStints: { type: [previousStintSchema], default: [] },
   },
   { _id: false }
 );
@@ -233,9 +246,18 @@ const employeeSchema = new mongoose.Schema(
       default: "",
     },
 
+    // The current stint's joining date (a rejoin sets it to the rejoining
+    // date; EL credits and LOP count from it).
     joiningDate: {
       type: Date,
       required: true,
+    },
+
+    // The first joining date, set when the employee rejoins (null until
+    // then: joiningDate is the only one).
+    originalJoiningDate: {
+      type: Date,
+      default: null,
     },
 
     manager: {

@@ -9,6 +9,7 @@ import {
   ChevronDown,
   UserCheck,
   Users,
+  PanelRightOpen,
 } from "lucide-react";
 
 import ProgressBar from "./ProgressBar";
@@ -22,6 +23,7 @@ import {
   formatDateTime,
   isOverdue,
 } from "./taskUtils";
+import { assignedByLabel, canDeactivateTask, canWorkOn, isAssigneeOf } from "./taskAccess";
 
 // Coloured left edge so priority can be scanned at a glance.
 const priorityEdge = {
@@ -44,8 +46,8 @@ const getInitials = (name = "") =>
 
 export default function TaskCard({
   task,
-  isEmployee,
-  canDeactivate,
+  perms,
+  onOpenDetails,
   onUpdateProgress,
   onDeactivate,
   onOpenBreakdown,
@@ -68,8 +70,13 @@ export default function TaskCard({
     getEmployeeName(h.employee || h)
   );
 
-  const showUpdate = isEmployee && task.status !== "Completed";
-  const showHelp = isEmployee && task.status !== "Completed";
+  // Per task: the assignee and helpers work on it; only the assignee asks
+  // for help; reviewers deactivate others' tasks (or their own, if they
+  // created it).
+  const works = canWorkOn(task, perms);
+  const showUpdate = works && task.status !== "Completed";
+  const showHelp = perms.canHelpRequest && isAssigneeOf(task, perms.userId) && task.status !== "Completed";
+  const canDeactivate = canDeactivateTask(task, perms);
 
   return (
     <div
@@ -170,7 +177,8 @@ export default function TaskCard({
           >
             <UserCheck size={11} className="shrink-0" />
             <span className="truncate">
-              Assigned by {assignedByName} · {formatDateTime(task.createdAt)}
+              {assignedByLabel(task)}: {assignedByName} · {formatDateTime(task.createdAt)}
+              {task.startDate ? ` · starts ${formatDate(task.startDate)}` : ""}
             </span>
           </p>
 
@@ -226,8 +234,17 @@ export default function TaskCard({
 
         {/* actions */}
 
-        {(showUpdate || showHelp || canDeactivate) && (
+        {(
           <div className="col-start-2 flex flex-wrap items-center gap-1.5 lg:col-start-auto">
+            <button
+              onClick={() => onOpenDetails(task)}
+              title="Details, comments, files and history"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <PanelRightOpen size={14} />
+              Open
+            </button>
+
             {showUpdate && (
               <button
                 onClick={() => onUpdateProgress(task)}
@@ -270,7 +287,7 @@ export default function TaskCard({
         <div className="rounded-b-xl border-t border-slate-100 bg-slate-50/70 p-3">
           <BreakdownAccordion
             steps={steps}
-            isEmployee={isEmployee}
+            isEmployee={works}
             taskLocked={task.status === "Completed"}
             onOpenBreakdown={() => onOpenBreakdown(task)}
           />

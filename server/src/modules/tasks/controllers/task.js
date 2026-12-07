@@ -66,7 +66,7 @@ export const createTask = wrap(async (req, res) => {
 // Get tasks applicable to the logged-in employee
 export const listTasks = wrap(async (req, res) => {
   const tasks = await listTasksService({
-    role: req.user.role,
+    canManage: (req.permissions || []).includes("task.manage"),
     employee: req.employee,
   });
 

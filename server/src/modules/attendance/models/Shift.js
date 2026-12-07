@@ -4,8 +4,10 @@ import mongoose from "mongoose";
 //   Employee.shift  ->  their Location.shift  ->  the company's default
 //   shift  ->  the built-in default (RULES in shared/utils/rules.js).
 // Times are "HH:MM" in the business timezone (Asia/Kolkata).
-// isNightShift is only a flag for now; attendance still treats every shift
-// as starting and ending on the same date.
+// isNightShift: the shift ends the next day. Its attendance record is
+// dated by the day it started; check-out (and a check-in after midnight)
+// on the next morning go to that record (shiftRules.shiftDayOf /
+// currentRecord).
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 

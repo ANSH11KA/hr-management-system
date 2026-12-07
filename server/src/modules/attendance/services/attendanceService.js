@@ -3,15 +3,15 @@ import mongoose from "mongoose";
 
 import Attendance from "../models/Attendance.js";
 import Employee from "../../employees/models/Employee.js";
+import { getSubordinateIds as getTeamIds } from "../../employees/services/teamScope.js";
 import LeaveRequest from "../../leave/models/LeaveRequest.js";
-import Notification from "../../notifications/models/Notification.js";
+import { notifyOnce } from "../../notifications/services/notify.js";
 
 import {
   todayStr,
-  minutesOfDay,
   isValidDateStr,
 } from "../../../shared/utils/time.js";
-import { RULES, monthBounds } from "../../../shared/utils/rules.js";
+import { RULES, addDays, monthBounds } from "../../../shared/utils/rules.js";
 import { loadEmployeeCalendar, loadEmployeeCalendars } from "./workCalendar.js";
 import {
   OFF_DAY_LABELS,
@@ -19,12 +19,16 @@ import {
   missingDayStatus,
   missingDays,
   offDayReason,
+  withFlag,
 } from "./attendanceDays.js";
 import {
   DEFAULT_SHIFT,
+  currentRecord,
+  earlyDepartureMinutes,
   isLateCheckIn,
   loadShiftForEmployee,
   maxBreakOf,
+  shiftDayOf,
   shiftSnapshot,
   statusForMinutes,
 } from "./shiftRules.js";
@@ -112,6 +116,14 @@ const getWorkingMinutes = (record, checkOutAt) => {
 // default for records from before shifts existed.
 const shiftOf = (record) => record?.shiftSnapshot || DEFAULT_SHIFT;
 
+// The record check-out and lunch act on: today's, or last night's shift
+// still running into this morning (shiftRules.currentRecord).
+const findCurrentRecord = async (employeeId, now = new Date(), { lean = false } = {}) => {
+  const today = todayStr(now);
+  const query = Attendance.find({ employee: employeeId, date: { $in: [addDays(today, -1), today] } });
+  return currentRecord(await (lean ? query.lean() : query), now);
+};
+
 const LEAVE_FIELDS = "employee leaveType startDate endDate dayType halfDaySession";
 
 // Approved leaves of these employees overlapping [from, to] (IST dates).
@@ -170,43 +182,20 @@ const getEmployeeName = (employee) => {
 // MANAGER HIERARCHY HELPER
 // =====================================
 
-// Get all direct and indirect reports of a manager.
-const getSubordinateIds = async (managerId) => {
-  const visited = new Set([String(managerId)]);
-  const subordinateIds = [];
-
-  let currentLevel = [managerId];
-
-  while (currentLevel.length) {
-    const children = await Employee.find({
-      manager: { $in: currentLevel },
-    }).select("_id");
-
-    const nextLevel = [];
-
-    for (const child of children) {
-      const id = String(child._id);
-
-      if (!visited.has(id)) {
-        visited.add(id);
-        subordinateIds.push(child._id);
-        nextLevel.push(child._id);
-      }
-    }
-
-    currentLevel = nextLevel;
-  }
-
-  return subordinateIds;
-};
+// All direct and indirect reports of a manager, whatever their status
+// (attendance history stays visible after someone leaves).
+const getSubordinateIds = (managerId) => getTeamIds(managerId, { includeInactive: true });
 
 
 export const checkInService = async (employee) => {
-  const date = todayStr();
   const now = new Date();
+  const shift = await loadShiftForEmployee(employee);
 
-  const [shift, calendar, leaveToday] = await Promise.all([
-    loadShiftForEmployee(employee),
+  // The shift's date: yesterday for a night shift checked into after
+  // midnight (shiftRules.shiftDayOf); `minutes` count from that date.
+  const { date, minutes } = shiftDayOf(now, shift);
+
+  const [calendar, leaveToday] = await Promise.all([
     loadEmployeeCalendar(employee, { from: date, to: date }),
     approvedLeaveOn(employee._id, date),
   ]);
@@ -216,7 +205,7 @@ export const checkInService = async (employee) => {
   const offDay = offDayReason(calendar, date, leaveToday);
 
   // Late after the shift's start time plus grace (09:45 IST by default).
-  const late = !offDay && isLateCheckIn(minutesOfDay(now), shift);
+  const late = !offDay && isLateCheckIn(minutes, shift);
 
   try {
     // Create attendance first.
@@ -299,14 +288,13 @@ export const checkInService = async (employee) => {
     let notificationCreated = false;
 
     try {
-      await Notification.findOneAndUpdate(
+      await notifyOnce(
         {
           recipientRole: "hr",
           type: "LATE_ARRIVAL",
           attendance: record._id,
         },
         {
-          $setOnInsert: {
             recipientRole: "hr",
             type: "LATE_ARRIVAL",
 
@@ -333,12 +321,6 @@ export const checkInService = async (employee) => {
             },
 
             isRead: false,
-          },
-        },
-        {
-          upsert: true,
-          new: true,
-          setDefaultsOnInsert: true,
         }
       );
 
@@ -382,10 +364,7 @@ export const checkInService = async (employee) => {
 
 
 export const lunchOutService = async (employeeId) => {
-  const record = await Attendance.findOne({
-    employee: employeeId,
-    date: todayStr(),
-  });
+  const record = await findCurrentRecord(employeeId);
 
   if (!record) {
     return {
@@ -449,10 +428,7 @@ export const lunchOutService = async (employeeId) => {
 
 
 export const lunchInService = async (employeeId) => {
-  const record = await Attendance.findOne({
-    employee: employeeId,
-    date: todayStr(),
-  });
+  const record = await findCurrentRecord(employeeId);
 
   if (!record) {
     return {
@@ -531,10 +507,7 @@ export const lunchInService = async (employeeId) => {
 
 
 export const checkOutService = async (employeeId) => {
-  const record = await Attendance.findOne({
-    employee: employeeId,
-    date: todayStr(),
-  });
+  const record = await findCurrentRecord(employeeId);
 
   if (!record) {
     return {
@@ -594,18 +567,33 @@ export const checkOutService = async (employeeId) => {
     shiftOf(record)
   );
 
+  // Early departure: before the shift's end, unless the day is off or
+  // the afternoon is approved leave (shiftRules.earlyDepartureMinutes).
+  const earlyMinutes = earlyDepartureMinutes({
+    date: record.date,
+    checkOutAt,
+    shift: shiftOf(record),
+    offDay: record.offDayReason || null,
+    leave: await approvedLeaveOn(employeeId, record.date),
+  });
+  record.earlyDepartureMinutes = earlyMinutes;
+  record.flags = withFlag(record.flags, "left_early", earlyMinutes > 0);
+
   await record.save();
 
   return {
     statusCode: 200,
     data: {
-      message: "Check-out successful.",
+      message: earlyMinutes > 0
+        ? `Check-out successful. You left ${earlyMinutes} minutes before your shift ends, so the day is marked as an early departure.`
+        : "Check-out successful.",
       record,
       attendanceSummary: {
         totalMinutes: record.totalMinutes,
         lunchMinutes: record.lunchMinutes,
         workingMinutes: record.workingMinutes,
         isLate: record.isLate,
+        earlyDepartureMinutes: earlyMinutes,
         status: record.status,
       },
     },
@@ -695,13 +683,23 @@ export const myHistoryService = async (employee, month) => {
       summary.LateArrival =
         (summary.LateArrival || 0) + 1;
     }
+
+    if (record.flags?.includes("left_early")) {
+      summary.EarlyDeparture =
+        (summary.EarlyDeparture || 0) + 1;
+    }
   }
+
+  // The record check-out and lunch would act on now (today's, or a night
+  // shift that started yesterday), whatever month is shown.
+  const current = await findCurrentRecord(employeeId, new Date(), { lean: true });
 
   return {
     statusCode: 200,
     data: {
       items,
       summary,
+      current,
     },
   };
 };

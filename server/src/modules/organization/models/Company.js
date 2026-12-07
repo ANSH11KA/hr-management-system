@@ -176,6 +176,9 @@ const companySchema = new mongoose.Schema(
     dateFormat: { type: String, enum: ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"], default: "DD/MM/YYYY" },
     language: { type: String, trim: true, default: "en" },
     description: { type: String, trim: true, default: "" },
+    // How many optional holidays (Holiday.type "Optional") an employee may
+    // choose in a calendar year.
+    optionalHolidaysPerYear: { type: Number, min: 0, max: 30, default: 2 },
     // Portals a DSC can be registered on, added by the company next to the
     // built-in ones (DSC_PORTALS). Keys never change ("custom_<slug>").
     dscPortalOptions: {
@@ -188,6 +191,21 @@ const companySchema = new mongoose.Schema(
       type: [{ _id: false, key: String, label: String, active: { type: Boolean, default: true } }],
       default: undefined,
     },
+    // Exit clearance checklist (employees/services/exitClearanceRules.js);
+    // unset: the defaults (IT, Finance, Admin, Manager, HR).
+    exitClearanceItems: {
+      type: [{ _id: false, key: String, label: String, active: { type: Boolean, default: true } }],
+      default: undefined,
+    },
+    // Team help requests (tasks/services/helpRequestRules.js): when true,
+    // every request is reviewed by the helper's manager, even within one
+    // team. Off: only when the helper reports to someone else.
+    helpRequestAlwaysReview: { type: Boolean, default: false },
+    // DAR deadline (daily-reports/services/darRules.js): a DAR for a day is
+    // due by this time (IST, "HH:MM") the next day; later is marked late.
+    darDeadlineTime: { type: String, trim: true, default: "11:00" },
+    // Performance review cycle (performance/services/performanceRules.js).
+    performanceCycle: { type: String, enum: ["monthly", "quarterly"], default: "monthly" },
     // Set on the first Settings save; until then the section is "not started"
     // even though its fields have defaults.
     settingsSavedAt: { type: Date, default: null },

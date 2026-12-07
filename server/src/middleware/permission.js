@@ -1,7 +1,10 @@
-import { getUserPermissionCodes, hasPermission } from "../modules/users/services/permissionService.js";
+import { getUserPermissionCodes } from "../modules/users/services/permissionService.js";
 import { profileStep } from "../shared/utils/dbProfiler.js";
 
-// Check whether the authenticated user has a specific permission.
+// Check whether the authenticated user has a specific permission. Like
+// requireAnyPermission it sets req.permissions (the user's codes), so a
+// handler behind it alone still sees its scope (before, it saw none and
+// fell back to "own").
 export const requirePermission = (permissionCode) => {
   return async (req, res, next) => {
     try {
@@ -17,18 +20,19 @@ export const requirePermission = (permissionCode) => {
         });
       }
 
-      const allowed = await profileStep("permission", () =>
+      const codes = await profileStep("permission", () =>
         // req.user was reloaded by protect for this request.
-        hasPermission(req.user._id, permissionCode, { user: req.user })
+        getUserPermissionCodes(req.user._id, { user: req.user })
       );
 
-      if (!allowed) {
+      if (!codes.includes(permissionCode)) {
         return res.status(403).json({
           message: "Forbidden: insufficient permissions.",
           requiredPermission: permissionCode,
         });
       }
 
+      req.permissions = codes;
       next();
     } catch (error) {
       next(error);

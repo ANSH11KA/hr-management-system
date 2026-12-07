@@ -92,7 +92,8 @@ describe("approval", () => {
     const record = { ...halfDay, status: "Present", flags: ["full_day_approved"] };
     const fields = regularisedFields({ record, checkInAt: istInstant("2026-12-09", "10:00"), checkOutAt: istInstant("2026-12-09", "15:00"), shift: DEFAULT_SHIFT });
     assert.equal(fields.status, "Half Day");
-    assert.deepEqual(fields.flags, []);
+    // 15:00 is before the 18:30 end, so it is also an early departure.
+    assert.deepEqual(fields.flags, ["left_early"]);
   });
 
   test("on a weekly off it raises the comp-off from 0.5 to 1", () => {

@@ -204,6 +204,21 @@ export const listLeaves = wrap(async (req, res) => {
     filter.status = status;
   }
 
+  if (employeeId && !mongoose.isValidObjectId(employeeId)) {
+    return res.status(400).json({
+      message: "Invalid employee ID.",
+    });
+  }
+
+  // ?awaiting=me: requests whose current approval stage waits for me
+  // (approval chain), whoever's they are.
+  if (req.query.awaiting === "me") {
+    filter.status = "Pending";
+    filter.currentApprovers = req.user._id;
+    if (employeeId) filter.employee = employeeId;
+    return res.json(await getLeaves(filter));
+  }
+
   if (scopeRole(req) === "manager") {
     if (!req.employee) {
       return res.status(403).json({
@@ -215,31 +230,19 @@ export const listLeaves = wrap(async (req, res) => {
       req.employee._id
     );
 
-    filter.employee = {
-      $in: subordinateIds,
-    };
-  }
-
-  if (employeeId) {
-    if (!mongoose.isValidObjectId(employeeId)) {
-      return res.status(400).json({
-        message: "Invalid employee ID.",
-      });
-    }
-
-    if (filter.employee) {
-      const allowedIds = new Set(
-        filter.employee.$in.map(String)
-      );
-
-      if (!allowedIds.has(String(employeeId))) {
-        return res.status(403).json({
-          message:
-            "You cannot view this employee's leave requests.",
-        });
+    // Their reports' requests, and any waiting for them at a stage of an
+    // approval chain (e.g. as functional manager).
+    if (employeeId) {
+      if (subordinateIds.some((id) => String(id) === String(employeeId))) {
+        filter.employee = employeeId;
+      } else {
+        filter.employee = employeeId;
+        filter.currentApprovers = req.user._id;
       }
+    } else {
+      filter.$or = [{ employee: { $in: subordinateIds } }, { currentApprovers: req.user._id }];
     }
-
+  } else if (employeeId) {
     filter.employee = employeeId;
   }
 

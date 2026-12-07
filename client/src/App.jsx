@@ -11,9 +11,11 @@ import SetPassword from "./pages/SetPassword";
 import Dashboard from "./pages/Dashboard";
 import Employees from "./pages/Employees";
 import Attendance from "./pages/Attendance";
+import AttendanceReport from "./pages/AttendanceReport";
 import Reports from "./pages/Reports";
 import Leaves from "./pages/Leaves";
 import LeaveBalances from "./pages/LeaveBalances";
+import LeaveReport from "./pages/LeaveReport";
 import LeavePolicyAdmin from "./pages/LeavePolicyAdmin";
 import Holidays from "./pages/Holidays";
 import Shifts from "./pages/Shifts";
@@ -23,10 +25,12 @@ import EmployeePolicies from "./pages/EmployeePolicies";
 import Payroll from "./pages/Payroll";
 import MyPayroll from "./pages/MyPayroll";
 import Announcements from "./pages/Announcements";
+import MyAnnouncements from "./pages/MyAnnouncements";
 import Policies from "./pages/Policies";
 import ManagerPerformance from "./pages/ManagerPerformance";
 import EmployeePerformance from "./pages/EmployeePerformance";
 import HRPerformance from "./pages/HRPerformance";
+import Performance from "./pages/Performance";
 import CompanyList from "./modules/organization/pages/CompanyList";
 import CompanyProfile from "./modules/organization/pages/CompanyProfile";
 import MyDscs from "./modules/organization/pages/MyDscs";
@@ -59,6 +63,12 @@ export default function App() {
             <Route element={<Layout />}>
               <Route path="/" element={<Dashboard />} />
               <Route path="/attendance" element={<Attendance />} />
+              <Route element={<ProtectedRoute permissions={["attendance.org.read", "attendance.team.read"]} />}>
+                <Route path="/attendance/report" element={<AttendanceReport />} />
+              </Route>
+              <Route element={<ProtectedRoute permissions={["leave.org.read", "leave.team.read"]} />}>
+                <Route path="/leave-report" element={<LeaveReport />} />
+              </Route>
               <Route path="/reports" element={<Reports />} />
               <Route path="/leaves" element={<Leaves />} />
               <Route path="/leave-balances" element={<LeaveBalances />} />
@@ -68,6 +78,40 @@ export default function App() {
               <Route element={<ProtectedRoute permission="dsc.own.manage" />}>
                 <Route path="/my-dscs" element={<MyDscs />} />
               </Route>
+              <Route element={<ProtectedRoute permissions={["performance.own.read", "performance.team.read", "performance.hr.manage", "performance.review.finalise"]} />}>
+                <Route path="/performance" element={<Performance />} />
+              </Route>
+              {/* Earlier single ratings, read-only (HR's monthly rating remains) */}
+              {/* Payroll: salary.read / payroll.manage (nobody by default); own salary for everyone with payroll.own.read */}
+              <Route element={<ProtectedRoute permissions={["salary.read", "payroll.manage"]} />}>
+                <Route path="/payroll" element={<Payroll />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="payroll.own.read" />}>
+                <Route path="/my-payroll" element={<MyPayroll />} />
+              </Route>
+              {/* Announcements: HR manages (announcement.manage); everyone reads theirs */}
+              <Route element={<ProtectedRoute permission="announcement.manage" />}>
+                <Route path="/announcements" element={<Announcements />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="announcement.read" />}>
+                <Route path="/my-announcements" element={<MyAnnouncements />} />
+              </Route>
+              {/* Policies: HR manages (policy.manage); everyone reads the ones meant for them (policy.read) */}
+              <Route element={<ProtectedRoute permission="policy.manage" />}>
+                <Route path="/policies" element={<Policies />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="policy.read" />}>
+                <Route path="/company-policies" element={<EmployeePolicies />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="performance.hr.manage" />}>
+                <Route path="/hr-performance" element={<HRPerformance />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="performance.own.read" />}>
+                <Route path="/my-performance" element={<EmployeePerformance />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="performance.team.read" />}>
+                <Route path="/manager-performance" element={<ManagerPerformance />} />
+              </Route>
 
               {/* HR / Admin Only */}
               <Route element={<ProtectedRoute role="hr" />}>
@@ -75,13 +119,6 @@ export default function App() {
                 <Route path="/employees/new" element={<CreateEmployeePage />} />
                 <Route path="/shifts" element={<Shifts />} />
                 <Route path="/leave-policy" element={<LeavePolicyAdmin />} />
-                <Route path="/payroll" element={<Payroll />} />
-                <Route path="/policies" element={<Policies />} />
-                <Route path="/hr-performance" element={<HRPerformance />} />
-                <Route
-                  path="/announcements"
-                  element={<Announcements />}
-                />
                 <Route
                   path="/organization/company"
                   element={<CompanyList />}
@@ -117,22 +154,6 @@ export default function App() {
 
               {/* Employee Only */}
               <Route element={<ProtectedRoute role="employee" />}>
-                <Route path="/my-payroll" element={<MyPayroll />} />
-                <Route
-                  path="/company-policies"
-                  element={<EmployeePolicies />}
-                />
-                <Route
-                  path="/my-performance"
-                  element={<EmployeePerformance />}
-                />
-              </Route>
-              {/* Manager Only */}
-              <Route element={<ProtectedRoute role="manager" />}>
-                <Route
-                  path="/manager-performance"
-                  element={<ManagerPerformance />}
-                />
               </Route>
             </Route>
           </Route>

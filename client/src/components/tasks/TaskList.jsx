@@ -5,13 +5,11 @@ import TaskCard from "./TaskCard";
 export default function TaskList({
   tasks,
   totalCount,
-  isAdmin,
-  isManager,
-  isEmployee,
+  perms,
   canAssign,
-  canDeactivate,
   firstTaskLabel = "Assign First Task",
   onAssignFirst,
+  onOpenDetails,
   onUpdateProgress,
   onDeactivate,
   onOpenBreakdown,
@@ -22,7 +20,7 @@ export default function TaskList({
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
         <div className="flex min-w-0 items-baseline gap-2">
           <h2 className="text-sm font-bold text-slate-800">
-            {isEmployee ? "Assigned Tasks" : "Task Assignments"}
+            {perms.scope === "own" ? "My Tasks" : "Task Assignments"}
           </h2>
 
           <span className="text-xs text-slate-500">
@@ -31,7 +29,7 @@ export default function TaskList({
         </div>
 
         <span className="shrink-0 rounded-md bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700">
-          {isEmployee ? "My Work" : isManager ? "Team Work" : "Organization Work"}
+          {perms.scope === "own" ? "My Work" : perms.scope === "team" ? "Team Work" : "Organization Work"}
         </span>
       </div>
 
@@ -67,8 +65,8 @@ export default function TaskList({
             <TaskCard
               key={task._id}
               task={task}
-              isEmployee={isEmployee}
-              canDeactivate={canDeactivate}
+              perms={perms}
+              onOpenDetails={onOpenDetails}
               onUpdateProgress={onUpdateProgress}
               onDeactivate={onDeactivate}
               onOpenBreakdown={onOpenBreakdown}

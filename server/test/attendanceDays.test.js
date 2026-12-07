@@ -5,11 +5,13 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  ATTENDANCE_FLAGS,
   leaveDaysByDate,
   missedPunchFilter,
   missingDayStatus,
   missingDays,
   offDayReason,
+  withFlag,
 } from "../src/modules/attendance/services/attendanceDays.js";
 import { runMissedPunchJob } from "../src/modules/attendance/services/missedPunchJob.js";
 import { makeCalendar } from "../src/modules/attendance/services/workCalendar.js";
@@ -188,5 +190,15 @@ describe("missed punch", () => {
       ["forgot-yesterday", "forgot-last-week", "night-older"]
     );
     assert.equal((await runMissedPunchJob({ today, model })).flagged, 0);
+  });
+});
+
+describe("withFlag", () => {
+  test("adds once, removes, keeps the others", () => {
+    assert.deepEqual(withFlag(["missed_punch"], "left_early", true), ["missed_punch", "left_early"]);
+    assert.deepEqual(withFlag(["left_early", "left_early"], "left_early", true), ["left_early"]);
+    assert.deepEqual(withFlag(["left_early", "missed_punch"], "left_early", false), ["missed_punch"]);
+    assert.deepEqual(withFlag(undefined, "left_early", false), []);
+    assert.ok(ATTENDANCE_FLAGS.includes("left_early"));
   });
 });

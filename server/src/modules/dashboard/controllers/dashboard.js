@@ -3,8 +3,11 @@ import Employee from "../../../modules/employees/models/Employee.js";
 import Attendance from "../../../modules/attendance/models/Attendance.js";
 import LeaveRequest from "../../../modules/leave/models/LeaveRequest.js";
 import DailyReport from "../../../modules/daily-reports/models/DailyReport.js";
+import { getSubordinateIds as getTeamIds } from "../../../modules/employees/services/teamScope.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
+import { scopeLevel } from "../../../modules/employees/services/teamScope.js";
+import { buildWorkDashboard } from "../services/workDashboard.js";
 import { todayStr } from "../../../shared/utils/time.js";
 
 // ==========================================
@@ -67,39 +70,7 @@ const getTodayRange = date => {
 // MANAGER HIERARCHY
 // ==========================================
 
-const getSubordinateIds = async managerId => {
-  const allIds = [];
-
-  const visited = new Set([
-    String(managerId),
-  ]);
-
-  let currentLevel = [managerId];
-
-  while (currentLevel.length > 0) {
-    const employees = await Employee.find({
-      manager: {
-        $in: currentLevel,
-      },
-    }).select("_id");
-
-    const nextLevel = [];
-
-    for (const employee of employees) {
-      const id = String(employee._id);
-
-      if (!visited.has(id)) {
-        visited.add(id);
-        allIds.push(employee._id);
-        nextLevel.push(employee._id);
-      }
-    }
-
-    currentLevel = nextLevel;
-  }
-
-  return allIds;
-};
+const getSubordinateIds = managerId => getTeamIds(managerId, { includeInactive: true });
 
 // ==========================================
 // ATTENDANCE PRESENT EMPLOYEE IDS
@@ -210,11 +181,15 @@ export const dashboard = wrap(async (req, res) => {
 
   const now = new Date();
 
+  // The view follows the attendance scope (permissions, not role names):
+  // organisation, team (direct and indirect reports) or one's own.
+  const level = scopeLevel(req.permissions || [], { org: "attendance.org.read", team: "attendance.team.read" });
+
   // ==========================================
-  // ADMIN / HR DASHBOARD
+  // ORGANISATION DASHBOARD
   // ==========================================
 
-  if (req.user.role === "hr") {
+  if (level === "org") {
     const activeIds = await Employee.find({
       employmentStatus: {
         $in: ACTIVE,
@@ -317,7 +292,7 @@ export const dashboard = wrap(async (req, res) => {
   // MANAGER DASHBOARD
   // ==========================================
 
-  if (req.user.role === "manager") {
+  if (level === "team") {
     if (!req.employee) {
       return res.status(404).json({
         message: "Manager employee profile not found.",
@@ -579,12 +554,6 @@ export const dashboard = wrap(async (req, res) => {
   // EMPLOYEE DASHBOARD
   // ==========================================
 
-  if (req.user.role !== "employee") {
-    return res.status(403).json({
-      message: "Dashboard access denied.",
-    });
-  }
-
   if (!req.employee) {
     return res.status(404).json({
       message: "No employee record found for this account.",
@@ -678,4 +647,13 @@ export const dashboard = wrap(async (req, res) => {
 
     recentReports,
   });
+});
+
+// ==========================================
+// WORK DASHBOARD: tasks, DARs, hours, help, productivity, performance
+// (dashboard/services/workDashboard.js)
+// ==========================================
+
+export const workDashboard = wrap(async (req, res) => {
+  res.json(await buildWorkDashboard({ permissions: req.permissions || [], employee: req.employee, user: req.user }));
 });

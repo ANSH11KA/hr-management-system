@@ -8,8 +8,19 @@ export const TRANSFER_TYPES = [
   "Designation Change",
   "Location Transfer",
   "Manager Change",
+  "Promotion",
   "Multiple Changes",
 ];
+
+// Also "Correction": HR's "Correct a mistake", applied at once and listed
+// only when filtered by this type.
+export const RECORD_TYPES = [...TRANSFER_TYPES, "Correction"];
+
+// POST /employees/:id/corrections { to, reason }
+export const correctEmployeeRecord = async (employeeId, payload) => {
+  const { data } = await api.post(`/employees/${employeeId}/corrections`, payload);
+  return data;
+};
 
 export const TRANSFER_STATUSES = [
   "Draft",

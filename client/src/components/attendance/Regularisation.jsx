@@ -5,13 +5,14 @@ import api, { errMsg } from "../../api";
 import Alert from "../shared/Alert";
 import StatusBadge from "../shared/StatusBadge";
 import FormField, { FieldGrid } from "../form/FormField";
-import { fmtDate, istTime } from "./regularisationDates";
+import { MANUAL_ENTRY_WINDOW_DAYS, fmtDate, istDate, istTime } from "./regularisationDates";
 
 // Attendance regularisation: correct a past day.
 //   RegularisationForm   ask for one day (employee)
 //   FullDayRequestForm   ask HR to count a Half day as a Full day
 //   MyRegularisations    own requests, cancel pending ones
 //   RegularisationReview pending requests to approve / reject (reviewers)
+//   ManualEntryForm      HR enters a day for an employee
 // Server rules: attendance/services/regularisationRules.js.
 
 const times = (checkInAt, checkOutAt) =>
@@ -164,6 +165,145 @@ export function RegularisationForm({ record, onClose, onSaved }) {
   );
 }
 
+// "YYYY-MM-DD" `days` before today (IST).
+const daysBefore = (days) => {
+  const date = new Date(`${istDate()}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+};
+
+const employeeLabel = (employee) => {
+  const personal = employee.personal || {};
+  const name = [personal.firstName, personal.middleName, personal.lastName].filter(Boolean).join(" ") || employee.user?.name || "Employee";
+  return `${name} (${employee.employeeId || "no ID"})`;
+};
+
+// HR enters a day's times for an employee (attendance.manual_entry). The
+// server records it as a regularisation approved by HR, so the day keeps
+// its before / after; it is refused while the employee has a pending
+// request for the day.
+export function ManualEntryForm({ onClose, onSaved }) {
+  const [search, setSearch] = useState("");
+  const [matches, setMatches] = useState([]);
+  const [values, setValues] = useState({ employee: "", date: "", checkIn: "", checkOut: "", reason: "" });
+  const [errors, setErrors] = useState({});
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  // Active employees matching the search, 20 at a time.
+  useEffect(() => {
+    const text = search.trim();
+    if (text.length < 2) return undefined;
+    let ignore = false;
+    const timer = setTimeout(() => {
+      api
+        .get("/employees", { params: { search: text, limit: 20 } })
+        .then(({ data }) => {
+          if (!ignore) setMatches((data.items || []).filter((item) => ["active", "probation"].includes(item.employmentStatus)));
+        })
+        .catch((error) => !ignore && setMsg({ type: "error", text: errMsg(error) }));
+    }, 300);
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
+
+  const setValue = (name, value) => {
+    setValues((current) => ({ ...current, [name]: value }));
+    setErrors((current) => ({ ...current, [name]: undefined }));
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.post("/attendance/manual-entries", values);
+      const chosen = matches.find((item) => item._id === values.employee);
+      onSaved(`Attendance for ${chosen ? employeeLabel(chosen) : "the employee"} on ${fmtDate(values.date)} entered.`);
+    } catch (error) {
+      setErrors(error.response?.data?.fields || {});
+      setMsg({ type: "error", text: errMsg(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="card space-y-4 p-5" aria-labelledby="manual-entry-title" noValidate>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="manual-entry-title" className="text-base font-semibold text-slate-900">
+            Enter attendance for an employee
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Sets the day's check-in and check-out (up to {MANUAL_ENTRY_WINDOW_DAYS} days back). It is recorded as a correction approved by you, with
+            what the day held before.
+          </p>
+        </div>
+        <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close" onClick={onClose}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <Alert msg={msg} />
+      <FieldGrid layout="grid">
+        <FormField
+          field={{ name: "search", label: "Find employee", placeholder: "Name or employee ID", hint: "Type at least 2 characters." }}
+          value={search}
+          onChange={(_, value) => setSearch(value)}
+        />
+        <FormField
+          field={{
+            name: "employee",
+            label: "Employee",
+            kind: "select",
+            required: true,
+            placeholder: matches.length ? "Select the employee" : "Search first",
+            options: matches.map((item) => ({ value: item._id, label: employeeLabel(item) })),
+          }}
+          value={values.employee}
+          error={errors.employee}
+          onChange={setValue}
+        />
+        <FormField
+          field={{ name: "date", label: "Date", kind: "date", required: true, min: daysBefore(MANUAL_ENTRY_WINDOW_DAYS), max: istDate() }}
+          value={values.date}
+          error={errors.date}
+          onChange={setValue}
+        />
+        <FormField
+          field={{ name: "checkIn", label: "Check-in", kind: "time", required: true }}
+          value={values.checkIn}
+          error={errors.checkIn}
+          onChange={setValue}
+        />
+        <FormField
+          field={{ name: "checkOut", label: "Check-out", kind: "time", required: true, hint: "Earlier than check-in means the next morning (night shifts)." }}
+          value={values.checkOut}
+          error={errors.checkOut}
+          onChange={setValue}
+        />
+        <FormField
+          field={{ name: "reason", label: "Reason", kind: "textarea", required: true, fullWidth: true, maxLength: 500, rows: 2 }}
+          value={values.reason}
+          error={errors.reason}
+          onChange={setValue}
+        />
+      </FieldGrid>
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn-secondary h-10" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn-primary h-10" disabled={busy}>
+          {busy ? "Saving…" : "Enter attendance"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function MyRegularisations({ reloadKey, onChanged }) {
   const [items, setItems] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -207,6 +347,9 @@ export function MyRegularisations({ reloadKey, onChanged }) {
             <span className="w-28 font-medium text-slate-800">{fmtDate(item.date)}</span>
             <span className="text-slate-600">{asked(item)}</span>
             <StatusBadge value={item.status} />
+            {item.source === "hr" && (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Entered by HR</span>
+            )}
             <span className="min-w-0 flex-1 truncate text-xs text-slate-500" title={item.reviewNote || item.reason}>
               {item.reviewNote ? `Reviewer: ${item.reviewNote}` : item.reason}
             </span>

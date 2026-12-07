@@ -258,17 +258,20 @@ const reportSchema = new mongoose.Schema(
       },
     },
 
+    // A draft may have no lines yet; a submitted report needs one.
     tasks: {
       type: [taskSchema],
       default: [],
       validate: {
         validator: function (tasks) {
-          return Array.isArray(tasks) && tasks.length > 0;
+          return Array.isArray(tasks) && (tasks.length > 0 || this.overallStatus === "Draft");
         },
         message: "At least one task is required.",
       },
     },
 
+    // darRules.DAR_STATUSES. "Under Review" only on older reports (lines
+    // reviewed one by one).
     overallStatus: {
       type: String,
       enum: [
@@ -276,17 +279,100 @@ const reportSchema = new mongoose.Schema(
         "Submitted",
         "Under Review",
         "Approved",
+        "Rejected",
         "Revision Required",
       ],
       default: "Draft",
     },
 
+    // The latest submission.
     submittedAt: {
       type: Date,
       default: null,
     },
 
-    // Backward-compatible fields.
+    // The first submission decides lateness (darRules.submissionFields).
+    // Older reports: null (not computed).
+    firstSubmittedAt: { type: Date, default: null },
+    deadline: { type: Date, default: null },
+    isLate: { type: Boolean, default: null },
+    lateMinutes: { type: Number, min: 0, default: null },
+
+    // Sum of the lines' hours (darRules.computeHours). Older reports: null.
+    totalHours: { type: Number, min: 0, max: 24, default: null },
+
+    workDescription: {
+      type: String,
+      maxlength: 3000,
+      default: "",
+      trim: true,
+    },
+
+    // The decision on the whole report (darRules.reviewOutcome). Older
+    // reports were reviewed line by line (tasks[].review) instead.
+    review: {
+      decision: { type: String, enum: ["approved", "rejected", "revision", null], default: null },
+      remarks: { type: String, trim: true, maxlength: 2000, default: "" },
+      by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+      byEmployee: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
+      at: { type: Date, default: null },
+    },
+
+    // Files added by the employee (darRules.MAX_DAR_ATTACHMENTS).
+    attachments: {
+      type: [
+        new mongoose.Schema(
+          {
+            originalName: { type: String, required: true, trim: true, maxlength: 200 },
+            storedName: { type: String, required: true },
+            mimeType: { type: String, required: true },
+            size: { type: Number, required: true, min: 0 },
+            uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+            uploadedAt: { type: Date, default: Date.now },
+            removedAt: { type: Date, default: null },
+            removedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+          },
+          {
+            _id: true,
+            // The stored file name stays on the server.
+            toJSON: {
+              transform: (doc, ret) => {
+                delete ret.storedName;
+                return ret;
+              },
+            },
+          }
+        ),
+      ],
+      default: [],
+    },
+
+    // Every status change (darRules). Older reports have none.
+    history: {
+      type: [
+        new mongoose.Schema(
+          {
+            action: {
+              type: String,
+              enum: ["created", "draft_saved", "submitted", "resubmitted", "approved", "rejected", "revision_requested", "reopened"],
+              required: true,
+            },
+            fromStatus: { type: String, default: null },
+            toStatus: { type: String, default: null },
+            by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+            byEmployee: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
+            note: { type: String, trim: true, maxlength: 2000, default: "" },
+            at: { type: Date, default: Date.now },
+          },
+          { _id: true }
+        ),
+      ],
+      default: [],
+    },
+
+    // Report-level fields. API names (darRules.DAR_TEXT_FIELDS):
+    // completedWork = workCompleted, pendingWork = inProgress,
+    // challenges = blockers.
     workCompleted: {
       type: String,
       maxlength: 3000,

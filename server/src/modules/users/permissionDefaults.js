@@ -23,6 +23,8 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View own profile", "employee.profile.read", "employees", "profile"],
   ["Download employee documents", "employee.documents.read", "employees", "documents_read"],
   ["Manage employment lifecycle", "employee.lifecycle.manage", "employees", "lifecycle_manage"],
+  ["Correct an employee's organization record", "employee.correct", "employees", "correct"],
+  ["Manage exit clearance", "employee.clearance.manage", "employees", "clearance_manage"],
 
   // Attendance
   ["Check in", "attendance.check_in", "attendance", "check_in"],
@@ -33,6 +35,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View organization attendance", "attendance.org.read", "attendance", "org_read"],
   ["Request attendance regularisation", "attendance.regularise", "attendance", "regularise"],
   ["Review attendance regularisation", "attendance.regularisation.review", "attendance", "regularisation_review"],
+  ["Enter attendance for an employee", "attendance.manual_entry", "attendance", "manual_entry"],
 
   // Holidays and shifts
   ["View holidays", "holiday.read", "holidays", "read"],
@@ -44,6 +47,8 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["Manage task templates", "task.manage", "tasks", "manage"],
   ["Create task assignments", "task_assignment.create", "tasks", "assignment_create"],
   ["View task assignments", "task_assignment.read", "tasks", "assignment_read"],
+  ["View team task assignments", "task_assignment.team.read", "tasks", "assignment_team_read"],
+  ["View organization task assignments", "task_assignment.org.read", "tasks", "assignment_org_read"],
   ["Update task progress", "task_assignment.progress", "tasks", "progress"],
   ["Review task progress", "task_assignment.review", "tasks", "review"],
 
@@ -52,12 +57,14 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["Create help requests", "help_request.create", "team_help", "create"],
   ["Respond to help requests", "help_request.respond", "team_help", "respond"],
   ["Manage help requests", "help_request.manage", "team_help", "manage"],
+  ["View organization help requests", "help_request.org.read", "team_help", "org_read"],
 
   // Daily activity reports
   ["Create daily reports", "dar.create", "reports", "create"],
   ["Update own daily reports", "dar.update", "reports", "update"],
   ["View own daily reports", "dar.own.read", "reports", "own_read"],
   ["View team daily reports", "dar.team.read", "reports", "team_read"],
+  ["View organization daily reports", "dar.org.read", "reports", "org_read"],
   ["Review daily reports", "dar.review", "reports", "review"],
 
   // Leave
@@ -73,12 +80,19 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
 
   // Payroll
   ["View own payroll", "payroll.own.read", "payroll", "own_read"],
-  ["View organization payroll", "payroll.org.read", "payroll", "org_read"],
-  ["Manage payroll", "payroll.manage", "payroll", "manage"],
+  ["Prepare and run payroll", "payroll.manage", "payroll", "manage"],
+  ["Approve payroll runs", "payroll.approve", "payroll", "approve"],
+  ["View own payslips", "payslip.own.read", "payroll", "payslip_own_read"],
+  // Salary amounts: own permissions, never in general employee lists
+  // (payroll.org.read became salary.read on Day 6).
+  ["View salaries", "salary.read", "salary", "read"],
+  ["Manage salaries", "salary.manage", "salary", "manage"],
 
   // Notifications
   ["View HR notifications", "notification.read", "notifications", "read"],
+  ["View own notifications and their settings", "notification.own.read", "notifications", "own_read"],
   ["Mark notifications read", "notification.update", "notifications", "update"],
+  ["Run reminder jobs by hand", "notification.jobs.run", "notifications", "jobs_run"],
 
   // Announcements
   ["View announcements", "announcement.read", "announcements", "read"],
@@ -90,9 +104,11 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
 
   // Performance
   ["View own performance", "performance.own.read", "performance", "own_read"],
+  ["Submit own self-assessment", "performance.self.submit", "performance", "self_submit"],
   ["View team performance", "performance.team.read", "performance", "team_read"],
   ["Submit team performance", "performance.team.submit", "performance", "team_submit"],
   ["Manage HR performance", "performance.hr.manage", "performance", "hr_manage"],
+  ["Finalise performance reviews no other HR user can complete", "performance.review.finalise", "performance", "review_finalise"],
 
   // Organization setup
   ["Manage company profile", "organization.company.manage", "organization", "company_manage"],
@@ -120,7 +136,18 @@ export const PERMISSION_CODES = Object.freeze(PERMISSION_DEFINITIONS.map((defini
 // portal changes; kept separate so the maker cannot also approve by default.
 // dsc.secret.read: reveals DSC token passwords, e-KYC PINs and download
 // keys; granted per user (src/scripts/grantPermission.js).
-export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve", "dsc.secret.read"]);
+// Granted to named people only (scripts/grantPermission.js).
+// Payroll and salaries: nobody by default, HR included; granted after
+// deploy (docs/DAY6_PLAN.md).
+export const NOT_GRANTED_BY_DEFAULT = Object.freeze([
+  "organization.company.approve",
+  "dsc.secret.read",
+  "performance.review.finalise",
+  "payroll.manage",
+  "payroll.approve",
+  "salary.read",
+  "salary.manage",
+]);
 
 // HR gets everything else. HR users are employees too: they check in and
 // out, take lunch, see their own attendance and ask for corrections to it,
@@ -160,6 +187,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "task.read",
     "task_assignment.create",
     "task_assignment.read",
+    "task_assignment.team.read",
     "task_assignment.progress",
     "task_assignment.review",
     "help_request.read",
@@ -177,11 +205,14 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "leave.team.read",
     "leave.review",
     "announcement.read",
+    "notification.own.read",
     "policy.read",
     "performance.own.read",
+    "performance.self.submit",
     "performance.team.read",
     "performance.team.submit",
     "dsc.own.manage",
+    "payslip.own.read",
   ]),
 
   employee: Object.freeze([
@@ -207,9 +238,12 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "leave.own.read",
     "leave.cancel",
     "announcement.read",
+    "notification.own.read",
     "policy.read",
     "payroll.own.read",
+    "payslip.own.read",
     "performance.own.read",
+    "performance.self.submit",
     "dsc.own.manage",
   ]),
 });

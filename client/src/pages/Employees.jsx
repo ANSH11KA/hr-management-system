@@ -39,12 +39,14 @@ import {
   CalendarClock,
   Link2,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import api, { errMsg } from "../api";
 import StatusBadge from "../components/shared/StatusBadge";
 import AddressFields from "../components/form/AddressFields";
 import EmploymentLifecycle from "../components/employees/EmploymentLifecycle";
+import EmployeeHistory from "../components/employees/EmployeeHistory";
+import ExitClearance from "../components/employees/ExitClearance";
 import {
   EMPLOYEE_ADDRESS_KEYS,
   storedKey,
@@ -177,7 +179,6 @@ const emptyForm = {
   employmentType: "Full-time",
   workLocation: "",
   probationMonths: "",
-  salary: "",
   manager: "",
   functionalManager: "",
   projectManagers: [],
@@ -628,7 +629,6 @@ const normalizeEmployee = employee => {
       employee.siteManager?._id ||
       employee.siteManager ||
       "",
-    salary: employee.salary ?? "",
     manager: employee.manager?._id || employee.manager || "",
 
     personal: {
@@ -697,14 +697,16 @@ const buildFormData = (form, files, editing) => {
     "employmentType",
     "workLocation",
     "probationMonths",
-    "salary",
   ];
 
   if (!editing) {
     fields.push("email", "password", "role");
   }
 
-  fields.forEach(key => {
+  // Locked on edit: change through a transfer, promotion or correction.
+  const locked = ["department", "designation", "manager", "functionalManager", "siteManager", "employmentStatus"];
+
+  fields.filter(key => !(editing && locked.includes(key))).forEach(key => {
     const value = form[key];
 
     if (value !== "" && value !== null && value !== undefined) {
@@ -716,10 +718,12 @@ const buildFormData = (form, files, editing) => {
       formData.append(key, "");
     }
   });
-  formData.append(
-    "projectManagers",
-    JSON.stringify(form.projectManagers || [])
-  );
+  if (!editing) {
+    formData.append(
+      "projectManagers",
+      JSON.stringify(form.projectManagers || [])
+    );
+  }
 
   // Aadhaar: only the last 4 digits leave the browser (submit has checked
   // the input with readAadhaarInput).
@@ -843,17 +847,32 @@ function Field({
   );
 }
 
-function SelectField({ label, value, onChange, options, required = false }) {
+// Organization fields and reporting lines aren't edited here, so every
+// change is in the employee's history (server: utils/employeeOrgLock.js).
+function LockedOrgNote() {
+  return (
+    <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      Company, location, department, designation and the managers change through a{" "}
+      <Link to="/organization/transfers" className="font-semibold underline">
+        transfer or promotion
+      </Link>
+      . If the record is simply wrong, use <strong>Correct a mistake</strong> on the same page.
+    </p>
+  );
+}
+
+function SelectField({ label, value, onChange, options, required = false, disabled = false }) {
   return (
     <label className={labelClass}>
       {label}
-      {required && <span className="ml-1 text-red-500">*</span>}
+      {required && !disabled && <span className="ml-1 text-red-500">*</span>}
 
       <select
         className={inputClass}
         value={value ?? ""}
         onChange={event => onChange(event.target.value)}
-        required={required}
+        required={required && !disabled}
+        disabled={disabled}
       >
         {options.map(option => (
           <option key={option.value} value={option.value}>
@@ -992,34 +1011,12 @@ export default function Employees() {
 
     let ignore = false;
 
+    // Who may be a manager comes from the server: active employees with
+    // an active login and a team-level permission.
     const fetchManagers = async () => {
       try {
-        const firstResponse = await api.get("/employees", {
-          params: { page: 1, limit: 100 },
-        });
-
-        const allEmployees = [...(firstResponse.data.items || [])];
-        const totalPages = Math.max(1, Number(firstResponse.data.pages) || 1);
-
-        for (let page = 2; page <= totalPages; page += 1) {
-          const response = await api.get("/employees", {
-            params: { page, limit: 100 },
-          });
-
-          allEmployees.push(...(response.data.items || []));
-        }
-
-        if (!ignore) {
-          setManagers(
-            allEmployees.filter(
-              employee =>
-                employee.user?.role === "manager" &&
-                employee.employmentStatus !== "inactive" &&
-                employee.employmentStatus !== "terminated" &&
-                employee.user?.isActive !== false
-            )
-          );
-        }
+        const { data } = await api.get("/employees/manager-options");
+        if (!ignore) setManagers(data.items || []);
       } catch {
         if (!ignore) setManagers([]);
       }
@@ -1501,7 +1498,7 @@ export default function Employees() {
       return;
     }
 
-    if (!form.department.trim()) {
+    if (!editingId && !form.department.trim()) {
       setActiveTab("employment");
       setFormError("Department is required.");
       return;
@@ -1513,7 +1510,8 @@ export default function Employees() {
       return;
     }
 
-    if (form.role === "employee" && !form.manager) {
+    // On edit the manager is locked (set through a transfer or correction).
+    if (!editingId && form.role === "employee" && !form.manager) {
       setActiveTab("employment");
       setFormError("Please select a reporting manager for this employee.");
       return;
@@ -1616,24 +1614,12 @@ export default function Employees() {
   // REACTIVATE EMPLOYEE
   // ------------------------------------------------
 
+  // A rejoin is a lifecycle action (new stint, dates, reason): open the
+  // employee's panel, where "Rejoin" is offered under Employment lifecycle.
   const reactivate = async employee => {
-    const name = employee.user?.name || getEmployeeName(employee);
-
-    const confirmed = window.confirm(
-      `Reactivate ${name}? Their employment status will be changed to Active and they will be able to log in again.`
-    );
-
-    if (!confirmed) return;
-
     try {
       setError("");
-
-      const formData = new FormData();
-      formData.append("employmentStatus", "active");
-
-      await api.put(`/employees/${employee._id}`, formData);
-
-      setReloadKey(key => key + 1);
+      await openPreview(employee);
     } catch (err) {
       setError(errMsg(err));
     }
@@ -1689,13 +1675,13 @@ export default function Employees() {
               <Pencil size={compact ? 16 : 17} />
             </button>
 
-            {isInactive && (
+            {(isInactive || isTerminated) && (
               <button
                 type="button"
                 onClick={() => reactivate(employee)}
                 className={`${buttonClass} text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700`}
-                aria-label="Reactivate employee"
-                title="Reactivate employee"
+                aria-label="Rejoin employee"
+                title="Rejoin (opens the employment lifecycle)"
               >
                 <UserCheck size={compact ? 16 : 17} />
               </button>
@@ -2612,12 +2598,14 @@ export default function Employees() {
                       description="Configure the employee's job details, reporting structure and employment status."
                     />
 
+                    {editingId && <LockedOrgNote />}
+
                     {sectionGrid(
                       <>
                         {field("Employee ID", "employeeId", { required: true })}
                         {field("Phone number", "phone", { type: "tel" })}
-                        {field("Department", "department", { required: true })}
-                        {field("Designation", "designation")}
+                        {field("Department", "department", { required: !editingId, disabled: Boolean(editingId) })}
+                        {field("Designation", "designation", { disabled: Boolean(editingId) })}
                         {field("Joining date", "joiningDate", { type: "date", required: true })}
 
                         {selectField("Employment type", "employmentType", [
@@ -2630,13 +2618,13 @@ export default function Employees() {
 
                         {field("Work location", "workLocation")}
                         {field("Probation months", "probationMonths", { type: "number", min: 0 })}
-                        {field("Salary", "salary", { type: "number", min: 0 })}
 
                         <SelectField
                           label="Reporting manager"
                           value={form.manager}
                           onChange={value => updateField("manager", value)}
                           required={form.role === "employee"}
+                          disabled={Boolean(editingId)}
                           options={[
                             {
                               value: "",
@@ -2654,13 +2642,20 @@ export default function Employees() {
                           ]}
                         />
 
-                        {editingId &&
-                          selectField("Employment status", "employmentStatus", [
-                            { value: "active", label: "Active" },
-                            { value: "probation", label: "Probation" },
-                            { value: "inactive", label: "Inactive" },
-                            { value: "terminated", label: "Terminated" },
-                          ])}
+                        {editingId && (
+                          <SelectField
+                            label="Employment status (changes through the lifecycle)"
+                            value={form.employmentStatus}
+                            onChange={() => {}}
+                            disabled
+                            options={[
+                              { value: "active", label: "Active" },
+                              { value: "probation", label: "Probation" },
+                              { value: "inactive", label: "Inactive" },
+                              { value: "terminated", label: "Terminated" },
+                            ]}
+                          />
+                        )}
                       </>
                     )}
                   </div>
@@ -2673,9 +2668,12 @@ export default function Employees() {
                       description="Assign functional, project and site managers in addition to the primary reporting manager."
                     />
 
+                    {editingId && <LockedOrgNote />}
+
                     <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                       <SelectField
                         label="Functional manager"
+                        disabled={Boolean(editingId)}
                         value={form.functionalManager}
                         onChange={value =>
                           updateField("functionalManager", value)
@@ -2693,6 +2691,7 @@ export default function Employees() {
 
                       <SelectField
                         label="Site manager"
+                        disabled={Boolean(editingId)}
                         value={form.siteManager}
                         onChange={value =>
                           updateField("siteManager", value)
@@ -2728,6 +2727,7 @@ export default function Employees() {
                             >
                               <input
                                 type="checkbox"
+                                disabled={Boolean(editingId)}
                                 checked={form.projectManagers.includes(manager._id)}
                                 onChange={event => {
                                   const selected = event.target.checked;
@@ -3595,7 +3595,8 @@ export default function Employees() {
                         ["Designation", previewEmployee.designation],
                         ["Employment type", previewEmployee.employmentType],
                         ["Work location", previewEmployee.workLocation],
-                        ["Joining date", previewEmployee.joiningDate?.slice(0, 10)],
+                        [previewEmployee.originalJoiningDate ? "Rejoined on" : "Joining date", previewEmployee.joiningDate?.slice(0, 10)],
+                        ...(previewEmployee.originalJoiningDate ? [["First joined on", previewEmployee.originalJoiningDate.slice(0, 10)]] : []),
                         ["Phone", previewEmployee.phone],
                         ["Email", previewEmployee.user?.email],
                         ["Reporting manager", previewEmployee.manager?.employeeId],
@@ -3617,6 +3618,20 @@ export default function Employees() {
                         canManage
                         onChanged={() => setReloadKey(key => key + 1)}
                       />
+                    </div>
+                  )}
+
+                  {(isAdmin || isManager) && (
+                    <div>
+                      <SectionHeading title="Exit clearance" />
+                      <ExitClearance key={previewEmployee._id} employeeId={previewEmployee._id} reloadKey={reloadKey} />
+                    </div>
+                  )}
+
+                  {isAdmin && (
+                    <div>
+                      <SectionHeading title="History" />
+                      <EmployeeHistory key={previewEmployee._id} employeeId={previewEmployee._id} reloadKey={reloadKey} />
                     </div>
                   )}
 

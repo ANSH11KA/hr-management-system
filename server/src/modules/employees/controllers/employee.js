@@ -14,6 +14,7 @@ import {
   validateManager,
   belongsToManager,
   getManagerHierarchy,
+  listManagerOptions,
   safeEmployeePopulate,
 } from "../services/employeeService.js";
 import { createEmployeeWithAccount } from "../services/onboarding.js";
@@ -27,8 +28,27 @@ import {
 } from "../utils/onboardingRules.js";
 import { createInvite, unusablePasswordHash } from "../../users/services/inviteService.js";
 import { applyLifecycleAction, getLifecycle } from "../services/lifecycleService.js";
+import { getEmployeeHistoryFor } from "../services/employeeHistoryService.js";
+import { getEmployeeClearance, setClearanceItem, startEmployeeClearance } from "../services/exitClearanceService.js";
+import { lockedFieldChanges, lockedFieldsMessage } from "../utils/employeeOrgLock.js";
+import { correctEmployeeAssignment } from "../../organization/services/employeeTransferService.js";
 import { initialEmployment } from "../services/lifecycleRules.js";
 import { todayStr } from "../../../shared/utils/time.js";
+import { scopeLevel } from "../services/teamScope.js";
+
+// Who may see which employee records, from permissions (not role names):
+// organisation with employee.update (HR by default), team with
+// employee.read and an employee profile (managers: direct and indirect
+// reports), otherwise one's own record. Private fields (PAN, Aadhaar,
+// bank, salary) only at organisation level.
+const employeeScopeLevel = (req) => scopeLevel(req.permissions || [], { org: "employee.update", team: "employee.read" });
+
+const canSeeEmployee = async (req, target) => {
+  if (employeeScopeLevel(req) === "org") return true;
+  if (!req.employee) return false;
+  if (String(target._id) === String(req.employee._id)) return true;
+  return employeeScopeLevel(req) === "team" && belongsToManager(target, req.employee._id);
+};
 
 import {
   isStr,
@@ -147,6 +167,16 @@ export const createEmployee = wrap(async (req, res) => {
       400,
       "Passwords aren't set by HR. The employee sets one from the invite link."
     );
+  }
+
+  // Employee.salary is retired: salaries are salary assignments (Day 6).
+  // The offered annual CTC may still be recorded, by someone with
+  // salary.manage; it becomes a salary only when an assignment is made.
+  if (salary !== undefined && salary !== "" && salary !== null) {
+    return rejectWithCleanup(req, res, 400, "Salary is set with a salary assignment (Payroll > Salaries), not here.");
+  }
+  if (annualCtc !== undefined && annualCtc !== "" && annualCtc !== null && !req.permissions?.includes("salary.manage")) {
+    return rejectWithCleanup(req, res, 403, "Only someone with salary.manage can record the annual CTC.");
   }
 
   if (
@@ -402,11 +432,6 @@ export const createEmployee = wrap(async (req, res) => {
           probationMonths,
         }),
 
-        salary:
-          salary === "" || salary == null
-            ? null
-            : Number(salary),
-
         noticePeriodDays:
           noticePeriodDays === "" || noticePeriodDays == null
             ? null
@@ -520,9 +545,10 @@ export const listEmployees = wrap(async (req, res) => {
     ];
   }
 
-  // Only HR lists everyone; anyone else with employee.read (managers by
-  // default) sees their direct and indirect reports.
-  if (req.user.role !== "hr") {
+  // Organisation scope lists everyone; team scope (employee.read, managers
+  // by default) lists direct and indirect reports.
+  const orgScope = employeeScopeLevel(req) === "org";
+  if (!orgScope) {
     if (!req.employee) {
       return res.status(403).json({
         message: "Manager profile not found.",
@@ -545,15 +571,7 @@ export const listEmployees = wrap(async (req, res) => {
     "-bank.accountNumber"
   );
 
-  if (req.user.role === "hr") {
-    employeeQuery = employeeQuery.select(
-      "+salary"
-    );
-  } else {
-    employeeQuery = employeeQuery.select(
-      "-salary"
-    );
-  }
+  // Salary data is never in employee lists (Payroll > Salaries has it).
 
   const [items, total] = await Promise.all([
     employeeQuery
@@ -586,16 +604,16 @@ export const getEmployee = wrap(async (req, res) => {
   }
 
   let query = Employee.findById(req.params.id);
+  const orgScope = employeeScopeLevel(req) === "org";
 
-  if (req.user.role === "hr") {
+  if (orgScope) {
     query = query.select(
       "+personal.panNumber " +
       "+personal.aadhaarNumber " +
       "+personal.voterIdNumber " +
       "+personal.passportNumber " +
       "+personal.drivingLicenceNumber " +
-      "+bank.accountNumber " +
-      "+salary"
+      "+bank.accountNumber"
     );
   }
 
@@ -607,25 +625,8 @@ export const getEmployee = wrap(async (req, res) => {
     });
   }
 
-  if (req.user.role !== "hr") {
-    if (!req.employee) {
-      return res.status(403).json({
-        message: "Employee profile not found.",
-      });
-    }
-
-    const isSelf =
-      String(employee._id) ===
-      String(req.employee._id);
-
-    const isSubordinate =
-      req.user.role === "manager" &&
-      await belongsToManager(
-        employee,
-        req.employee._id
-      );
-
-    if (!isSelf && !isSubordinate) {
+  if (!orgScope) {
+    if (!(await canSeeEmployee(req, employee))) {
       return res.status(403).json({
         message: "You cannot access this employee profile.",
       });
@@ -663,8 +664,7 @@ export const updateEmployee = wrap(async (req, res) => {
     "+personal.voterIdNumber " +
     "+personal.passportNumber " +
     "+personal.drivingLicenceNumber " +
-    "+bank.accountNumber " +
-    "+salary"
+    "+bank.accountNumber"
   );
 
   if (!employee) {
@@ -677,6 +677,13 @@ export const updateEmployee = wrap(async (req, res) => {
   }
 
   const body = req.body || {};
+
+  // Organization fields and reporting lines change through a transfer,
+  // promotion or correction, never here (utils/employeeOrgLock.js).
+  const lockedChanges = lockedFieldChanges(body, employee);
+  if (lockedChanges.length) {
+    return rejectWithCleanup(req, res, 400, lockedFieldsMessage(lockedChanges));
+  }
 
   const currentPersonal = employee.personal?.toObject
     ? employee.personal.toObject()
@@ -800,59 +807,27 @@ export const updateEmployee = wrap(async (req, res) => {
   // BASIC EMPLOYEE INFORMATION
   // ------------------------------------------------
 
+  // Not here: company, business unit, location, department, designation,
+  // job level, the managers and employmentStatus (see lockedFieldChanges
+  // above).
   const allowed = [
     "phone",
-    "department",
-    "designation",
     "joiningDate",
-    "manager",
-    "employmentStatus",
     "employeeId",
     "employmentType",
     "workLocation",
     "probationMonths",
-    "salary",
-
-    // Structured organization references
-    "company",
-    "businessUnitId",
-    "departmentId",
-    "subDepartmentId",
-    "designationId",
-    "jobLevelId",
-    "locationId",
-
-    // Additional reporting relationships
-    "functionalManager",
-    "projectManagers",
-    "siteManager",
   ];
 
-  const structuredOrganizationFields = new Set([
-  "company",
-  "businessUnitId",
-  "departmentId",
-  "subDepartmentId",
-  "designationId",
-  "jobLevelId",
-  "locationId",
-  "functionalManager",
-  "projectManagers",
-  "siteManager",
-]);
+  const sent = (value) => value !== undefined && value !== "" && value !== null;
+  if (sent(body.salary) || sent(body.annualCtc)) {
+    return rejectWithCleanup(req, res, 400, "Salary and CTC are set with a salary assignment (Payroll > Salaries), not here.");
+  }
+
   for (const key of allowed) {
     if (body[key] === undefined) continue;
 
-if (structuredOrganizationFields.has(key)) continue;
-
-    if (key === "manager") {
-      employee.manager = body.manager || null;
-    } else if (key === "salary") {
-      employee.salary =
-        body.salary === "" || body.salary === null
-          ? null
-          : Number(body.salary);
-    } else if (key === "probationMonths") {
+    if (key === "probationMonths") {
       employee.probationMonths =
         Number(body.probationMonths);
     } else {
@@ -867,55 +842,18 @@ if (structuredOrganizationFields.has(key)) continue;
   const organizationValidation =
     await validateEmployeeOrganization(
       {
-        company:
-          body.company !== undefined
-            ? body.company
-            : employee.company,
+        // Locked: always the current values.
+        company: employee.company,
+        businessUnitId: employee.businessUnitId,
+        departmentId: employee.departmentId,
+        subDepartmentId: employee.subDepartmentId,
+        designationId: employee.designationId,
+        jobLevelId: employee.jobLevelId,
+        locationId: employee.locationId,
 
-        businessUnitId:
-          body.businessUnitId !== undefined
-            ? body.businessUnitId
-            : employee.businessUnitId,
-
-        departmentId:
-          body.departmentId !== undefined
-            ? body.departmentId
-            : employee.departmentId,
-
-        subDepartmentId:
-          body.subDepartmentId !== undefined
-            ? body.subDepartmentId
-            : employee.subDepartmentId,
-
-        designationId:
-          body.designationId !== undefined
-            ? body.designationId
-            : employee.designationId,
-
-        jobLevelId:
-          body.jobLevelId !== undefined
-            ? body.jobLevelId
-            : employee.jobLevelId,
-
-        locationId:
-          body.locationId !== undefined
-            ? body.locationId
-            : employee.locationId,
-
-        functionalManager:
-          body.functionalManager !== undefined
-            ? body.functionalManager
-            : employee.functionalManager,
-
-        projectManagers:
-          body.projectManagers !== undefined
-            ? body.projectManagers
-            : employee.projectManagers,
-
-        siteManager:
-          body.siteManager !== undefined
-            ? body.siteManager
-            : employee.siteManager,
+        functionalManager: employee.functionalManager,
+        projectManagers: employee.projectManagers,
+        siteManager: employee.siteManager,
       },
       employee._id
     );
@@ -1000,22 +938,6 @@ if (structuredOrganizationFields.has(key)) continue;
     );
   }
 
-  if (employee.manager) {
-    const managerError = await validateManager(
-      employee._id,
-      employee.manager
-    );
-
-    if (managerError) {
-      return rejectWithCleanup(
-        req,
-        res,
-        400,
-        managerError
-      );
-    }
-  }
-
   if (
     !ACTIVE_STATUSES.includes(
       employee.employmentStatus
@@ -1080,22 +1002,11 @@ if (structuredOrganizationFields.has(key)) continue;
     throw error;
   }
 
-  // Update associated login account.
-  await User.findByIdAndUpdate(
-    employee.user,
-    {
-      isActive: ACTIVE_STATUSES.includes(
-        employee.employmentStatus
-      ),
-      ...(body.personal !== undefined
-        ? {
-            name: makeEmployeeName(
-              mergedPersonal
-            ),
-          }
-        : {}),
-    }
-  );
+  // The login's name follows the personal details. Its active flag is
+  // left alone: status changes only through the lifecycle, which sets it.
+  if (body.personal !== undefined) {
+    await User.findByIdAndUpdate(employee.user, { name: makeEmployeeName(mergedPersonal) });
+  }
 
   await safeEmployeePopulate(employee);
 
@@ -1175,6 +1086,45 @@ export const lifecycleAction = wrap(async (req, res) => {
   res.json(await applyLifecycleAction(req.params.id, req.body, req.user));
 });
 
+// Exit clearance: GET, POST (HR starts one), PATCH an item. HR, or the
+// reporting manager for the handover item.
+export const clearance = wrap(async (req, res) => {
+  res.json(await getEmployeeClearance(req.params.id, req.user, req.employee));
+});
+
+export const startClearance = wrap(async (req, res) => {
+  res.status(201).json(await startEmployeeClearance(req.params.id, req.user, req.employee));
+});
+
+export const setClearanceItemStatus = wrap(async (req, res) => {
+  res.json(await setClearanceItem(req.params.id, req.params.key, req.body, req.user, req.employee));
+});
+
+// GET /employees/:id/history: transfers, promotions, corrections and
+// lifecycle actions, newest first. HR: anyone's; employees: their own;
+// managers: their direct and indirect reports'.
+export const history = wrap(async (req, res) => {
+  res.json(
+    await getEmployeeHistoryFor(req.params.id, {
+      isHr: employeeScopeLevel(req) === "org",
+      employeeId: req.employee?._id || null,
+      // Reports only with team scope (employee.read) and a profile.
+      isReport: (target) => (employeeScopeLevel(req) === "team" && req.employee ? belongsToManager(target, req.employee._id) : false),
+    })
+  );
+});
+
+// POST /employees/:id/corrections { to, reason }: "Correct a mistake" (HR).
+export const correct = wrap(async (req, res) => {
+  const correction = await correctEmployeeAssignment({
+    employeeId: req.params.id,
+    to: req.body?.to,
+    reason: req.body?.reason,
+    correctedBy: req.user._id,
+  });
+  res.status(201).json({ message: "Record corrected.", correction });
+});
+
 // --------------------------------------------------
 // GET EMPLOYEE PROFILE PICTURE
 // --------------------------------------------------
@@ -1197,29 +1147,10 @@ export const getEmployeeProfilePicture = wrap(
       });
     }
 
-    if (req.user.role !== "hr") {
-      if (!req.employee) {
-        return res.status(403).json({
-          message: "Employee profile not found.",
-        });
-      }
-
-      const isSelf =
-        String(employee._id) ===
-        String(req.employee._id);
-
-      const isSubordinate =
-        req.user.role === "manager" &&
-        await belongsToManager(
-          employee,
-          req.employee._id
-        );
-
-      if (!isSelf && !isSubordinate) {
-        return res.status(403).json({
-          message: "You cannot access this profile picture.",
-        });
-      }
+    if (!(await canSeeEmployee(req, employee))) {
+      return res.status(403).json({
+        message: "You cannot access this profile picture.",
+      });
     }
 
     const filename =
@@ -1296,6 +1227,13 @@ export const downloadEmployeeDocument = wrap(
     if (!employee) {
       return res.status(404).json({
         message: "Employee not found.",
+      });
+    }
+
+    // The document holder's own, their managers' (team scope) or HR's.
+    if (!(await canSeeEmployee(req, employee))) {
+      return res.status(403).json({
+        message: "You cannot access this document.",
       });
     }
 
@@ -1391,4 +1329,10 @@ export const regenerateInvite = wrap(async (req, res) => {
     message: "New invite link created. The previous link no longer works.",
     invite: { token: invite.token, expiresAt: invite.expiresAt },
   });
+});
+
+// GET /employees/manager-options: who may be chosen as a reporting manager
+// (active, with an active login and a team-level permission).
+export const managerOptions = wrap(async (req, res) => {
+  res.json({ items: await listManagerOptions() });
 });

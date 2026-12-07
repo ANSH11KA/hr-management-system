@@ -23,6 +23,7 @@ import {
 } from "./companyProfileService.js";
 import { diffEntries, writeAudit } from "./companyAuditService.js";
 import { normaliseBankPurposes, purposesOf } from "../utils/bankPurposes.js";
+import { clearanceItemsOf, normaliseClearanceItems } from "../../employees/services/exitClearanceRules.js";
 import { checkAs } from "../../../shared/validation/fieldRules.js";
 import { aadhaarLast4From, maskAadhaar } from "../../employees/utils/aadhaar.js";
 import { dscSecretsConfigured } from "../../../shared/utils/dscSecret.js";
@@ -332,6 +333,11 @@ const SETTINGS_FIELDS = [
   "workingDays",
   "description",
   "bankAccountPurposes",
+  "optionalHolidaysPerYear",
+  "exitClearanceItems",
+  "helpRequestAlwaysReview",
+  "darDeadlineTime",
+  "performanceCycle",
 ];
 
 const isIndia = (country) => /^(india|in|ind)$/i.test(String(country || "").trim());
@@ -384,10 +390,38 @@ export const normaliseSettings = (body = {}) => {
   const description = typeof body.description === "string" ? body.description.trim() : "";
   if (description.length > 2000) errors.description = "Must not exceed 2000 characters.";
 
-  return {
-    errors,
-    values: { country, currency, timezone, financialYearStartMonth, dateFormat, language, workingDays, description },
-  };
+  const values = { country, currency, timezone, financialYearStartMonth, dateFormat, language, workingDays, description };
+
+  // Optional holidays an employee may choose per year: only when sent
+  // (older clients don't send it).
+  if (body.optionalHolidaysPerYear !== undefined) {
+    const quota = Number(body.optionalHolidaysPerYear);
+    if (body.optionalHolidaysPerYear === "" || !Number.isInteger(quota) || quota < 0 || quota > 30) {
+      errors.optionalHolidaysPerYear = "Enter a whole number from 0 to 30.";
+    } else {
+      values.optionalHolidaysPerYear = quota;
+    }
+  }
+
+  // Help requests always reviewed by a manager: only when sent.
+  if (body.helpRequestAlwaysReview !== undefined) {
+    if (typeof body.helpRequestAlwaysReview !== "boolean") errors.helpRequestAlwaysReview = "Choose yes or no.";
+    else values.helpRequestAlwaysReview = body.helpRequestAlwaysReview;
+  }
+
+  // DAR deadline time the next day: only when sent.
+  if (body.darDeadlineTime !== undefined) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.darDeadlineTime))) errors.darDeadlineTime = "Enter a time as HH:MM, e.g. 11:00.";
+    else values.darDeadlineTime = body.darDeadlineTime;
+  }
+
+  // Performance review cycle: only when sent.
+  if (body.performanceCycle !== undefined) {
+    if (!["monthly", "quarterly"].includes(body.performanceCycle)) errors.performanceCycle = "Choose monthly or quarterly.";
+    else values.performanceCycle = body.performanceCycle;
+  }
+
+  return { errors, values };
 };
 
 export const saveSettingsSection = async (companyId, body = {}, userId) => {
@@ -398,6 +432,12 @@ export const saveSettingsSection = async (companyId, body = {}, userId) => {
     const purposes = normaliseBankPurposes(body.bankAccountPurposes, purposesOf(company));
     Object.assign(errors, purposes.errors);
     values.bankAccountPurposes = purposes.values;
+  }
+  // Exit clearance checklist: likewise only when sent.
+  if (body.exitClearanceItems !== undefined) {
+    const items = normaliseClearanceItems(body.exitClearanceItems, clearanceItemsOf(company));
+    Object.assign(errors, items.errors);
+    values.exitClearanceItems = items.values;
   }
   if (Object.keys(errors).length) throw fieldErrors(errors);
 
@@ -416,10 +456,12 @@ export const saveSettingsSection = async (companyId, body = {}, userId) => {
         ...before,
         workingDays: [...(before.workingDays || [])],
         bankAccountPurposes: purposesOf({ bankAccountPurposes: before.bankAccountPurposes }).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
+        exitClearanceItems: clearanceItemsOf({ exitClearanceItems: before.exitClearanceItems }).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
       },
       after: {
         ...snapshot(company, SETTINGS_FIELDS),
         bankAccountPurposes: purposesOf(company).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
+        exitClearanceItems: clearanceItemsOf(company).map((p) => `${p.label}${p.active ? "" : " (disabled)"}`),
       },
       fields: SETTINGS_FIELDS,
     })

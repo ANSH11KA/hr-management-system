@@ -12,11 +12,14 @@ import {
     Ban,
     ArrowLeftRight,
     History,
+    Wrench,
 } from "lucide-react";
 
 import {
+    RECORD_TYPES,
     TRANSFER_TYPES,
     TRANSFER_STATUSES,
+    correctEmployeeRecord,
     listEmployeeTransfers,
     getEmployeeTransfer,
     createEmployeeTransfer,
@@ -103,6 +106,8 @@ export default function EmployeeTransfers() {
     const [jobLevels, setJobLevels] = useState([]);
     const [locations, setLocations] = useState([]);
     const [employees, setEmployees] = useState([]);
+    // Ids of employees who may be a reporting manager (server rule).
+    const [managerIds, setManagerIds] = useState(() => new Set());
 
     const [transfers, setTransfers] = useState([]);
     const [pagination, setPagination] = useState({
@@ -119,6 +124,10 @@ export default function EmployeeTransfers() {
 
     const [form, setForm] = useState(EMPTY_FORM);
     const [showForm, setShowForm] = useState(false);
+    // "transfer": a draft for approval; "correction": HR fixes a mistake in
+    // the record at once, kept in the history as a correction.
+    const [formMode, setFormMode] = useState("transfer");
+    const correcting = formMode === "correction";
     const [selectedTransfer, setSelectedTransfer] = useState(null);
     const [actionLoading, setActionLoading] = useState(false);
     const [rejectionReason, setRejectionReason] = useState("");
@@ -149,17 +158,55 @@ export default function EmployeeTransfers() {
             setSelectedCompany(assignment.company);
         }
     };
-    const openCreateForm = () => {
+    const openCreateForm = (mode = "transfer") => {
         setError("");
         setMessage("");
         setForm(EMPTY_FORM);
+        setFormMode(mode);
         setShowForm(true);
     };
     const handleCreateTransfer = async (e) => {
         e.preventDefault();
 
-        if (!form.employeeId || !form.company || !form.effectiveDate || !form.reason.trim()) {
+        if (!form.employeeId || !form.company || (!correcting && !form.effectiveDate) || !form.reason.trim()) {
             setError("Please fill all required fields.");
+            return;
+        }
+
+        if (correcting) {
+            if (form.reason.trim().length < 10) {
+                setError("Say what was wrong, in at least 10 characters.");
+                return;
+            }
+            try {
+                setSaving(true);
+                setError("");
+                setMessage("");
+                await correctEmployeeRecord(form.employeeId, {
+                    to: {
+                        company: form.company,
+                        businessUnit: form.businessUnit || null,
+                        department: form.department || null,
+                        subDepartment: form.subDepartment || null,
+                        designation: form.designation || null,
+                        jobLevel: form.jobLevel || null,
+                        location: form.location || null,
+                        reportingManager: form.reportingManager || null,
+                        functionalManager: form.functionalManager || null,
+                        projectManagers: form.projectManagers,
+                        siteManager: form.siteManager || null,
+                    },
+                    reason: form.reason.trim(),
+                });
+                setMessage("Record corrected. It shows as a correction in the employee's history.");
+                setForm(EMPTY_FORM);
+                setShowForm(false);
+                await loadEmployees();
+            } catch (err) {
+                setError(errMsg(err));
+            } finally {
+                setSaving(false);
+            }
             return;
         }
 
@@ -296,6 +343,9 @@ export default function EmployeeTransfers() {
                 ["active", "probation"].includes(employee.employmentStatus)
             )
         );
+
+        const options = await api.get("/employees/manager-options");
+        setManagerIds(new Set((options.data.items || []).map((item) => item._id)));
     };
     const loadLookups = async (companyId) => {
         if (!companyId) {
@@ -408,14 +458,24 @@ export default function EmployeeTransfers() {
                     </p>
                 </div>
 
-                <button
-                    type="button"
-                    onClick={openCreateForm}
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-                >
-                    <Plus size={18} />
-                    New Transfer
-                </button>
+                <div className="flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        onClick={() => openCreateForm("correction")}
+                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100"
+                    >
+                        <Wrench size={18} aria-hidden="true" />
+                        Correct a mistake
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => openCreateForm("transfer")}
+                        className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                    >
+                        <Plus size={18} />
+                        New Transfer
+                    </button>
+                </div>
             </div>
             {error && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -471,7 +531,7 @@ export default function EmployeeTransfers() {
                             onChange={(e) => setTypeFilter(e.target.value)}
                         >
                             <option value="all">All Transfer Types</option>
-                            {TRANSFER_TYPES.map((type) => (
+                            {RECORD_TYPES.map((type) => (
                                 <option key={type} value={type}>
                                     {type}
                                 </option>
@@ -487,9 +547,17 @@ export default function EmployeeTransfers() {
                     className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
                 >
                     <div className="mb-5 flex items-center justify-between">
-                        <h2 className="text-lg font-semibold text-gray-900">
-                            Create Employee Transfer
-                        </h2>
+                        <div>
+                            <h2 className="text-lg font-semibold text-gray-900">
+                                {correcting ? "Correct a mistake" : "Create Employee Transfer"}
+                            </h2>
+                            {correcting && (
+                                <p className="mt-1 max-w-2xl text-sm text-gray-500">
+                                    For a record that was entered wrongly. The change applies at once, without approval, and the employee&apos;s
+                                    history shows it as a correction with your reason, not as a transfer. For a real move or promotion, use New Transfer.
+                                </p>
+                            )}
+                        </div>
 
                         <button
                             type="button"
@@ -524,6 +592,7 @@ export default function EmployeeTransfers() {
                             Only active and probation employees are listed.
                         </p>
                     </div>
+                    {!correcting && (
                     <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
                         <div>
                             <label className={labelClass}>
@@ -565,11 +634,15 @@ export default function EmployeeTransfers() {
                                 }
                                 required
                             />
+                            {form.transferType === "Promotion" && (
+                                <p className="mt-1 text-xs text-gray-500">A promotion must change the designation or the job level.</p>
+                            )}
                         </div>
                     </div>
+                    )}
                     <div className="mt-6 border-t border-gray-200 pt-5">
                         <h3 className="mb-4 text-base font-semibold text-gray-900">
-                            Destination Organization
+                            {correcting ? "Correct record" : "Destination Organization"}
                         </h3>
 
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -779,7 +852,7 @@ export default function EmployeeTransfers() {
                                     <option value="">No reporting manager</option>
                                     {employees
                                         .filter((item) => item._id !== form.employeeId)
-                                        .filter((item) => item.user?.role === "manager")
+                                        .filter((item) => managerIds.has(item._id))
                                         .map((item) => (
                                             <option key={item._id} value={item._id}>
                                                 {getEmployeeName(item)} ({item.employeeId})
@@ -867,13 +940,13 @@ export default function EmployeeTransfers() {
                     </div>
                     <div className="mt-6 border-t border-gray-200 pt-5">
                         <h3 className="mb-4 text-base font-semibold text-gray-900">
-                            Transfer Details
+                            {correcting ? "Why" : "Transfer Details"}
                         </h3>
 
                         <div className="space-y-4">
                             <div>
                                 <label className={labelClass}>
-                                    Reason for Transfer <span className="text-red-500">*</span>
+                                    {correcting ? "What was wrong" : "Reason for Transfer"} <span className="text-red-500">*</span>
                                 </label>
                                 <textarea
                                     className={inputClass}
@@ -886,11 +959,17 @@ export default function EmployeeTransfers() {
                                             reason: e.target.value,
                                         }))
                                     }
-                                    placeholder="Explain why this employee transfer is required..."
+                                    placeholder={
+                                        correcting
+                                            ? "e.g. Entered the wrong department at joining (at least 10 characters)"
+                                            : "Explain why this employee transfer is required..."
+                                    }
                                     required
                                 />
                             </div>
 
+                            {!correcting && (
+                            <>
                             <div>
                                 <label className={labelClass}>
                                     Backdated Transfer Reason
@@ -926,6 +1005,8 @@ export default function EmployeeTransfers() {
                                     placeholder="Optional internal notes..."
                                 />
                             </div>
+                            </>
+                            )}
                         </div>
                     </div>
                     <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-gray-200 pt-5">
@@ -943,7 +1024,7 @@ export default function EmployeeTransfers() {
                             disabled={saving}
                             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            {saving ? "Creating..." : "Save as Draft"}
+                            {saving ? "Saving..." : correcting ? "Correct record" : "Save as Draft"}
                         </button>
                     </div>
                 </form>

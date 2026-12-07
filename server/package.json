@@ -12,6 +12,7 @@
     "seed": "node src/seed.js",
     "init:permissions": "node src/scripts/initializePermissions.js",
     "link:roles": "node src/scripts/linkDefaultRoles.js",
+    "propose:salaries": "node src/scripts/proposeSalaryAssignments.js",
     "reminders:expiry": "node src/scripts/runExpiryReminders.js",
     "jobs:missed-punch": "node src/scripts/runMissedPunch.js",
     "jobs:leave-credits": "node src/scripts/runLeaveCredits.js",
@@ -39,7 +40,9 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.12.2",
-    "multer": "^2.5.0"
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.4",
+    "pdfkit": "^0.21.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"

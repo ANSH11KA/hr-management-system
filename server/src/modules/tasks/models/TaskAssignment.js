@@ -121,21 +121,52 @@ const breakdownStepSchema = new mongoose.Schema(
 );
 
 
+// The task's history. Older entries have only actor (Employee), action and
+// details; newer ones also name the user (HR accounts may have no
+// employee profile) and, for status changes, from and to.
+export const TASK_ACTIONS = Object.freeze([
+  "progress_updated",
+  "breakdown_updated",
+  "created",
+  "edited",
+  "status_changed",
+  "reopened",
+  "helper_added",
+  "helper_removed",
+  "comment_added",
+  "attachment_added",
+  "attachment_removed",
+  "deactivated",
+]);
+
 const taskActivitySchema = new mongoose.Schema(
   {
     actor: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Employee",
-      required: true,
+      default: null,
+    },
+
+    actorUser: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
     },
 
     action: {
       type: String,
-      enum: [
-        "progress_updated",
-        "breakdown_updated",
-      ],
+      enum: TASK_ACTIONS,
       required: true,
+    },
+
+    fromStatus: {
+      type: String,
+      default: null,
+    },
+
+    toStatus: {
+      type: String,
+      default: null,
     },
 
     details: {
@@ -155,6 +186,42 @@ const taskActivitySchema = new mongoose.Schema(
   }
 );
 
+
+// Comments: anyone who can see the task. Kept even after completion.
+const taskCommentSchema = new mongoose.Schema(
+  {
+    author: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    authorEmployee: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
+    text: { type: String, required: true, trim: true, maxlength: 2000 },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
+// Files under private_uploads/task-attachments (uploadFactory). A removed
+// file keeps its entry (removedAt) so the history still makes sense.
+const taskAttachmentSchema = new mongoose.Schema(
+  {
+    originalName: { type: String, required: true, trim: true, maxlength: 200 },
+    storedName: { type: String, required: true },
+    mimeType: { type: String, required: true },
+    size: { type: Number, required: true, min: 0 },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    uploadedAt: { type: Date, default: Date.now },
+    removedAt: { type: Date, default: null },
+    removedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  },
+  {
+    _id: true,
+    // The stored file name stays on the server.
+    toJSON: {
+      transform: (doc, ret) => {
+        delete ret.storedName;
+        return ret;
+      },
+    },
+  }
+);
 
 // =====================================================
 // TASK ASSIGNMENT SCHEMA
@@ -188,11 +255,26 @@ const taskAssignmentSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
-     isSelfAssigned: {
-  type: Boolean,
-  default: false,
-  index: true,
-},
+    isSelfAssigned: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+
+    // Who assigned it: "self", "manager" (from a team scope) or "hr"
+    // (organisation scope). null on tasks created before this field.
+    assignedByKind: {
+      type: String,
+      enum: ["self", "manager", "hr", null],
+      default: null,
+    },
+
+    // YYYY-MM-DD (IST). null on tasks created before this field.
+    startDate: {
+      type: String,
+      default: null,
+      match: /^\d{4}-\d{2}-\d{2}$/,
+    },
 
 helpers: [
   {
@@ -253,6 +335,24 @@ helpers: [
       trim: true,
       maxlength: 1000,
       default: "",
+    },
+
+    // The assigner's remarks (set when editing the task).
+    assignerRemarks: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: "",
+    },
+
+    comments: {
+      type: [taskCommentSchema],
+      default: [],
+    },
+
+    attachments: {
+      type: [taskAttachmentSchema],
+      default: [],
     },
 
     // Employee task breakdown steps

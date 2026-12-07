@@ -73,6 +73,12 @@ describe("moved routes keep each default role's access", () => {
     assert.deepEqual(rolesWith("attendance.regularise"), ROLES);
     assert.deepEqual(rolesWith("attendance.regularisation.review"), ["hr", "manager"]);
   });
+
+  test("manual attendance entry is HR's only", () => {
+    assert.deepEqual(rolesWith("attendance.manual_entry"), ["hr"]);
+    assert.deepEqual(rolesWith("employee.correct"), ["hr"]);
+    assert.deepEqual(rolesWith("employee.clearance.manage"), ["hr"]);
+  });
 });
 
 describe("catalogue", () => {
@@ -113,7 +119,7 @@ describe("catalogue", () => {
 
   test("no route in scope still checks roles", () => {
     const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
-    const statements = routes.match(/r\.(get|post|put|patch|delete)\(\s*"\/(employees|attendance|holidays|shifts)[^;]*;/g);
+    const statements = routes.match(/r\.(get|post|put|patch|delete)\(\s*"\/(employees|attendance|holidays|shifts|tasks|task-assignments|help-requests|reports|performance|dashboard)[^;]*;/g);
     assert.ok(statements.length >= 30);
     for (const statement of statements) {
       assert.doesNotMatch(statement, /\b(admin|hrOnly|adminOrManager|managerOrEmployee|employeeOnly|managerOnly)\b/, statement);

@@ -5,6 +5,11 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_SHIFT,
+  NIGHT_CHECKOUT_WINDOW_MINUTES,
+  earlyDepartureMinutes,
+  shiftEndAt,
+  currentRecord,
+  shiftDayOf,
   isLateCheckIn,
   lateAfterMinutes,
   maxBreakOf,
@@ -159,5 +164,110 @@ describe("validateShiftInput", () => {
 
   test("flags must be booleans", () => {
     assert.ok(fieldsOf({ ...valid, isActive: "yes" }).isActive);
+  });
+});
+
+describe("night shifts", () => {
+  const night = shift({ name: "Night", startTime: "22:00", endTime: "06:00", graceMinutes: 15, isNightShift: true });
+  const at = (date, time) => new Date(`${date}T${time}:00+05:30`);
+  const record = (date, extra = {}) => ({
+    date,
+    checkInAt: at(date, "22:00"),
+    checkOutAt: null,
+    shiftSnapshot: shiftSnapshot(night),
+    ...extra,
+  });
+
+  test("a check-in in the evening is that day's shift", () => {
+    assert.deepEqual(shiftDayOf(at("2026-12-07", "21:55"), night), { date: "2026-12-07", minutes: 21 * 60 + 55 });
+    assert.equal(isLateCheckIn(shiftDayOf(at("2026-12-07", "22:10"), night).minutes, night), false);
+    assert.equal(isLateCheckIn(shiftDayOf(at("2026-12-07", "22:20"), night).minutes, night), true);
+  });
+
+  test("a check-in after midnight belongs to last night's shift and is late", () => {
+    const day = shiftDayOf(at("2026-12-08", "00:30"), night);
+    assert.deepEqual(day, { date: "2026-12-07", minutes: 1440 + 30 });
+    assert.equal(isLateCheckIn(day.minutes, night), true);
+  });
+
+  test("grace running past midnight still counts", () => {
+    const lateNight = shift({ startTime: "23:50", endTime: "07:00", graceMinutes: 15, isNightShift: true });
+    assert.equal(isLateCheckIn(shiftDayOf(at("2026-12-08", "00:03"), lateNight).minutes, lateNight), false);
+    assert.equal(isLateCheckIn(shiftDayOf(at("2026-12-08", "00:06"), lateNight).minutes, lateNight), true);
+  });
+
+  test("a check-in after the shift's end time is a new day", () => {
+    assert.equal(shiftDayOf(at("2026-12-08", "06:30"), night).date, "2026-12-08");
+  });
+
+  test("day shifts never move to yesterday", () => {
+    assert.deepEqual(shiftDayOf(at("2026-12-08", "00:30"), DEFAULT_SHIFT), { date: "2026-12-08", minutes: 30 });
+  });
+
+  test("the next morning, check-out finds last night's open record", () => {
+    const open = record("2026-12-07");
+    assert.equal(currentRecord([open], at("2026-12-08", "06:05")), open);
+    // Up to the window after the shift's end.
+    const lastMinute = 6 * 60 + NIGHT_CHECKOUT_WINDOW_MINUTES;
+    const hh = String(Math.floor(lastMinute / 60)).padStart(2, "0");
+    const mm = String(lastMinute % 60).padStart(2, "0");
+    assert.equal(currentRecord([open], at("2026-12-08", `${hh}:${mm}`)), open);
+  });
+
+  test("after the window, last night's record is left for the missed-punch job", () => {
+    assert.equal(currentRecord([record("2026-12-07")], at("2026-12-08", "13:00")), null);
+  });
+
+  test("a finished night shift stays current until the window ends", () => {
+    const done = record("2026-12-07", { checkOutAt: at("2026-12-08", "06:00") });
+    assert.equal(currentRecord([done], at("2026-12-08", "07:00")), done);
+  });
+
+  test("today's record wins; a day-shift record from yesterday is never current", () => {
+    const today = record("2026-12-08", { checkInAt: at("2026-12-08", "01:00") });
+    assert.equal(currentRecord([record("2026-12-07"), today], at("2026-12-08", "02:00")), today);
+    const day = { date: "2026-12-07", checkInAt: at("2026-12-07", "09:30"), checkOutAt: null, shiftSnapshot: shiftSnapshot(DEFAULT_SHIFT) };
+    assert.equal(currentRecord([day], at("2026-12-08", "01:00")), null);
+    // Records from before shifts existed have no snapshot.
+    assert.equal(currentRecord([{ date: "2026-12-07", checkInAt: at("2026-12-07", "09:30") }], at("2026-12-08", "01:00")), null);
+    assert.equal(currentRecord([], at("2026-12-08", "01:00")), null);
+  });
+});
+
+describe("early departure", () => {
+  const at = (date, time) => new Date(`${date}T${time}:00+05:30`);
+  const date = "2026-12-07";
+
+  test("a day shift ends on its own date; a night shift the next morning", () => {
+    assert.equal(shiftEndAt(date, DEFAULT_SHIFT).toISOString(), at(date, "18:30").toISOString());
+    const night = shift({ startTime: "22:00", endTime: "06:00", isNightShift: true });
+    assert.equal(shiftEndAt(date, night).toISOString(), at("2026-12-08", "06:00").toISOString());
+  });
+
+  test("minutes before the shift's end; none at or after it", () => {
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at(date, "17:30"), shift: DEFAULT_SHIFT }), 60);
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at(date, "18:30"), shift: DEFAULT_SHIFT }), 0);
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at(date, "20:00"), shift: DEFAULT_SHIFT }), 0);
+    // Seconds don't make a minute.
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: new Date(at(date, "18:30") - 30000), shift: DEFAULT_SHIFT }), 0);
+  });
+
+  test("by the shift: night shift checked out at 05:00 is an hour early", () => {
+    const night = shift({ startTime: "22:00", endTime: "06:00", isNightShift: true });
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at("2026-12-08", "05:00"), shift: night }), 60);
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at("2026-12-08", "06:10"), shift: night }), 0);
+  });
+
+  test("not on an off day, full-day leave or second-half leave", () => {
+    const base = { date, checkOutAt: at(date, "13:00"), shift: DEFAULT_SHIFT };
+    assert.equal(earlyDepartureMinutes({ ...base, offDay: "holiday" }), 0);
+    assert.equal(earlyDepartureMinutes({ ...base, leave: { dayType: "FullDay" } }), 0);
+    assert.equal(earlyDepartureMinutes({ ...base, leave: { dayType: "HalfDay", halfDaySession: "SecondHalf" } }), 0);
+    // First-half leave: the afternoon is work, so leaving at 13:00 is early.
+    assert.equal(earlyDepartureMinutes({ ...base, leave: { dayType: "HalfDay", halfDaySession: "FirstHalf" } }), 330);
+  });
+
+  test("no check-out, nothing to judge", () => {
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: null, shift: DEFAULT_SHIFT }), 0);
   });
 });

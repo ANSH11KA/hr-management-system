@@ -1,6 +1,9 @@
 // Leave notifications (docs/LEAVE_POLICY.md: to applicant and approver).
 //   submitted  -> the approver: the applicant's manager, or every HR user
-//                 when there is none
+//                 when there is none; with an approval chain, the users
+//                 the first level waits for (HR when none)
+//   stage_approved (approval chain, more levels to go) -> the next
+//                 level's approvers (HR when none) and the applicant
 //   approved / rejected (also by HR override) -> the applicant
 //   cancelled  -> the approver (whoever approved it, if it was approved)
 //                 and the applicant
@@ -10,6 +13,7 @@
 import Employee from "../../employees/models/Employee.js";
 import User from "../../users/models/User.js";
 import Notification from "../../notifications/models/Notification.js";
+import { notify } from "../../notifications/services/notify.js";
 import { dateKeyOf, roundDays } from "./leaveRules.js";
 import { getLeaveTypes } from "./leaveTypeService.js";
 import { typeCodeOf } from "./leaveTypeRules.js";
@@ -43,11 +47,29 @@ export const buildLeaveNotifications = ({ event, leave, typeName, applicant, app
     data: { employeeName: applicant.name || "", leaveType: typeName, startDate: start, endDate: end },
   };
   const toUser = (userId, fields) => ({ ...base, recipientRole: "user", recipient: userId, ...fields });
-  const toApprover = (fields) => (approverUserId ? toUser(approverUserId, fields) : { ...base, recipientRole: "hr", recipient: null, ...fields });
+  const toHr = (fields) => ({ ...base, recipientRole: "hr", recipient: null, ...fields });
+  const toApprover = (fields) => (approverUserId ? toUser(approverUserId, fields) : toHr(fields));
+
+  // With an approval chain: the users the current level waits for, or HR.
+  const stages = leave.approvalStages || [];
+  const staged = stages.length > 0;
+  const current = stages.find((stage) => stage.status === "Pending");
+  const toCurrentApprovers = (fields) => {
+    const users = (leave.currentApprovers || []).map(idOf).filter(Boolean);
+    return users.length ? users.map((userId) => toUser(userId, fields)) : [toHr(fields)];
+  };
+  const levelText = current ? ` (${current.label || "next level"})` : "";
 
   const out = [];
   if (event === "submitted") {
-    out.push(toApprover({ type: "LEAVE_SUBMITTED", title: "Leave request to review", message: `${applicant.name} applied for ${when} (${daysText(leave.requestedDays)}).` }));
+    const fields = { type: "LEAVE_SUBMITTED", title: "Leave request to review", message: `${applicant.name} applied for ${when} (${daysText(leave.requestedDays)}).${staged ? ` Waiting for your review${levelText}.` : ""}` };
+    if (staged) out.push(...toCurrentApprovers(fields));
+    else out.push(toApprover(fields));
+  } else if (event === "stage_approved") {
+    const decided = [...stages].reverse().find((stage) => stage.status === "Approved");
+    const by = decided?.label || "A reviewer";
+    out.push(...toCurrentApprovers({ type: "LEAVE_SUBMITTED", title: "Leave request to review", message: `${applicant.name}'s ${when} (${daysText(leave.requestedDays)}) was approved by ${by} and is waiting for your review${levelText}.` }));
+    out.push(toUser(applicant.userId, { type: "LEAVE_STAGE_APPROVED", title: "Leave approved at one level", message: `Your ${when} was approved by ${by}.${current ? ` Next: ${current.label || "the next level"}.` : ""}` }));
   } else if (event === "approved") {
     const lop = roundDays(leave.unpaidDays);
     const split = lop > 0 ? ` ${daysText(leave.paidDays)} paid, ${daysText(lop)} loss of pay.` : "";
@@ -56,9 +78,11 @@ export const buildLeaveNotifications = ({ event, leave, typeName, applicant, app
     const note = leave.reviewNote ? ` Note: ${leave.reviewNote}` : "";
     out.push(toUser(applicant.userId, { type: "LEAVE_REJECTED", title: override ? "Leave rejected by HR" : "Leave rejected", message: `Your ${when} was rejected.${note}` }));
   } else if (event === "cancelled") {
-    const approver = wasApproved && leave.reviewedBy ? toUser(idOf(leave.reviewedBy), {}) : toApprover({});
+    const fields = { type: "LEAVE_CANCELLED", title: "Leave cancelled", message: `${applicant.name} cancelled ${wasApproved ? "approved" : "pending"} ${when}.` };
     const restored = wasApproved && roundDays(leave.paidDays) > 0 ? ` ${daysText(leave.paidDays)} returned to the balance.` : "";
-    out.push({ ...approver, type: "LEAVE_CANCELLED", title: "Leave cancelled", message: `${applicant.name} cancelled ${wasApproved ? "approved" : "pending"} ${when}.` });
+    if (wasApproved && leave.reviewedBy) out.push(toUser(idOf(leave.reviewedBy), fields));
+    else if (staged) out.push(...toCurrentApprovers(fields));
+    else out.push(toApprover(fields));
     out.push(toUser(applicant.userId, { type: "LEAVE_CANCELLED", title: "Leave cancelled", message: `You cancelled ${when}.${restored}` }));
   }
 
@@ -87,7 +111,7 @@ export const notifyLeaveEvent = async (event, leave, options = {}) => {
       approverUserId: approver?._id || null,
       ...options,
     });
-    if (notifications.length) await Notification.insertMany(notifications);
+    if (notifications.length) await notify(notifications);
   } catch (error) {
     console.error(`Leave notification (${event}) failed:`, error);
   }
@@ -132,7 +156,7 @@ export const notifyCompOffMismatches = async (lowered, employeesById) => {
       .lean();
     const sent = new Set(existing.map((item) => `${item.attendance}|${item.data?.compOffWorth}`));
     const notifications = buildCompOffMismatchNotifications(lowered, employeesById, sent);
-    if (notifications.length) await Notification.insertMany(notifications, { ordered: false });
+    if (notifications.length) await notify(notifications, { ordered: false });
     return notifications.length;
   } catch (error) {
     console.error("Comp-off mismatch notification failed:", error);

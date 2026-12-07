@@ -3,15 +3,26 @@ import { useCallback, useEffect, useState } from "react";
 import api from "../api";
 import { getErrorMessage } from "../components/tasks/taskUtils";
 
+// Server-side filters for GET /task-assignments ("All" or "" = not set).
+const toParams = (filters = {}) => {
+  const params = {};
+  if (filters.status && filters.status !== "All") params.status = filters.status;
+  if (filters.priority && filters.priority !== "All") params.priority = filters.priority;
+  if (filters.view && filters.view !== "all") params.view = filters.view;
+  if (filters.overdue) params.overdue = "true";
+  if (filters.employee) params.employee = filters.employee;
+  return params;
+};
+
 /**
  * Handles all API calls and server state for the Tasks page.
  *
- * Functions that submit a form (createTask, updateProgress) return an
- * empty string on success, or the error message on failure, so the modal
- * that called them can show the error itself.
+ * Functions that submit a form return an empty string on success, or the
+ * error message on failure, so the modal that called them can show it.
  */
-export default function useTaskAssignments(canAssign) {
+export default function useTaskAssignments(canAssignOthers, filters) {
   const [tasks, setTasks] = useState([]);
+  const [total, setTotal] = useState(0);
   const [employees, setEmployees] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -21,92 +32,81 @@ export default function useTaskAssignments(canAssign) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  const paramsKey = JSON.stringify(toParams(filters));
+
   // ---------- fetch task assignments ----------
 
-  const fetchTasks = useCallback(async (showLoader = true) => {
-    try {
-      if (showLoader) {
-        setLoading(true);
-      } else {
-        setRefreshing(true);
-      }
-
-      setError("");
-
-      const response = await api.get("/task-assignments");
-
-      const assignments =
-        response.data?.assignments || response.data?.data?.assignments || [];
-
-      setTasks(assignments);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const applyResult = useCallback((data) => {
+    const assignments = data?.assignments || [];
+    setTasks(assignments);
+    setTotal(data?.total ?? assignments.length);
+    setError("");
   }, []);
 
-  // ---------- fetch employees (for assigning) ----------
+  const fetchTasks = useCallback(
+    async (showLoader = true) => {
+      if (showLoader) setLoading(true);
+      else setRefreshing(true);
+      try {
+        const { data } = await api.get("/task-assignments", { params: JSON.parse(paramsKey) });
+        applyResult(data);
+      } catch (err) {
+        setError(getErrorMessage(err));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [paramsKey, applyResult]
+  );
 
-  const fetchEmployees = useCallback(async () => {
-    if (!canAssign) {
-      setEmployees([]);
-      return;
-    }
+  // ---------- fetch employees (for assigning and the employee filter) ----------
 
-    try {
-      // The employees endpoint is paginated: { items: [...], pagination: {...} }
-      const response = await api.get("/employees", {
-        params: { page: 1, limit: 100 },
-      });
-
-      const payload = response.data;
-      const list =
-        (Array.isArray(payload) && payload) ||
-        (Array.isArray(payload?.items) && payload.items) ||
-        (Array.isArray(payload?.employees) && payload.employees) ||
-        (Array.isArray(payload?.data?.items) && payload.data.items) ||
-        (Array.isArray(payload?.data?.employees) && payload.data.employees) ||
-        (Array.isArray(payload?.data) && payload.data) ||
-        [];
-
-      // Hide inactive or terminated employees from the assignment list.
-      setEmployees(
-        list.filter(
-          (employee) =>
-            employee &&
-            employee._id &&
-            employee.employmentStatus !== "terminated" &&
-            employee.employmentStatus !== "inactive" &&
-            employee.user?.isActive !== false
-        )
-      );
-    } catch (err) {
-      console.error("Employee loading error:", err);
-      setEmployees([]);
-      setError(getErrorMessage(err));
-    }
-  }, [canAssign]);
-
+  // The list loads again whenever the filters change.
   useEffect(() => {
-    fetchTasks();
-    fetchEmployees();
-  }, [fetchTasks, fetchEmployees]);
+    let ignore = false;
+    api
+      .get("/task-assignments", { params: JSON.parse(paramsKey) })
+      .then(({ data }) => !ignore && applyResult(data))
+      .catch((err) => !ignore && setError(getErrorMessage(err)))
+      .finally(() => !ignore && setLoading(false));
+    return () => {
+      ignore = true;
+    };
+  }, [paramsKey, applyResult]);
 
-  // ---------- create ----------
+  // Paginated: { items: [...], pagination: {...} }; HR sees everyone, a
+  // manager their team. Active and probation employees only.
+  useEffect(() => {
+    if (!canAssignOthers) return undefined;
+    let ignore = false;
+    api
+      .get("/employees", { params: { page: 1, limit: 100 } })
+      .then(({ data }) => {
+        if (ignore) return;
+        const list = (Array.isArray(data) && data) || (Array.isArray(data?.items) && data.items) || [];
+        setEmployees(
+          list.filter(
+            (employee) =>
+              employee?._id && ["active", "probation"].includes(employee.employmentStatus || "active") && employee.user?.isActive !== false
+          )
+        );
+      })
+      .catch((err) => !ignore && setError(getErrorMessage(err)));
+    return () => {
+      ignore = true;
+    };
+  }, [canAssignOthers]);
 
-  const createTask = async (payload) => {
+  // Runs a request; "" on success or the error message.
+  const submit = async (call, message) => {
     try {
       setSubmitting(true);
       setError("");
       setSuccess("");
-
-      await api.post("/task-assignments", payload);
-
-      setSuccess("Task assigned successfully!");
+      await call();
+      if (message) setSuccess(message);
       await fetchTasks(false);
-
       return "";
     } catch (err) {
       return getErrorMessage(err);
@@ -115,60 +115,27 @@ export default function useTaskAssignments(canAssign) {
     }
   };
 
-  // ---------- update progress ----------
+  const createTask = (payload) => submit(() => api.post("/task-assignments", payload), "Task created.");
 
-  const updateProgress = async (taskId, payload) => {
-    try {
-      setSubmitting(true);
-      setError("");
-
-      await api.patch(`/task-assignments/${taskId}/progress`, payload);
-
-      setSuccess("Task progress updated successfully!");
-      await fetchTasks(false);
-
-      return "";
-    } catch (err) {
-      return getErrorMessage(err);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // ---------- deactivate ----------
+  const updateProgress = (taskId, payload) =>
+    submit(() => api.patch(`/task-assignments/${taskId}/progress`, payload), "Task progress updated.");
 
   const deactivateTask = async (task) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to deactivate "${task.title}"?`
-    );
-
-    if (!confirmed) return;
-
-    try {
-      setError("");
-      setSuccess("");
-
-      await api.patch(`/task-assignments/${task._id}/deactivate`);
-
-      setSuccess("Task deactivated successfully!");
-      await fetchTasks(false);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
+    if (!window.confirm(`Deactivate "${task.title}"?`)) return;
+    const message = await submit(() => api.patch(`/task-assignments/${task._id}/deactivate`), "Task deactivated.");
+    if (message) setError(message);
   };
 
   // ---------- breakdown (updated by TaskBreakdownModal) ----------
 
   const applyBreakdown = (taskId, breakdown, message) => {
-    setTasks((prev) =>
-      prev.map((task) => (task._id === taskId ? { ...task, breakdown } : task))
-    );
-
+    setTasks((prev) => prev.map((task) => (task._id === taskId ? { ...task, breakdown } : task)));
     if (message) setSuccess(message);
   };
 
   return {
     tasks,
+    total,
     employees,
     loading,
     refreshing,

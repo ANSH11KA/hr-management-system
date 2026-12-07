@@ -1,5 +1,6 @@
 
 import mongoose from "mongoose";
+import { CATEGORY_KEYS, categoryOf } from "../services/notificationCategories.js";
 
 // Types:
 //   LATE_ARRIVAL    shared by all HR users (recipient null); employee and
@@ -25,7 +26,69 @@ export const DSC_NOTIFICATION_TYPES = Object.freeze([
   "DSC_RETURN_ACCEPTED",
 ]);
 
-export const LEAVE_NOTIFICATION_TYPES = Object.freeze(["LEAVE_SUBMITTED", "LEAVE_APPROVED", "LEAVE_REJECTED", "LEAVE_CANCELLED"]);
+export const LEAVE_NOTIFICATION_TYPES = Object.freeze(["LEAVE_SUBMITTED", "LEAVE_STAGE_APPROVED", "LEAVE_APPROVED", "LEAVE_REJECTED", "LEAVE_CANCELLED"]);
+
+// Tasks (tasks/services/taskNotifications.js): to the people on the task,
+// never to whoever did it.
+export const TASK_NOTIFICATION_TYPES = Object.freeze([
+  "TASK_ASSIGNED",
+  "TASK_STATUS_CHANGED",
+  "TASK_COMMENTED",
+  "TASK_REOPENED",
+  "TASK_HELPER_ADDED",
+  // Reminder jobs (notifications/jobs/reminderJobs.js)
+  "TASK_DUE_SOON",
+  "TASK_OVERDUE",
+]);
+
+// Team help requests (tasks/services/helpRequestNotifications.js).
+export const HELP_NOTIFICATION_TYPES = Object.freeze([
+  "HELP_REQUESTED",
+  "HELP_ACCEPTED",
+  "HELP_DECLINED",
+  "HELP_REVIEW_NEEDED",
+  "HELP_APPROVED",
+  "HELP_REJECTED",
+  "HELP_PROGRESS",
+  "HELP_COMPLETED",
+  "HELP_CANCELLED",
+  "HELP_REVOKED",
+]);
+
+// Daily activity reports (daily-reports/services/darNotifications.js).
+export const DAR_NOTIFICATION_TYPES = Object.freeze([
+  "DAR_SUBMITTED",
+  "DAR_RESUBMITTED",
+  "DAR_APPROVED",
+  "DAR_REJECTED",
+  "DAR_REVISION_REQUESTED",
+  // Reminder jobs (notifications/jobs/reminderJobs.js)
+  "DAR_REMINDER_DUE",
+  "DAR_REMINDER_MISSING",
+]);
+
+// Performance reviews (performance/services/performanceNotifications.js).
+export const PERFORMANCE_NOTIFICATION_TYPES = Object.freeze([
+  "PERF_REVIEW_OPENED",
+  "PERF_SELF_SUBMITTED",
+  "PERF_EVALUATED",
+  "PERF_RETURNED",
+  "PERF_COMPLETED",
+  "PERF_CANCELLED",
+  "PERF_FINALISE_NEEDED",
+]);
+
+// Policies (policies/services/policyAcknowledgements.js) and the reminder
+// for policies not yet acknowledged.
+export const POLICY_NOTIFICATION_TYPES = Object.freeze(["POLICY_PUBLISHED", "POLICY_NEW_VERSION", "POLICY_ACK_REMINDER"]);
+
+// Important announcements (announcements/services/announcementService.js).
+export const ANNOUNCEMENT_NOTIFICATION_TYPES = Object.freeze(["ANNOUNCEMENT_IMPORTANT"]);
+
+// Payroll runs (to payroll.manage / payroll.approve holders) and payslips
+// (to each employee; the email has no amounts or attachments).
+export const PAYROLL_NOTIFICATION_TYPES = Object.freeze(["PAYROLL_REVIEW", "PAYROLL_RETURNED", "PAYROLL_APPROVED", "PAYROLL_PROCESSED"]);
+export const PAYSLIP_NOTIFICATION_TYPES = Object.freeze(["PAYSLIP_AVAILABLE"]);
 
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
@@ -63,9 +126,41 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES, ...POLICY_NOTIFICATION_TYPES, ...ANNOUNCEMENT_NOTIFICATION_TYPES, ...PAYROLL_NOTIFICATION_TYPES, ...PAYSLIP_NOTIFICATION_TYPES],
       required: true,
       index: true,
+    },
+
+    // Preference category (services/notificationCategories.js); set from the
+    // type when not given. Older records have none: categoryOf(type).
+    category: {
+      type: String,
+      enum: CATEGORY_KEYS,
+      index: true,
+    },
+
+    performanceReview: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PerformanceCycleReview",
+      default: null,
+    },
+
+    dailyReport: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "DailyReport",
+      default: null,
+    },
+
+    helpRequest: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TeamHelpRequest",
+      default: null,
+    },
+
+    taskAssignment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TaskAssignment",
+      default: null,
     },
 
     leaveRequest: {
@@ -73,6 +168,10 @@ const notificationSchema = new mongoose.Schema(
       ref: "LeaveRequest",
       default: null,
     },
+
+    // Reminder jobs: one notification per recipient and key (e.g. one DAR
+    // reminder per day), so running a job again sends nothing new.
+    dedupeKey: { type: String, default: undefined },
 
     title: {
       type: String,
@@ -167,6 +266,10 @@ const notificationSchema = new mongoose.Schema(
   }
 );
 
+notificationSchema.pre("validate", function () {
+  if (!this.category) this.category = categoryOf(this.type);
+});
+
 // Prevent duplicate HR notifications for the same late attendance.
 // Partial, so other types (no attendance) are not treated as duplicates.
 // It replaces the older full index "unique_late_arrival_notification",
@@ -194,6 +297,8 @@ notificationSchema.index(
   { type: 1, attendance: 1, "data.compOffWorth": 1 },
   { unique: true, partialFilterExpression: { type: "COMP_OFF_MISMATCH" }, name: "unique_comp_off_mismatch" }
 );
+
+notificationSchema.index({ recipient: 1, dedupeKey: 1 }, { unique: true, partialFilterExpression: { dedupeKey: { $type: "string" } }, name: "one_per_dedupe_key" });
 
 const Notification = mongoose.models.Notification || mongoose.model("Notification", notificationSchema);
 

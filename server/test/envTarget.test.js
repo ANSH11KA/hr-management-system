@@ -81,11 +81,15 @@ describe("entry points", () => {
     assert.doesNotMatch(seed, /bcrypt\.hash\("/, "no literal password");
   });
 
-  test("the smoke script reads the demo password from DEMO_PASSWORD", () => {
+  test("the smoke script reads the demo password from DEMO_PASSWORD (optional), never a literal", () => {
     const smoke = read("../scripts-dev/smoke.mjs");
-    assert.match(smoke, /const DEMO_PASSWORD = process\.env\.DEMO_PASSWORD;/);
-    assert.match(smoke, /password = DEMO_PASSWORD\)/);
+    assert.match(smoke, /const DEMO_PASSWORD = process\.env\.DEMO_PASSWORD \|\| "";/);
+    assert.match(smoke, /password: DEMO_PASSWORD \}/);
     assert.doesNotMatch(smoke, /Password@123/);
+    // Without a working DEMO_PASSWORD the demo accounts get a session signed
+    // with the dev JWT_SECRET, after the hrms_dev-only guard.
+    assert.match(smoke, /jwt\.sign\(\{ id: String\(user\._id\) \}, process\.env\.JWT_SECRET/);
+    assert.ok(smoke.indexOf("Refusing to run: the smoke test only runs against") < smoke.indexOf("jwt.sign("), "guard first");
   });
 
   test("the production runner asks for the database name and drops inherited connection settings", () => {

@@ -14,7 +14,18 @@ import { todayStr } from "../../../shared/utils/time.js";
 //                      says which)
 //   full_day_approved  a Half day raised to Full day by HR (a "full_day"
 //                      regularisation; Attendance.regularisation links it)
-export const ATTENDANCE_FLAGS = Object.freeze(["missed_punch", "worked_on_off_day", "full_day_approved"]);
+//   left_early         checked out before the shift's end time
+//                      (Attendance.earlyDepartureMinutes says by how much;
+//                      shiftRules.earlyDepartureMinutes)
+export const ATTENDANCE_FLAGS = Object.freeze(["missed_punch", "worked_on_off_day", "full_day_approved", "left_early"]);
+
+// `flags` with `flag` added (on) or removed (off), each flag once.
+export const withFlag = (flags, flag, on) => {
+  const set = new Set(flags || []);
+  if (on) set.add(flag);
+  else set.delete(flag);
+  return [...set];
+};
 export const OFF_DAY_REASONS = Object.freeze(["weekly_off", "holiday", "leave"]);
 
 // Business date (IST) of a leave boundary stored as a Date.

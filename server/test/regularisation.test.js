@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  MANUAL_ENTRY_WINDOW_DAYS,
   REGULARISATION_WINDOW_DAYS,
   assertCanReviewFullDay,
   assertCanReviewRegularisation,
@@ -176,5 +177,75 @@ describe("canReviewRequest (what the review list shows)", () => {
   test("an employee's Full-day request isn't shown to their manager", () => {
     assert.equal(canReviewRequest({ type: "full_day", employee: "e" }, { isHr: false, reviewerEmployeeId: "m", subordinateIds: ["e"] }), false);
     assert.equal(canReviewRequest({ type: "times", employee: "e" }, { isHr: false, reviewerEmployeeId: "m", subordinateIds: ["e"] }), true);
+  });
+});
+
+describe("regularisedFields: early departure", () => {
+  const at = (time, date = "2026-12-09") => istInstant(date, time);
+
+  test("a check-out before the shift's end is flagged with the minutes", () => {
+    const fields = regularisedFields({ checkInAt: at("09:30"), checkOutAt: at("17:00"), shift: DEFAULT_SHIFT });
+    assert.equal(fields.earlyDepartureMinutes, 90);
+    assert.deepEqual(fields.flags, ["left_early"]);
+  });
+
+  test("corrected to a full day, the flag goes", () => {
+    const record = { flags: ["left_early", "missed_punch"], earlyDepartureMinutes: 90 };
+    const fields = regularisedFields({ record, checkInAt: at("09:30"), checkOutAt: at("18:45"), shift: DEFAULT_SHIFT });
+    assert.equal(fields.earlyDepartureMinutes, 0);
+    assert.deepEqual(fields.flags, []);
+  });
+
+  test("second-half leave and off days aren't early", () => {
+    const leave = { dayType: "HalfDay", halfDaySession: "SecondHalf" };
+    assert.deepEqual(regularisedFields({ checkInAt: at("09:30"), checkOutAt: at("14:00"), shift: DEFAULT_SHIFT, leave }).flags, []);
+    const offDay = regularisedFields({ checkInAt: at("09:30"), checkOutAt: at("14:00"), shift: DEFAULT_SHIFT, offDay: "weekly_off" });
+    assert.deepEqual(offDay.flags, ["worked_on_off_day"]);
+  });
+
+  test("a night shift is judged by its date, not the check-out's", () => {
+    const night = { ...DEFAULT_SHIFT, startTime: "22:00", endTime: "06:00", isNightShift: true };
+    const fields = regularisedFields({
+      checkInAt: at("22:00"),
+      checkOutAt: at("05:30", "2026-12-10"),
+      shift: night,
+      date: "2026-12-09",
+    });
+    assert.equal(fields.earlyDepartureMinutes, 30);
+  });
+});
+
+describe("validateRegularisationInput: HR manual entry", () => {
+  const hr = (body, options = {}) =>
+    validateRegularisationInput(body, { today: TODAY, byHr: true, windowDays: MANUAL_ENTRY_WINDOW_DAYS, ...options });
+  const hrFields = (body, options = {}) => {
+    try {
+      hr(body, options);
+    } catch (error) {
+      assert.equal(error.statusCode, 400);
+      return error.fields;
+    }
+    assert.fail("expected a validation error");
+  };
+
+  test("today is allowed once the check-out time has passed", () => {
+    const now = istInstant(TODAY, "19:00");
+    assert.equal(hr({ ...ok, date: TODAY }, { now }).date, TODAY);
+    assert.ok(hrFields({ ...ok, date: TODAY }, { now: istInstant(TODAY, "18:00") }).checkOut);
+  });
+
+  test("never a future day", () => {
+    assert.ok(hrFields({ ...ok, date: "2026-12-11" }).date);
+  });
+
+  test("up to 90 days back, not before joining", () => {
+    assert.equal(MANUAL_ENTRY_WINDOW_DAYS, 90);
+    assert.doesNotThrow(() => hr({ ...ok, date: "2026-09-11" }));
+    assert.match(hrFields({ ...ok, date: "2026-09-10" }).date, /90 days ago can't be entered/);
+    assert.match(hrFields(ok, { joiningDate: "2026-12-10" }).date, /employee's joining date/);
+  });
+
+  test("the employee's own rules stay as they were", () => {
+    assert.ok(fieldsOf({ ...ok, date: TODAY }).date);
   });
 });

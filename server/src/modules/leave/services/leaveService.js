@@ -1,9 +1,11 @@
 import mongoose from "mongoose";
+import { leaveDates, recordLockedChange } from "../../payroll/services/lockedChanges.js";
 import { chainHasReviewer } from "../../employees/services/reviewerChain.js";
 
 import LeaveRequest from "../models/LeaveRequest.js";
 
 import Employee from "../../employees/models/Employee.js";
+import { getSubordinateIds } from "../../employees/services/teamScope.js";
 import { countWorkingDays, loadEmployeeCalendar } from "../../attendance/services/workCalendar.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { allocateRequest, getBalance, reverseAllocation } from "./leaveBalanceService.js";
@@ -11,6 +13,9 @@ import { notifyLeaveEvent } from "./leaveNotifications.js";
 import { allocateDays, assertCanCancel } from "./leaveRules.js";
 import { getLeaveTypes } from "./leaveTypeService.js";
 import { getUserPermissionCodes } from "../../users/services/permissionService.js";
+import User from "../../users/models/User.js";
+import { assertCanDecideStage, buildStages, currentStageIndex, decideStage } from "./approvalChainRules.js";
+import { loadApprovalChain } from "./approvalChainService.js";
 
 // Business timezone: Asia/Kolkata.
 const TIME_ZONE = "Asia/Kolkata";
@@ -72,39 +77,9 @@ export const calculateWorkingLeaveDays = async (
   return countLeaveDays(calendar, startKey, endKey, dayType);
 };
 
-// Get all active/probation employees reporting to a manager,
-// including indirect reports.
-export const getSubordinateIds = async (managerId) => {
-  const visited = new Set([String(managerId)]);
-  const subordinateIds = [];
-
-  let currentLevel = [managerId];
-
-  while (currentLevel.length) {
-    const employees = await Employee.find({
-      manager: { $in: currentLevel },
-      employmentStatus: {
-        $in: ["active", "probation"],
-      },
-    }).select("_id");
-
-    const nextLevel = [];
-
-    for (const employee of employees) {
-      const id = String(employee._id);
-
-      if (!visited.has(id)) {
-        visited.add(id);
-        subordinateIds.push(employee._id);
-        nextLevel.push(employee._id);
-      }
-    }
-
-    currentLevel = nextLevel;
-  }
-
-  return subordinateIds;
-};
+// All active/probation employees reporting to a manager, including
+// indirect reports (employees/services/teamScope.js).
+export { getSubordinateIds };
 
 // Who may approve or reject a leave request. Pure.
 //   - nobody reviews their own leave (HR included);
@@ -205,6 +180,23 @@ const reviewerReports = async ({ reviewerRole, reviewerEmployeeId, context }) =>
   return [];
 };
 
+// Users a stage waits for (to list and notify): the applicant's manager or
+// functional manager (active login), the role's active users, or nobody
+// for HR (every HR user). Who may decide is checked live when they do.
+export const stageApproverUsers = async (stage, applicant, session = null) => {
+  if (!stage) return [];
+  if (stage.kind === "role") {
+    const users = await User.find({ roles: stage.role, isActive: { $ne: false } }).select("_id").session(session).lean();
+    return users.map((user) => user._id);
+  }
+  const employeeId = stage.kind === "reporting_manager" ? applicant?.manager : stage.kind === "functional_manager" ? applicant?.functionalManager : null;
+  if (!employeeId) return [];
+  const manager = await Employee.findById(employeeId).select("user employmentStatus").session(session).lean();
+  if (!manager?.user || !["active", "probation"].includes(manager.employmentStatus)) return [];
+  const account = await User.findOne({ _id: manager.user, isActive: { $ne: false } }).select("_id").session(session).lean();
+  return account ? [account._id] : [];
+};
+
 // Create an employee leave request.
 export const createLeaveRequest = async ({
   employeeId,
@@ -247,6 +239,16 @@ export const createLeaveRequest = async ({
     throw httpError(409, "You already have a pending or approved leave for these dates.");
   }
 
+  // The approval chain as configured now (none: the one-step review).
+  const chain = await loadApprovalChain();
+  let approvalStages = [];
+  let currentApprovers = [];
+  if (chain.length) {
+    const applicant = await Employee.findById(employeeId).select("manager functionalManager").lean();
+    approvalStages = buildStages(chain, { hasFunctionalManager: Boolean(applicant?.functionalManager) });
+    if (approvalStages.length) currentApprovers = await stageApproverUsers(approvalStages[currentStageIndex(approvalStages)], applicant);
+  }
+
   const leave = await LeaveRequest.create({
     employee: employeeId,
     leaveType: code,
@@ -257,6 +259,8 @@ export const createLeaveRequest = async ({
       dayType === "HalfDay" ? halfDaySession : null,
     reason,
     requestedDays,
+    approvalStages,
+    currentApprovers,
   });
 
   await notifyLeaveEvent("submitted", leave);
@@ -324,15 +328,25 @@ export const decideLeave = async ({
   const session = await mongoose.startSession();
 
   let updatedLeave;
+  // With a chain: { outcome, next } of the stage decided.
+  let staged = null;
 
   try {
     await session.withTransaction(async () => {
+      staged = null;
       const leave = await LeaveRequest.findById(id).session(session);
 
       if (!leave) throw httpError(404, "Leave request not found.");
 
       if (reviewerRole === "manager" && !managerEmployeeId) {
         throw httpError(403, "Manager employee profile is required.");
+      }
+
+      // With an approval chain: level by level.
+      if (leave.approvalStages?.length) {
+        staged = await decideStagedLeave(leave, { status, reviewNote, userId, reviewerRole, reviewerEmployeeId: reviewerEmployeeId ?? managerEmployeeId, session });
+        updatedLeave = leave;
+        return;
       }
 
       const context = await leaveApplicantContext(leave.employee, session);
@@ -368,6 +382,9 @@ export const decideLeave = async ({
       });
 
       await leave.save({ session });
+      if (status === "Approved") {
+        await recordLockedChange({ employee: leave.employee, dates: leaveDates(leave), source: "leave_approval", sourceId: leave._id, reason: "Leave approved", by: userId }, session);
+      }
 
       updatedLeave = leave;
     });
@@ -375,8 +392,78 @@ export const decideLeave = async ({
     await session.endSession();
   }
 
-  await notifyLeaveEvent(status === "Approved" ? "approved" : "rejected", updatedLeave, { actorUserId: userId });
+  if (staged && !staged.outcome) {
+    await notifyLeaveEvent("stage_approved", updatedLeave, { actorUserId: userId });
+  } else {
+    await notifyLeaveEvent(status === "Approved" ? "approved" : "rejected", updatedLeave, { actorUserId: userId });
+  }
   return updatedLeave;
+};
+
+// One stage of a request with an approval chain (approvalChainRules.js).
+// Approving the last stage allocates the leave; rejecting any stage ends
+// it. In decideLeave's transaction.
+const decideStagedLeave = async (leave, { status, reviewNote, userId, reviewerRole, reviewerEmployeeId, session }) => {
+  if (leave.status !== "Pending") throw httpError(409, "Only pending leave requests can be reviewed.");
+  const index = currentStageIndex(leave.approvalStages);
+  if (index < 0) throw httpError(409, "This request has no stage waiting for a decision.");
+  const stage = leave.approvalStages[index];
+
+  // One at a time: this runs inside a transaction.
+  const applicant = await Employee.findById(leave.employee).select("manager functionalManager").session(session).lean();
+  const context = await leaveApplicantContext(leave.employee, session);
+  const reviewerUser = await User.findById(userId).select("roles").session(session).lean();
+  const needsReports = stage.kind === "reporting_manager" && reviewerEmployeeId;
+  const how = assertCanDecideStage({
+    stage,
+    reviewer: {
+      employeeId: reviewerEmployeeId,
+      isHr: reviewerRole === "hr",
+      roleIds: reviewerUser?.roles || [],
+      subordinateIds: needsReports ? await getSubordinateIds(reviewerEmployeeId) : [],
+    },
+    applicant: {
+      employeeId: leave.employee,
+      functionalManagerId: applicant?.functionalManager || null,
+      isHr: context.applicantIsHr,
+      hasManager: context.applicantHasManager,
+    },
+  });
+
+  const at = new Date();
+  const result = decideStage(
+    leave.approvalStages.map((item) => (item.toObject ? item.toObject() : item)),
+    { status, userId, note: reviewNote, at, viaFallback: how === "hr_fallback" }
+  );
+
+  if (result.outcome === "Approved") await allocateApproved(leave, { userId, session });
+
+  leave.approvalStages = result.stages;
+  leave.reviewHistory.push({
+    reviewer: userId,
+    reviewerRole: reviewerRole === "hr" ? "hr" : "manager",
+    status,
+    note: reviewNote,
+    reviewedAt: at,
+    isOverride: false,
+    stageLabel: stage.label,
+    viaFallback: how === "hr_fallback",
+  });
+
+  if (result.outcome) {
+    leave.status = result.outcome;
+    leave.reviewedBy = userId;
+    leave.reviewedAt = at;
+    leave.reviewNote = reviewNote;
+    leave.currentApprovers = [];
+  } else {
+    leave.currentApprovers = await stageApproverUsers(result.stages[result.next], applicant, session);
+  }
+  await leave.save({ session });
+  if (result.outcome === "Approved") {
+    await recordLockedChange({ employee: leave.employee, dates: leaveDates(leave), source: "leave_approval", sourceId: leave._id, reason: "Leave approved", by: userId }, session);
+  }
+  return result;
 };
 
 // HR overrides an already approved or rejected leave decision.
@@ -462,6 +549,7 @@ export const overrideLeaveDecision = async ({
       });
 
       await leave.save({ session });
+      await recordLockedChange({ employee: leave.employee, dates: leaveDates(leave), source: "leave_override", sourceId: leave._id, reason: `Leave ${status.toLowerCase()} by HR: ${reason.trim()}`, by: userId }, session);
 
       updatedLeave = leave;
     });

@@ -5,6 +5,7 @@ import User from "../../../modules/users/models/User.js";
 import Employee from "../../../modules/employees/models/Employee.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 import { getUserPermissionCodes } from "../../../modules/users/services/permissionService.js";
+import { loginPathFor, usesManagerLogin } from "../../../modules/users/services/accessLevel.js";
 import {
   assertInviteUsable,
   hashInviteToken,
@@ -57,6 +58,8 @@ const publicUser = async (user) => {
     roles: [...assignedRoles],
     permissions,
     hasEmployeeProfile,
+    // Where to sign in again (e.g. after logging out).
+    loginPath: loginPathFor(permissions),
   };
 };
 
@@ -129,8 +132,9 @@ export const login = wrap(async (req, res) => {
 
   const { user } = result;
 
-  // Managers must use the separate manager login
-  if (user.role === "manager") {
+  // Team-level users without organisation reach (managers by default) use
+  // the separate manager login (accessLevel.js), whatever their role name.
+  if (usesManagerLogin(await getUserPermissionCodes(user._id))) {
     return res.status(403).json({
       message: "Please use the Manager Login portal.",
     });
@@ -158,7 +162,7 @@ export const managerLogin = wrap(async (req, res) => {
 
   const { user } = result;
 
-  if (user.role !== "manager") {
+  if (!usesManagerLogin(await getUserPermissionCodes(user._id))) {
     return res.status(403).json({
       message: "This login is only for manager accounts.",
     });
@@ -248,6 +252,6 @@ export const acceptInvite = wrap(async (req, res) => {
 
   return res.json({
     message: "Password set. You can sign in now.",
-    loginPath: updated.role === "manager" ? "/manager-login" : "/login",
+    loginPath: loginPathFor(await getUserPermissionCodes(updated._id)),
   });
 });

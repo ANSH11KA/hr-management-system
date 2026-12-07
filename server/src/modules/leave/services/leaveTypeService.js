@@ -53,7 +53,7 @@ export const updateLeaveType = async (code, body, user) => {
       updated = await LeaveType.findByIdAndUpdate(
         before._id,
         { $set: { ...set, updatedBy: user._id } },
-        { new: true, runValidators: true, session }
+        { returnDocument: "after", runValidators: true, session }
       ).lean();
       await LeaveAudit.create(
         [

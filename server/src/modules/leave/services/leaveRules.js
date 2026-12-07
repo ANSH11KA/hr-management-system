@@ -249,6 +249,17 @@ export const lopForMonth = ({ month, today, joiningDate = null, lastWorkingDate 
     if (uncovered > 0) absences.push({ date, days: uncovered, reason: "absent" });
   }
 
+  // For the payslip: working days in employment this month, and the leave
+  // taken on them (paid and LOP), whether or not the days are over yet.
+  const employedTo = [end, dateKeyOf(lastWorkingDate)].filter(Boolean).sort()[0];
+  let workingDays = 0;
+  let leaveDays = 0;
+  for (let date = from; date <= employedTo; date = addDays(date, 1)) {
+    if (!calendar.isWorkingDay(date)) continue;
+    workingDays += 1;
+    leaveDays += leaveByDate.get(date) || 0;
+  }
+
   const leaveLopDays = roundDays(leaveLop.reduce((sum, item) => sum + item.days, 0));
   const absentDays = roundDays(absences.reduce((sum, item) => sum + item.days, 0));
   const halfDayLopDays = roundDays(shortHalves.reduce((sum, item) => sum + item.days, 0));
@@ -258,6 +269,9 @@ export const lopForMonth = ({ month, today, joiningDate = null, lastWorkingDate 
     absentDays,
     halfDayLopDays,
     lopDays: roundDays(leaveLopDays + absentDays + halfDayLopDays),
+    workingDays,
+    leaveDays: roundDays(leaveDays),
+    paidLeaveDays: roundDays(Math.max(0, leaveDays - leaveLopDays)),
     halfDays,
     days: [...leaveLop, ...absences, ...shortHalves].sort((a, b) => a.date.localeCompare(b.date)),
   };

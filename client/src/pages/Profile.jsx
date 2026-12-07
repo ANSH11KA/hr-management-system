@@ -3,6 +3,10 @@ import { Mail, Phone, Building2, Briefcase, CalendarDays, Hash, ShieldCheck } fr
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import StatusBadge from "../components/shared/StatusBadge";
+import EmployeeHistory from "../components/employees/EmployeeHistory";
+import TeamHistory from "../components/employees/TeamHistory";
+import NotificationSettings from "../components/notifications/NotificationSettings";
+import ReminderJobs from "../components/notifications/ReminderJobs";
 
 const Item = ({ icon: Icon, label, value }) => (
   <div className="flex items-start gap-3 rounded-xl border border-slate-100 p-4">
@@ -16,6 +20,7 @@ const Item = ({ icon: Icon, label, value }) => (
 
 export default function Profile() {
   const { user } = useAuth();
+  const canRunJobs = (user?.permissions || []).includes("notification.jobs.run");
   const [employee, setEmployee] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -31,7 +36,15 @@ export default function Profile() {
 
   if (loading) return <div className="card h-64 max-w-3xl animate-pulse bg-slate-100" />;
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{error}</p>;
-  if (!employee) return <p className="card p-6 text-slate-500">No employee record found for this account.</p>;
+  if (!employee) {
+    return (
+      <div className="max-w-3xl space-y-6">
+        <p className="card p-6 text-slate-500">No employee record found for this account.</p>
+        <NotificationSettings />
+        {canRunJobs && <ReminderJobs />}
+      </div>
+    );
+  }
 
   const initials = user.name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase();
 
@@ -60,13 +73,33 @@ export default function Profile() {
             <Item icon={ShieldCheck} label="Role" value={user.role === "hr" ? "HR" : user.role === "manager" ? "Manager" : "Employee"} />
             <Item icon={Building2} label="Department" value={employee.department} />
             <Item icon={Briefcase} label="Designation" value={employee.designation} />
-            <Item icon={CalendarDays} label="Joining date"
+            <Item icon={CalendarDays} label={employee.originalJoiningDate ? "Rejoined on" : "Joining date"}
               value={employee.joiningDate && new Date(employee.joiningDate).toLocaleDateString([], { day: "2-digit", month: "long", year: "numeric" })} />
+            {employee.originalJoiningDate && (
+              <Item icon={CalendarDays} label="First joined on"
+                value={new Date(employee.originalJoiningDate).toLocaleDateString([], { day: "2-digit", month: "long", year: "numeric" })} />
+            )}
           </div>
 
           <p className="mt-6 text-sm text-slate-500">To change employment details, please contact HR.</p>
         </div>
       </div>
+
+      <section className="card space-y-3 p-6">
+        <h2 className="text-base font-semibold text-slate-900">My history</h2>
+        <p className="text-sm text-slate-500">Transfers, promotions, corrections and changes of employment status.</p>
+        <EmployeeHistory employeeId={employee._id} showTransfersLink={false} />
+      </section>
+
+      {user.role === "manager" && (
+        <section className="card space-y-3 p-6">
+          <h2 className="text-base font-semibold text-slate-900">My team's history</h2>
+          <TeamHistory />
+        </section>
+      )}
+
+      <NotificationSettings />
+        {canRunJobs && <ReminderJobs />}
     </div>
   );
 }

@@ -33,6 +33,11 @@ import Alert from "../components/shared/Alert";
 import LeaveBalanceCards from "../components/leave/LeaveBalanceCards";
 import LeavePreview from "../components/leave/LeavePreview";
 import { useLeaveTypes } from "../hooks/useLeaveTypes";
+import ApprovalStages from "../components/leave/ApprovalStages";
+
+// With an approval chain: the level a pending request waits for, or "".
+const currentStageLabel = (row) =>
+  row?.status === "Pending" ? (row.approvalStages || []).find((stage) => stage.status === "Pending")?.label || "" : "";
 
 const emptyForm = {
   leaveType: "EL",
@@ -1493,6 +1498,9 @@ export default function Leaves() {
                     {/* Paid / unpaid allocation */}
                     <AllocationDetails row={row} />
 
+                    {/* Approval chain levels */}
+                    <ApprovalStages row={row} />
+
                     {row.status === "Approved" &&
                       row.allocationStatus !== "Allocated" && (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -1549,7 +1557,9 @@ export default function Leaves() {
                   (manager && isPending) ? (
                   <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div className="text-xs text-slate-500">
-                      {admin
+                      {currentStageLabel(row)
+                        ? `Waiting for: ${currentStageLabel(row)}.${reviewer ? (admin ? " HR can decide this level in place of its approver." : " Approve or reject if you are this level's approver.") : ""}`
+                        : admin
                         ? "Review this application and record your decision."
                         : manager
                           ? "Review this request from your reporting employee."

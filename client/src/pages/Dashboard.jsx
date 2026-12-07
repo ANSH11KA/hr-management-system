@@ -29,6 +29,7 @@ import { CalendarPanel } from "../components/dashboard/CalendarPanel";
 import { PeopleCards } from "../components/dashboard/PeopleCards";
 import { adminStats, managerStats } from "../components/dashboard/statConfig";
 import { leaveRow, reportRow } from "../components/dashboard/ListRows";
+import WorkDashboard from "../components/dashboard/WorkDashboard";
 
 const istDay = v => new Date(v).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -91,9 +92,9 @@ const actions = [
   return hasPermission && !isDuplicate;
 });
   const { announcements = [], refreshAnnouncements } = useOutletContext() || {};
-  const admin = user?.role === "hr", manager = user?.role === "manager";
-
   const [d, setD] = useState(null);
+  // The server picks the view from the attendance scope (permissions).
+  const admin = d?.role === "hr", manager = d?.role === "manager";
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
@@ -169,6 +170,8 @@ const actions = [
             {cards.map(c => <StatCard key={c.label} {...c} />)}
           </div>
         </section>
+
+        <WorkDashboard reloadKey={reloadKey} />
 
 {actions.length > 0 && (
   <section>

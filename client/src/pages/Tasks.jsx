@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -13,25 +14,25 @@ import TaskList from "../components/tasks/TaskList";
 import CreateTaskModal from "../components/tasks/CreateTaskModal";
 import UpdateProgressModal from "../components/tasks/UpdateProgressModal";
 import TaskBreakdownModal from "../components/tasks/TaskBreakdownModal";
+import TaskDetailDrawer from "../components/tasks/TaskDetailDrawer";
 import HelpRequestsPanel from "../components/tasks/help/HelpRequestsPanel";
 import HelpRequestModal from "../components/tasks/help/HelpRequestModal";
 import { getEmployeeName } from "../components/tasks/taskUtils";
+import { EMPTY_FILTERS, canWorkOn, taskPermissions } from "../components/tasks/taskAccess";
 
 export default function Tasks() {
   const { user } = useAuth();
+  const perms = useMemo(() => taskPermissions(user), [user]);
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const role = user?.role;
-  const isAdmin = role === "hr";
-  const isManager = role === "manager";
-  const isEmployee = role === "employee";
+  // ---------- filters (server side), search (on the page) ----------
 
-  const canAssign = isAdmin || isManager;
-  const canDeactivate = isAdmin || isManager;
-  // Employees can create tasks for themselves.
-  const canCreate = canAssign || isEmployee;
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [search, setSearch] = useState("");
 
   const {
     tasks,
+    total,
     employees,
     loading,
     refreshing,
@@ -45,35 +46,23 @@ export default function Tasks() {
     updateProgress,
     deactivateTask,
     applyBreakdown,
-  } = useTaskAssignments(canAssign);
+  } = useTaskAssignments(perms.canAssignOthers, filters);
 
-  // employee asks -> teammate accepts -> manager approves
-  const help = useHelpRequests(() => fetchTasks(false));
+  // requester asks -> helper accepts -> a reviewer approves where needed
+  // -> the helper reports progress
+  const canReadHelp = (user?.permissions || []).some((code) => code === "help_request.read" || code === "help_request.org.read");
+  const help = useHelpRequests(() => fetchTasks(false), canReadHelp);
 
-  // ---------- filters ----------
-
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [priorityFilter, setPriorityFilter] = useState("All");
-
-  const filteredTasks = useMemo(() => {
-    const query = search.toLowerCase();
-
-    return tasks.filter((task) => {
-      const matchesSearch =
+  const shownTasks = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return tasks;
+    return tasks.filter(
+      (task) =>
         task.title?.toLowerCase().includes(query) ||
         task.description?.toLowerCase().includes(query) ||
-        getEmployeeName(task.assignedTo).toLowerCase().includes(query);
-
-      const matchesStatus =
-        statusFilter === "All" || task.status === statusFilter;
-
-      const matchesPriority =
-        priorityFilter === "All" || task.priority === priorityFilter;
-
-      return matchesSearch && matchesStatus && matchesPriority;
-    });
-  }, [tasks, search, statusFilter, priorityFilter]);
+        getEmployeeName(task.assignedTo).toLowerCase().includes(query)
+    );
+  }, [tasks, search]);
 
   // ---------- modals ----------
 
@@ -82,17 +71,17 @@ export default function Tasks() {
   const [breakdownTaskId, setBreakdownTaskId] = useState(null);
   const [helpTask, setHelpTask] = useState(null);
 
+  // ?task=<id> (from a notification) opens the task.
+  const detailTaskId = searchParams.get("task");
+  const openDetails = (task) => setSearchParams({ task: task._id });
+  const closeDetails = () => setSearchParams({});
+
   // Look the task up by id so the modal always sees the latest data.
   const breakdownTask = tasks.find((t) => t._id === breakdownTaskId) || null;
 
   const openCreateModal = () => {
     setError("");
     setShowCreateModal(true);
-  };
-
-  const openProgressModal = (task) => {
-    setError("");
-    setProgressTask(task);
   };
 
   // ---------- render ----------
@@ -108,24 +97,20 @@ export default function Tasks() {
     );
   }
 
+  const selfOnly = !perms.canAssignOthers;
+
   return (
     <div className="space-y-4 pb-8">
       <TaskHeader
-        isAdmin={isAdmin}
-        isManager={isManager}
-        canCreate={canCreate}
-        createLabel={isEmployee ? "New Task" : "Assign Task"}
+        scope={perms.scope}
+        canCreate={perms.canCreate}
+        createLabel={selfOnly ? "New Task" : "Assign Task"}
         refreshing={refreshing}
         onRefresh={() => fetchTasks(false)}
         onAssign={openCreateModal}
       />
 
-      <TaskAlerts
-        error={error}
-        success={success}
-        onClearError={() => setError("")}
-        onClearSuccess={() => setSuccess("")}
-      />
+      <TaskAlerts error={error} success={success} onClearError={() => setError("")} onClearSuccess={() => setSuccess("")} />
 
       <TaskStats tasks={tasks} />
 
@@ -134,29 +119,33 @@ export default function Tasks() {
         submitting={help.submitting}
         onHelperRespond={help.respondAsHelper}
         onManagerRespond={help.respondAsManager}
+        onProgress={help.updateProgress}
         onCancel={help.cancelRequest}
+        onRevoke={help.revokeRequest}
+        highlightId={searchParams.get("help")}
       />
 
       <TaskFilters
         search={search}
         onSearchChange={setSearch}
-        statusFilter={statusFilter}
-        onStatusChange={setStatusFilter}
-        priorityFilter={priorityFilter}
-        onPriorityChange={setPriorityFilter}
+        filters={filters}
+        onFiltersChange={setFilters}
+        employees={employees}
+        showEmployeeFilter={perms.scope !== "own"}
       />
 
       <TaskList
-        tasks={filteredTasks}
-        totalCount={tasks.length}
-        isAdmin={isAdmin}
-        isManager={isManager}
-        isEmployee={isEmployee}
-        canAssign={canCreate}
-        firstTaskLabel={isEmployee ? "Create Your First Task" : "Assign First Task"}
-        canDeactivate={canDeactivate}
+        tasks={shownTasks}
+        totalCount={total}
+        perms={perms}
+        canAssign={perms.canCreate}
+        firstTaskLabel={selfOnly ? "Create Your First Task" : "Assign First Task"}
         onAssignFirst={openCreateModal}
-        onUpdateProgress={openProgressModal}
+        onOpenDetails={openDetails}
+        onUpdateProgress={(task) => {
+          setError("");
+          setProgressTask(task);
+        }}
         onDeactivate={deactivateTask}
         onOpenBreakdown={(task) => setBreakdownTaskId(task._id)}
         onRequestHelp={(task) => {
@@ -165,9 +154,10 @@ export default function Tasks() {
         }}
       />
 
-      {showCreateModal && canCreate && (
+      {showCreateModal && perms.canCreate && (
         <CreateTaskModal
-          selfAssign={isEmployee}
+          selfAssign={selfOnly}
+          canSelfAssign={perms.hasProfile}
           employees={employees}
           submitting={submitting}
           onClose={() => setShowCreateModal(false)}
@@ -175,16 +165,11 @@ export default function Tasks() {
         />
       )}
 
-      {progressTask && isEmployee && (
-        <UpdateProgressModal
-          task={progressTask}
-          submitting={submitting}
-          onClose={() => setProgressTask(null)}
-          onSubmit={updateProgress}
-        />
+      {progressTask && canWorkOn(progressTask, perms) && (
+        <UpdateProgressModal task={progressTask} submitting={submitting} onClose={() => setProgressTask(null)} onSubmit={updateProgress} />
       )}
 
-      {helpTask && isEmployee && (
+      {helpTask && perms.canHelpRequest && (
         <HelpRequestModal
           task={helpTask}
           submitting={help.submitting}
@@ -192,7 +177,7 @@ export default function Tasks() {
           onClose={() => setHelpTask(null)}
           onSubmit={async (payload) => {
             const message = await help.createRequest(payload);
-            if (!message) setSuccess("Help request sent to your teammate.");
+            if (!message) setSuccess("Help request sent.");
             return message;
           }}
         />
@@ -201,9 +186,20 @@ export default function Tasks() {
       {breakdownTask && (
         <TaskBreakdownModal
           task={breakdownTask}
-          isEmployee={isEmployee}
+          isEmployee={canWorkOn(breakdownTask, perms)}
           onClose={() => setBreakdownTaskId(null)}
           onUpdated={applyBreakdown}
+        />
+      )}
+
+      {detailTaskId && (
+        <TaskDetailDrawer
+          key={detailTaskId}
+          taskId={detailTaskId}
+          perms={perms}
+          employees={employees}
+          onClose={closeDetails}
+          onChanged={() => fetchTasks(false)}
         />
       )}
     </div>

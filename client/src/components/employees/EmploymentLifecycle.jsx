@@ -5,7 +5,8 @@ import Alert from "../shared/Alert";
 import FormField, { FieldGrid } from "../form/FormField";
 
 // Employment lifecycle of one employee: stage, dates, history and HR
-// actions (server: employees/services/lifecycleRules.js).
+// actions (server: employees/services/lifecycleRules.js). The exit also
+// needs the exit clearance complete (ExitClearance), or a reason to skip.
 //   probation -> confirmed -> notice period -> exited
 // The exit can be recorded only on or after the last working day; until
 // then the employee serves notice and keeps working.
@@ -60,8 +61,35 @@ const ACTIONS = {
     fields: [
       { name: "lastWorkingDate", label: "Last working day", kind: "date", required: true },
       { name: "exitType", label: "Exit type", kind: "select", required: true, options: EXIT_TYPES },
+      {
+        name: "clearanceOverride",
+        label: "Skip the exit clearance because…",
+        kind: "textarea",
+        rows: 2,
+        maxLength: 1000,
+        fullWidth: true,
+        hint: "Leave empty when the exit clearance is complete. Otherwise give the reason (at least 10 characters); it is kept in the history.",
+      },
     ],
     note: "Exit sets the employee inactive and blocks their login.",
+  },
+  rejoin: {
+    label: "Rejoin",
+    fields: [
+      { name: "rejoinDate", label: "Rejoining date", kind: "date", required: true, hint: "Recorded on or after this day." },
+      {
+        name: "stage",
+        label: "Rejoins on",
+        kind: "select",
+        required: true,
+        options: [
+          { value: "probation", label: "Probation" },
+          { value: "confirmed", label: "Confirmed" },
+        ],
+      },
+      { name: "probationEndDate", label: "Probation ends", kind: "date", required: true, showIf: (values) => values.stage === "probation" },
+    ],
+    note: "A new stint: the joining date becomes the rejoining date, the earlier stint and its exit stay in the history, and the login works again.",
   },
 };
 
@@ -75,9 +103,10 @@ const fmtDate = (value) => {
 
 const initialValues = (action, view) => {
   if (action === "exit") {
-    return { lastWorkingDate: view.lastWorkingDate || "", exitType: view.exitType || "resignation", reason: "" };
+    return { lastWorkingDate: view.lastWorkingDate || "", exitType: view.exitType || "resignation", clearanceOverride: "", reason: "" };
   }
   if (action === "start_notice") return { noticeStartDate: "", lastWorkingDate: "", exitType: "resignation", reason: "" };
+  if (action === "rejoin") return { rejoinDate: "", stage: "probation", probationEndDate: "", reason: "" };
   return { reason: "" };
 };
 
@@ -115,7 +144,10 @@ export default function EmploymentLifecycle({ employeeId, canManage = false, onC
     setBusy(true);
     setMsg(null);
     try {
-      const { data } = await api.post(`/employees/${employeeId}/lifecycle`, { action: editor.action, ...editor.values });
+      // Hidden fields (showIf) aren't sent.
+      const visible = new Set(["reason", ...config.fields.filter((field) => !field.showIf || field.showIf(editor.values)).map((field) => field.name)]);
+      const values = Object.fromEntries(Object.entries(editor.values).filter(([name]) => visible.has(name)));
+      const { data } = await api.post(`/employees/${employeeId}/lifecycle`, { action: editor.action, ...values });
       setView(data);
       setMsg({ type: "success", text: `${ACTIONS[editor.action].label}: done.` });
       setEditor(null);
@@ -180,7 +212,7 @@ export default function EmploymentLifecycle({ employeeId, canManage = false, onC
         <form onSubmit={submit} className="space-y-3 rounded-xl border border-slate-200 p-4" noValidate>
           <p className="text-sm font-semibold text-slate-800">{config.label}</p>
           <FieldGrid layout="grid">
-            {config.fields.map((field) => (
+            {config.fields.filter((field) => !field.showIf || field.showIf(editor.values)).map((field) => (
               <FormField
                 key={field.name}
                 field={field}

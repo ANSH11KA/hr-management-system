@@ -7,8 +7,9 @@
 // the record's shift.
 
 import { addDays } from "../../../shared/utils/rules.js";
-import { isValidDateStr } from "../../../shared/utils/time.js";
-import { isLateCheckIn, statusForMinutes, toMinutes } from "./shiftRules.js";
+import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
+import { withFlag } from "./attendanceDays.js";
+import { earlyDepartureMinutes, isLateCheckIn, statusForMinutes, toMinutes } from "./shiftRules.js";
 
 // How far back a day can be regularised, in days before today.
 export const REGULARISATION_WINDOW_DAYS = 30;
@@ -39,23 +40,32 @@ export const istTime = (value) => {
   return `${part("hour")}:${part("minute")}`;
 };
 
+// How far back HR can enter attendance for an employee (manual entry).
+export const MANUAL_ENTRY_WINDOW_DAYS = 90;
+
 // Validate a request body. Throws 400 with per-field messages.
 //   today: "YYYY-MM-DD" (IST); joiningDate: "YYYY-MM-DD" or null
 //   isNightShift: the day's shift ends the next day, so a check-out
 //   earlier than the check-in means the next morning
+//   byHr: HR's manual entry: today is allowed too, once the check-out
+//   time has passed (`now`)
 export const validateRegularisationInput = (
   body = {},
-  { today, joiningDate = null, isNightShift = false, windowDays = REGULARISATION_WINDOW_DAYS }
+  { today, joiningDate = null, isNightShift = false, windowDays = REGULARISATION_WINDOW_DAYS, byHr = false, now = new Date() }
 ) => {
   const errors = {};
   const text = (value) => (typeof value === "string" ? value.trim() : "");
 
   const date = text(body.date);
   const earliest = addDays(today, -windowDays);
-  if (!isValidDateStr(date)) errors.date = "Select the date to correct.";
-  else if (date >= today) errors.date = "Only past days can be regularised. Use check-in and check-out for today.";
-  else if (date < earliest) errors.date = `Days more than ${windowDays} days ago can't be regularised.`;
-  else if (joiningDate && date < joiningDate) errors.date = "This day is before your joining date.";
+  if (!isValidDateStr(date)) errors.date = byHr ? "Select the date." : "Select the date to correct.";
+  else if (byHr ? date > today : date >= today) {
+    errors.date = byHr ? "The date can't be in the future." : "Only past days can be regularised. Use check-in and check-out for today.";
+  } else if (date < earliest) {
+    errors.date = `Days more than ${windowDays} days ago can't be ${byHr ? "entered" : "regularised"}.`;
+  } else if (joiningDate && date < joiningDate) {
+    errors.date = byHr ? "This day is before the employee's joining date." : "This day is before your joining date.";
+  }
 
   const checkIn = text(body.checkIn);
   const checkOut = text(body.checkOut);
@@ -81,6 +91,9 @@ export const validateRegularisationInput = (
 
   const checkInAt = istInstant(date, checkIn);
   const checkOutAt = istInstant(outMinutes < inMinutes ? addDays(date, 1) : date, checkOut);
+  if (byHr && checkOutAt > now) {
+    throw httpError(400, "The check-out time hasn't come yet.", { checkOut: "The check-out time hasn't come yet." });
+  }
   return { date, checkInAt, checkOutAt, reason };
 };
 
@@ -94,8 +107,18 @@ const istMinutesOfDay = (value) => toMinutes(istTime(value));
 //   shift: the rules to judge by (the record's snapshot, else the shift
 //          that applies now)
 //   offDay: offDayReason for the date (no lateness on an off day)
+//   date: the business date (default: the check-in's IST date)
+//   leave: the day's approved leave, for early departure
 // A lunch break is kept only if it lies inside the corrected times.
-export const regularisedFields = ({ record = null, checkInAt, checkOutAt, shift, offDay = null }) => {
+export const regularisedFields = ({
+  record = null,
+  checkInAt,
+  checkOutAt,
+  shift,
+  offDay = null,
+  date = todayStr(new Date(checkInAt)),
+  leave = null,
+}) => {
   const totalMinutes = minutesBetween(checkInAt, checkOutAt);
 
   const lunchInside =
@@ -111,6 +134,7 @@ export const regularisedFields = ({ record = null, checkInAt, checkOutAt, shift,
   const flags = new Set((record?.flags || []).filter((flag) => flag !== "missed_punch" && flag !== "full_day_approved"));
   if (offDay) flags.add("worked_on_off_day");
   else flags.delete("worked_on_off_day");
+  const earlyMinutes = earlyDepartureMinutes({ date, checkOutAt, shift, offDay, leave });
 
   return {
     checkInAt,
@@ -121,8 +145,9 @@ export const regularisedFields = ({ record = null, checkInAt, checkOutAt, shift,
     totalMinutes,
     workingMinutes,
     isLate: !offDay && isLateCheckIn(istMinutesOfDay(checkInAt), shift),
+    earlyDepartureMinutes: earlyMinutes,
     status: statusForMinutes(workingMinutes, shift),
-    flags: [...flags],
+    flags: withFlag([...flags], "left_early", earlyMinutes > 0),
     offDayReason: offDay,
   };
 };

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { CalendarRange, History, ListChecks, Settings2, TrendingDown } from "lucide-react";
+import { CalendarRange, History, ListChecks, Settings2, TrendingDown, Workflow } from "lucide-react";
 
 import api, { errMsg } from "../api";
 import Alert from "../components/shared/Alert";
+import ApprovalChainSettings from "../components/leave/ApprovalChainSettings";
 
 // HR: leave policy administration (docs/LEAVE_POLICY.md).
 //   leave types        configure paid, accrual, negative balance, active
@@ -571,6 +572,13 @@ export default function LeavePolicyAdmin() {
         </p>
       </div>
       <LeaveTypes onChanged={changed} />
+      <Section
+        icon={Workflow}
+        title="Approval chain"
+        description="Who approves a leave request, level by level. Leave it empty for one step: the manager, or HR when there is none."
+      >
+        <ApprovalChainSettings />
+      </Section>
       <Backfill onChanged={changed} />
       <Reevaluation reloadKey={reloadKey} />
       <LopFeed />
