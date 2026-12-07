@@ -769,7 +769,7 @@ const populateTask = (query) =>
       populate: { path: "user", select: "name email" },
     });
 
-const EDITABLE = ["title", "description", "priority", "startDate", "dueDate"];
+const EDITABLE = ["title", "description", "priority", "startDate", "dueDate", "assignerRemarks"];
 
 export const editAssignment = wrap(async (req, res) => {
   objectId(req.params.id, { label: "Task", required: true });
@@ -789,6 +789,8 @@ export const editAssignment = wrap(async (req, res) => {
   if (startDate !== undefined) changes.startDate = startDate;
   const due = dateStr(body.dueDate, { label: "Due date" });
   if (due !== undefined) changes.dueDate = due;
+  const remarks = text(body.assignerRemarks, { label: "Remarks", max: 1000 });
+  if (remarks !== undefined) changes.assignerRemarks = remarks;
 
   if (!Object.keys(changes).length) {
     return res.status(400).json({ message: `Send at least one of: ${EDITABLE.join(", ")}.` });

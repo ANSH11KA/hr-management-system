@@ -18,6 +18,7 @@ import * as lv from "../modules/leave/controllers/leave.js";
 import * as leavePolicy from "../modules/leave/controllers/leavePolicy.js";
 import * as task from "../modules/tasks/controllers/task.js";
 import * as taskAssignment from "../modules/tasks/controllers/taskAssignment.js";
+import * as taskDetail from "../modules/tasks/controllers/taskDetail.js";
 import * as payroll from "../modules/payroll/controllers/payroll.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
@@ -322,6 +323,16 @@ r.get("/task-assignments", protect, readTasks, taskAssignment.listAssignments);
 // the assigner only; a completed task can't be edited
 r.patch("/task-assignments/:id", protect, requireAnyPermission("task_assignment.create"), taskAssignment.editAssignment);
 r.patch("/task-assignments/:id/reopen", protect, requireAnyPermission("task_assignment.create"), taskAssignment.reopenAssignment);
+
+// One task with its history, comments and files (anyone who can see it);
+// comments by anyone who can see it; files by the assignee, a helper or
+// the assigner (not once completed), removed by whoever added them
+const taskAttachmentUpload = createUpload({ subdir: taskDetail.TASK_ATTACHMENT_DIR }).single("file");
+r.get("/task-assignments/:id", protect, readTasks, taskDetail.getAssignment);
+r.post("/task-assignments/:id/comments", protect, readTasks, taskDetail.addComment);
+r.post("/task-assignments/:id/attachments", protect, readTasks, taskAttachmentUpload, taskDetail.uploadAttachment);
+r.get("/task-assignments/:id/attachments/:attachmentId", protect, readTasks, taskDetail.downloadAttachment);
+r.delete("/task-assignments/:id/attachments/:attachmentId", protect, readTasks, taskDetail.removeAttachment);
 
 // Progress and breakdown: the assignee or a helper
 r.patch("/task-assignments/:id/progress", protect, progressTasks, requireEmployeeProfile, taskAssignment.updateProgress);

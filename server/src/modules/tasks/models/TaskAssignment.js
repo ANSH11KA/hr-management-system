@@ -186,6 +186,42 @@ const taskActivitySchema = new mongoose.Schema(
 );
 
 
+// Comments: anyone who can see the task. Kept even after completion.
+const taskCommentSchema = new mongoose.Schema(
+  {
+    author: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    authorEmployee: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
+    text: { type: String, required: true, trim: true, maxlength: 2000 },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
+// Files under private_uploads/task-attachments (uploadFactory). A removed
+// file keeps its entry (removedAt) so the history still makes sense.
+const taskAttachmentSchema = new mongoose.Schema(
+  {
+    originalName: { type: String, required: true, trim: true, maxlength: 200 },
+    storedName: { type: String, required: true },
+    mimeType: { type: String, required: true },
+    size: { type: Number, required: true, min: 0 },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    uploadedAt: { type: Date, default: Date.now },
+    removedAt: { type: Date, default: null },
+    removedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  },
+  {
+    _id: true,
+    // The stored file name stays on the server.
+    toJSON: {
+      transform: (doc, ret) => {
+        delete ret.storedName;
+        return ret;
+      },
+    },
+  }
+);
+
 // =====================================================
 // TASK ASSIGNMENT SCHEMA
 // =====================================================
@@ -298,6 +334,24 @@ helpers: [
       trim: true,
       maxlength: 1000,
       default: "",
+    },
+
+    // The assigner's remarks (set when editing the task).
+    assignerRemarks: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: "",
+    },
+
+    comments: {
+      type: [taskCommentSchema],
+      default: [],
+    },
+
+    attachments: {
+      type: [taskAttachmentSchema],
+      default: [],
     },
 
     // Employee task breakdown steps

@@ -94,6 +94,40 @@ export const checkTaskDates = ({ startDate, due }) => {
   if (startDate && due && startDate > due) throw fail(400, "Start date can't be after the due date.");
 };
 
+export const MAX_TASK_ATTACHMENTS = 10;
+
+const isHelper = (assignment, employee) =>
+  Boolean(employee?._id) && (assignment.helpers || []).some((helper) => sameId(helper.employee?._id ?? helper.employee, employee._id));
+
+// Can the user see this task? In scope, or a helper on it.
+export const canSeeTask = ({ employeeIds, employee, assignment }) =>
+  inScope(employeeIds, assignment.assignedTo?._id ?? assignment.assignedTo) || isHelper(assignment, employee);
+
+export const assertCanSeeTask = (args) => {
+  if (!canSeeTask(args)) throw fail(404, "Task not found");
+};
+
+// The people working on a task: the assignee, its helpers and the assigner.
+export const isParticipant = ({ assignment, user, employee }) =>
+  sameId(assignment.assignedTo?._id ?? assignment.assignedTo, employee?._id) || isHelper(assignment, employee) || isAssigner(assignment, user);
+
+// Adding a file: a participant, while the task isn't completed.
+export const assertCanAttach = ({ assignment, user, employee }) => {
+  if (assignment.status === "Completed") throw fail(400, COMPLETED_LOCKED);
+  if (!isParticipant({ assignment, user, employee })) {
+    throw fail(403, "Only the assignee, a helper or the person who assigned the task can add files.");
+  }
+  const live = (assignment.attachments || []).filter((file) => !file.removedAt).length;
+  if (live >= MAX_TASK_ATTACHMENTS) throw fail(400, `A task can have at most ${MAX_TASK_ATTACHMENTS} files.`);
+};
+
+// Removing a file: whoever uploaded it, while the task isn't completed.
+export const assertCanRemoveAttachment = ({ assignment, attachment, user }) => {
+  if (!attachment || attachment.removedAt) throw fail(404, "File not found");
+  if (assignment.status === "Completed") throw fail(400, COMPLETED_LOCKED);
+  if (!sameId(attachment.uploadedBy, user?._id)) throw fail(403, "Only the person who added a file can remove it.");
+};
+
 // The Mongo filter for the tasks a user can see. employeeIds from
 // scopedEmployeeIds (null = everyone); helper tasks are always visible.
 export const visibleTasksFilter = ({ employeeIds, employee }) => {
