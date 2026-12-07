@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { expandPinEntry } from "../utils/pincodeData.js";
 import { validatePin } from "../utils/companyValidators.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // PIN -> state, districts and post offices, from the bundled Department of
 // Posts directory (server/src/data/pincodes.json[.gz], built by
@@ -27,7 +28,7 @@ export const loadPincodeDirectory = () => {
     // log once, since nothing else points at the missing file.
     if (!warnedMissing) {
       warnedMissing = true;
-      console.warn(
+      logger.warn(
         `PIN lookup: no directory at ${FILES.join(" or ")}. Addresses won't be filled from PIN codes. ` +
           "Build it with `npm run build:pincodes` (see src/scripts/buildPincodeData.js)."
       );

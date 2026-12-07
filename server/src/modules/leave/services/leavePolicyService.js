@@ -29,6 +29,7 @@ import {
 import { LEGACY_LEAVE_TYPES, typeCodeOf } from "./leaveTypeRules.js";
 import { getLeaveTypes } from "./leaveTypeService.js";
 import { notifyCompOffMismatches } from "./leaveNotifications.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // Leave policy operations (docs/LEAVE_POLICY.md); rules in leaveRules.js.
 //   monthly EL credit job, backfill (preview / apply), comp-off credit job
@@ -141,7 +142,7 @@ const applyPlans = async (plans, leaveType, userId) => {
     try {
       credits += await creditMonths(plan.employee, plan.months, leaveType, userId);
     } catch (error) {
-      console.error(`Leave credit for employee ${plan.employee._id} failed:`, error);
+      logger.error(`Leave credit for employee ${plan.employee._id} failed`, { error: error });
       failed.push(String(plan.employee._id));
     }
   }
@@ -303,7 +304,7 @@ export const runCompOffCreditJob = async ({ today = todayStr(), since = null, dr
         days = roundDays(days + credit);
       }
     } catch (error) {
-      console.error(`Comp-off credit for attendance ${record._id} failed:`, error);
+      logger.error(`Comp-off credit for attendance ${record._id} failed`, { error: error });
       failed.push(String(record._id));
     }
   }
@@ -524,7 +525,7 @@ export const applyReevaluation = async (body = {}, user) => {
       });
       applied.push(...done);
     } catch (error) {
-      console.error(`Re-evaluation for employee ${employeeId} failed:`, error);
+      logger.error(`Re-evaluation for employee ${employeeId} failed`, { error: error });
       failed.push(employeeId);
     }
   }

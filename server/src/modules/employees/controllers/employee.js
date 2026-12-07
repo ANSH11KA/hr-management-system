@@ -91,6 +91,7 @@ import {
   uploadedDocumentMetadata,
   rejectWithCleanup,
 } from "../utils/employeeFileUtils.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 
 
@@ -467,7 +468,7 @@ export const createEmployee = wrap(async (req, res) => {
     // The draft this came from is no longer needed.
     if (draftId && mongoose.isValidObjectId(draftId)) {
       await EmployeeDraft.deleteOne({ _id: draftId }).catch((error) =>
-        console.error("Could not delete the employee draft:", error)
+        logger.error("Could not delete the employee draft", { error: error })
       );
     }
 

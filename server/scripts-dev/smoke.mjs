@@ -1776,6 +1776,28 @@ await check("Permissions", "announcements and policies: everyone reads the publi
 });
 
 // ====================================================================
+// Logging (B7): a request id on every response and in every error body
+// ====================================================================
+await check("Logging", "every response has an X-Request-Id; error bodies carry it; a well-formed incoming id is kept", async () => {
+  const ok = await fetch(`${API}/notifications/preferences`, { headers: { Authorization: `Bearer ${hr}` } });
+  const okId = ok.headers.get("x-request-id") || "";
+  const missing = await fetch(`${API}/no-such-route-${RUN}`, { headers: { Authorization: `Bearer ${hr}` } });
+  const missingBody = await missing.json().catch(() => ({}));
+  const denied = await fetch(`${API}/roles`, { headers: { Authorization: `Bearer ${emp}` } });
+  const deniedBody = await denied.json().catch(() => ({}));
+  const mine = `smoke-${RUN}-abcdef`;
+  const echoed = await fetch(`${API}/notifications/preferences`, { headers: { Authorization: `Bearer ${hr}`, "X-Request-Id": mine } });
+  const pass =
+    /^[\w-]{8,64}$/.test(okId) &&
+    missing.status === 404 &&
+    missingBody.requestId === missing.headers.get("x-request-id") &&
+    denied.status === 403 &&
+    deniedBody.requestId === denied.headers.get("x-request-id") &&
+    echoed.headers.get("x-request-id") === mine;
+  return { pass, detail: `${ok.status} id=${okId.slice(0, 8)}… | 404 body id ${missingBody.requestId ? "yes" : "no"} | 403 body id ${deniedBody.requestId ? "yes" : "no"} | echo ${echoed.headers.get("x-request-id") === mine}` };
+});
+
+// ====================================================================
 // Access control: roles, user access, audit (docs/ACCESS_CONTROL_PLAN.md)
 // ====================================================================
 {

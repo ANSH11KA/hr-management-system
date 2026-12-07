@@ -19,6 +19,7 @@ import {
   isLive,
   needsNotification,
 } from "./announcementRules.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
@@ -111,7 +112,7 @@ export const announceIfDue = async (a, { actorUserId = null, now = new Date() } 
 };
 
 const announceQuietly = (a, user) =>
-  announceIfDue(a, { actorUserId: user?._id }).catch((error) => console.error("Announcement notification failed:", error.message));
+  announceIfDue(a, { actorUserId: user?._id }).catch((error) => logger.error("Announcement notification failed", { error: error }));
 
 // --------------------------------------------------
 // Actions (announcement.manage)

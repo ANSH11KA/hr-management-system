@@ -13,6 +13,7 @@ import { decryptSecret, encryptSecret, hashSecret, maskTail } from "../../../sha
 import { findCompanyOr404 } from "./companyProfileService.js";
 import { writeAudit } from "./companyAuditService.js";
 import { verifyBankAccount } from "./pennyDrop.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // Company bank accounts with maker-checker (spec §4/04, §7).
 //
@@ -636,7 +637,7 @@ export const approveBankAccount = async (companyId, accountId, userId) => {
         await account.save();
       }
     } catch (error) {
-      console.error("Penny drop failed:", error.message);
+      logger.error("Penny drop failed", { error: error });
     }
   }
 

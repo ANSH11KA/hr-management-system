@@ -1,3 +1,5 @@
+import { logger } from "../shared/utils/logger.js";
+
 // Rate limits for the sensitive auth endpoints (used in app.js).
 //
 // The defaults are the production values and must not change without a
@@ -32,7 +34,7 @@ const positiveInt = (raw, max) => {
 };
 
 // { windowMs, login: {...}, invite: {...}, dscReveal: {...}, overridden: [keys] }
-export const rateLimitSettings = (env = process.env, { warn = console.warn } = {}) => {
+export const rateLimitSettings = (env = process.env, { warn = (line) => logger.warn(line) } = {}) => {
   const production = env.NODE_ENV === "production";
   const overridden = [];
 

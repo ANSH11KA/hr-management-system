@@ -12,6 +12,7 @@
 import nodemailer from "nodemailer";
 import { dbNameFromUri } from "../../../config/dbGuard.js";
 import { PROD_DB_NAME } from "../../../config/envTarget.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // a.person@example.com -> a***@example.com (logs never hold full addresses).
 export const maskEmail = (email = "") => {
@@ -19,7 +20,7 @@ export const maskEmail = (email = "") => {
   return domain ? `${local.slice(0, 1)}***@${domain}` : "***";
 };
 
-export const logTransport = (log = console.log) => ({
+export const logTransport = (log = (line) => logger.info(line)) => ({
   name: "log",
   send: async ({ to, subject, text = "" }) => {
     log(`[email:log] to=${maskEmail(to)} subject="${subject}" (${text.length} chars, not sent)`);
@@ -55,7 +56,7 @@ export const transportChoice = (env = process.env) => {
   return { kind: "smtp", reason: "" };
 };
 
-export const createTransport = (env = process.env, { warn = console.warn } = {}) => {
+export const createTransport = (env = process.env, { warn = (line) => logger.warn(line) } = {}) => {
   const choice = transportChoice(env);
   if (choice.reason) warn(`Email: ${choice.reason} Using the log transport.`);
   return choice.kind === "smtp" ? smtpTransport(env) : logTransport();

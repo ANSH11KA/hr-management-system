@@ -11,6 +11,7 @@ import { CATEGORY_KEYS, categoryOf } from "../src/modules/notifications/services
 import { channels, notify, notifyOnce } from "../src/modules/notifications/services/notify.js";
 import { DEFAULT_ROLE_PERMISSIONS } from "../src/modules/users/permissionDefaults.js";
 import { routeSource } from "./helpers/routeSource.js";
+import { logger } from "../src/shared/utils/logger.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const item = (fields = {}) => ({ recipientRole: "user", recipient: oid(), type: "TASK_ASSIGNED", title: "Task", message: "A task", ...fields });
@@ -58,7 +59,7 @@ describe("notify()", () => {
 
   test("a failing channel never undoes or blocks the in-app copy", async () => {
     mock.method(Notification, "insertMany", async (items) => items);
-    mock.method(console, "error", () => {});
+    mock.method(logger, "error", () => {});
     channels.external.push(async () => {
       throw new Error("SMTP down");
     });
