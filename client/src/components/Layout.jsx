@@ -10,7 +10,8 @@ import {
  Scale,
  Settings2,
  KeyRound,
- FileSpreadsheet
+ FileSpreadsheet,
+ IndianRupee
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -70,7 +71,8 @@ const empLinks = [
   ["/leaves", "My Leaves", CalendarDays, ["leave.own.read"]],
   ["/leave-balances", "My Leave Balance", Scale, ["leave.own.read"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
-  ["/my-payroll", "My Payroll", ReceiptText, ["payroll.own.read"]],
+  ["/my-payroll", "My Salary", IndianRupee, ["payroll.own.read"]],
+  ["/my-payslips", "My Payslips", ReceiptText, ["payslip.own.read"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
   ["/my-announcements", "Announcements", Megaphone, ["announcement.read"]],
   ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],

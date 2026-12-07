@@ -24,6 +24,7 @@ import Tasks from "./pages/Tasks";
 import EmployeePolicies from "./pages/EmployeePolicies";
 import Payroll from "./modules/payroll/PayrollPage";
 import MyPayroll from "./pages/MyPayroll";
+import MyPayslips from "./modules/payroll/MyPayslipsPage";
 import Announcements from "./pages/Announcements";
 import MyAnnouncements from "./pages/MyAnnouncements";
 import Policies from "./pages/Policies";
@@ -88,6 +89,9 @@ export default function App() {
               </Route>
               <Route element={<ProtectedRoute permission="payroll.own.read" />}>
                 <Route path="/my-payroll" element={<MyPayroll />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="payslip.own.read" />}>
+                <Route path="/my-payslips" element={<MyPayslips />} />
               </Route>
               {/* Announcements: HR manages (announcement.manage); everyone reads theirs */}
               <Route element={<ProtectedRoute permission="announcement.manage" />}>
