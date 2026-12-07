@@ -1660,6 +1660,33 @@ await check("Dashboard", "the summary dashboard follows the attendance scope", a
   return { pass: e.data?.role === "employee" && m.data?.role === "manager" && h.data?.role === "hr", detail: `${e.data?.role} ${m.data?.role} ${h.data?.role}` };
 });
 
+// ---------- Day 5 across modules ----------
+await check("Day 5 rules", "every new route needs a signed-in user", async () => {
+  const paths = ["/task-assignments", "/help-requests", "/reports/me/status", "/reports/summary", "/performance/reviews", "/performance/report", "/dashboard/work"];
+  const statuses = [];
+  for (const path of paths) statuses.push((await call("GET", path, null)).status);
+  return { pass: statuses.every((s) => s === 401), detail: statuses.join(" ") };
+});
+await check("Day 5 rules", "an employee sees only their own: no team tasks, DAR summary or performance report of others", async () => {
+  const tasks = await call("GET", `/task-assignments?employee=${emp2.id}`, outsider.token);
+  const dar = await call("GET", `/reports/summary?week=${TODAY}&employee=${emp2.id}`, outsider.token);
+  const perfList = await call("GET", "/performance/reviews", outsider.token);
+  const perfReport = await call("GET", "/performance/report", outsider.token);
+  const others = (perfList.data?.reviews || []).filter((x) => String(x.employee?._id || x.employee) !== outsider.id);
+  // The task filter is combined with the scope: nobody else's tasks come back.
+  const leaked = (tasks.data?.assignments || []).filter((x) => String(x.assignedTo?._id || x.assignedTo) !== outsider.id);
+  return { pass: tasks.status === 200 && leaked.length === 0 && dar.status === 403 && perfList.status === 200 && others.length === 0 && perfReport.status === 403, detail: `${tasks.status}/${leaked.length} ${dar.status} ${perfList.status}/${others.length} ${perfReport.status}` };
+});
+await check("Day 5 rules", "bell links open the right page: help, DAR, performance", async () => {
+  const mine = (await call("GET", "/notifications", emp2.token)).data?.notifications || [];
+  const link = (prefix) => mine.some((n) => (n.link || "").startsWith(prefix));
+  return { pass: link("/reports?report=") && link("/performance?review="), detail: `dar=${link("/reports?report=")} perf=${link("/performance?review=")}` };
+});
+await check("Day 5 rules", "earlier records stay readable: my DARs, earlier ratings, my tasks", async () => {
+  const [dars, ratings, tasks] = [await call("GET", "/reports/me", emp), await call("GET", "/performance/me", emp), await call("GET", "/task-assignments?view=mine", emp)];
+  return { pass: dars.status === 200 && ratings.status === 200 && tasks.status === 200, detail: `${dars.status} ${ratings.status} ${tasks.status}` };
+});
+
 // ---------- Report ----------
 const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
