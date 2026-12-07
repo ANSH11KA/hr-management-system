@@ -1629,6 +1629,37 @@ await check("Performance", "earlier ratings: daily entry retired (410), history 
   return { pass: daily.status === 410 && mine.status === 200 && team.status === 200, detail: `${daily.status} ${mine.status} ${team.status}` };
 });
 
+// ---------- Dashboards ----------
+await check("Dashboard", "an employee: own tasks, DAR, hours, help and review; no team or organisation", async () => {
+  const r = await call("GET", "/dashboard/work", emp2.token);
+  const me = r.data?.me;
+  return {
+    pass: r.status === 200 && typeof me?.tasks?.open === "number" && me?.dar?.week?.length === 7 && me?.hours?.days?.length === 7 && me?.help && "open" in (me?.performance || {}) && !r.data.team && !r.data.org,
+    detail: `${r.status} open=${me?.tasks?.open} dar=${me?.dar?.today} team=${Boolean(r.data?.team)} org=${Boolean(r.data?.org)}`,
+  };
+});
+await check("Dashboard", "a manager: the team without themselves, overdue, DAR status, productivity, reviews", async () => {
+  const r = await call("GET", "/dashboard/work", mgr.token);
+  const t = r.data?.team;
+  const names = (t?.productivity?.rows || []).map((x) => x.employee._id);
+  return {
+    pass: r.status === 200 && t?.size >= 2 && names.includes(emp2.id) && !names.includes(mgr.id) && typeof t?.tasks?.overdue === "number" && t?.dar?.yesterday && t?.help && t?.performance?.byStatus && !r.data.org,
+    detail: `${r.status} size=${t?.size} overdue=${t?.tasks?.overdue} perf=${JSON.stringify(t?.performance?.byStatus)}`,
+  };
+});
+await check("Dashboard", "HR: organisation statistics, productivity by department, pending reviews, team comparison", async () => {
+  const r = await call("GET", "/dashboard/work", hr);
+  const o = r.data?.org;
+  return {
+    pass: r.status === 200 && o?.size > 0 && typeof o?.tasks?.completedThisMonth === "number" && Array.isArray(o?.productivity?.departments) && typeof o?.performance?.awaitingHr === "number" && Array.isArray(o?.performance?.comparison?.departments) && typeof o?.pending?.leaves === "number",
+    detail: `${r.status} size=${o?.size} depts=${o?.productivity?.departments?.length} awaitingHr=${o?.performance?.awaitingHr}`,
+  };
+});
+await check("Dashboard", "the summary dashboard follows the attendance scope", async () => {
+  const [e, m, h] = [await call("GET", "/dashboard", emp2.token), await call("GET", "/dashboard", mgr.token), await call("GET", "/dashboard", hr)];
+  return { pass: e.data?.role === "employee" && m.data?.role === "manager" && h.data?.role === "hr", detail: `${e.data?.role} ${m.data?.role} ${h.data?.role}` };
+});
+
 // ---------- Report ----------
 const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];

@@ -39,7 +39,7 @@ import * as employeeTransfer from "../modules/organization/controllers/employeeT
 import { requireAnyPermission, requirePermission } from "../middleware/permission.js";
 
 import { policyUpload } from "../middleware/policyUpload.js";
-import { dashboard } from "../modules/dashboard/controllers/dashboard.js";
+import { dashboard, workDashboard } from "../modules/dashboard/controllers/dashboard.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
 
 const r = Router();
@@ -1191,5 +1191,8 @@ r.get(
   requireManagerProfile,
   dashboard
 );
+// Tasks, DARs, hours, help, productivity and reviews; each widget follows
+// its own module's permissions and scope.
+r.get("/dashboard/work", protect, requirePermission("dashboard.read"), workDashboard);
 
 export default r;
