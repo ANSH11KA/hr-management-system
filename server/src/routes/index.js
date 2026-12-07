@@ -318,6 +318,11 @@ const progressTasks = requirePermission("task_assignment.progress");
 r.post("/task-assignments", protect, requireAnyPermission("task_assignment.create"), taskAssignment.createAssignment);
 r.get("/task-assignments", protect, readTasks, taskAssignment.listAssignments);
 
+// Edit (title, description, priority, dates) and reopen a completed task:
+// the assigner only; a completed task can't be edited
+r.patch("/task-assignments/:id", protect, requireAnyPermission("task_assignment.create"), taskAssignment.editAssignment);
+r.patch("/task-assignments/:id/reopen", protect, requireAnyPermission("task_assignment.create"), taskAssignment.reopenAssignment);
+
 // Progress and breakdown: the assignee or a helper
 r.patch("/task-assignments/:id/progress", protect, progressTasks, requireEmployeeProfile, taskAssignment.updateProgress);
 r.put("/task-assignments/:id/breakdown", protect, progressTasks, requireEmployeeProfile, taskAssignment.saveBreakdown);

@@ -121,21 +121,51 @@ const breakdownStepSchema = new mongoose.Schema(
 );
 
 
+// The task's history. Older entries have only actor (Employee), action and
+// details; newer ones also name the user (HR accounts may have no
+// employee profile) and, for status changes, from and to.
+export const TASK_ACTIONS = Object.freeze([
+  "progress_updated",
+  "breakdown_updated",
+  "created",
+  "edited",
+  "status_changed",
+  "reopened",
+  "helper_added",
+  "comment_added",
+  "attachment_added",
+  "attachment_removed",
+  "deactivated",
+]);
+
 const taskActivitySchema = new mongoose.Schema(
   {
     actor: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Employee",
-      required: true,
+      default: null,
+    },
+
+    actorUser: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
     },
 
     action: {
       type: String,
-      enum: [
-        "progress_updated",
-        "breakdown_updated",
-      ],
+      enum: TASK_ACTIONS,
       required: true,
+    },
+
+    fromStatus: {
+      type: String,
+      default: null,
+    },
+
+    toStatus: {
+      type: String,
+      default: null,
     },
 
     details: {
@@ -188,11 +218,26 @@ const taskAssignmentSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
-     isSelfAssigned: {
-  type: Boolean,
-  default: false,
-  index: true,
-},
+    isSelfAssigned: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+
+    // Who assigned it: "self", "manager" (from a team scope) or "hr"
+    // (organisation scope). null on tasks created before this field.
+    assignedByKind: {
+      type: String,
+      enum: ["self", "manager", "hr", null],
+      default: null,
+    },
+
+    // YYYY-MM-DD (IST). null on tasks created before this field.
+    startDate: {
+      type: String,
+      default: null,
+      match: /^\d{4}-\d{2}-\d{2}$/,
+    },
 
 helpers: [
   {

@@ -7,12 +7,24 @@ import mongoose from "mongoose";
 
 import {
   assertCanDeactivateTask,
+  assertCanEdit,
+  assertCanReopen,
   assertCanReviewTask,
+  assignedByKindFor,
   checkAssignee,
+  checkStatusChange,
+  checkTaskDates,
   isSelfAssignment,
+  planProgressUpdate,
   visibleTasksFilter,
 } from "../src/modules/tasks/services/taskAssignmentRules.js";
-import { createAssignment, listAssignments } from "../src/modules/tasks/controllers/taskAssignment.js";
+import {
+  createAssignment,
+  editAssignment,
+  listAssignments,
+  reopenAssignment,
+  updateProgress,
+} from "../src/modules/tasks/controllers/taskAssignment.js";
 import TaskAssignment from "../src/modules/tasks/models/TaskAssignment.js";
 import Employee from "../src/modules/employees/models/Employee.js";
 import { DEFAULT_ROLE_PERMISSIONS } from "../src/modules/users/permissionDefaults.js";
@@ -218,5 +230,146 @@ describe("task assignment controller", () => {
     assert.deepEqual(filters[1].$or[0].assignedTo.$in.map(String).sort(), [me._id, report._id].map(String).sort());
     assert.equal(filters[2].$or, undefined);
     assert.equal(filters[2].isActive, true);
+  });
+});
+
+describe("task status, edit and reopen", () => {
+  afterEach(() => mock.restoreAll());
+
+  test("allowed status changes; a completed task is locked", () => {
+    assert.equal(checkStatusChange("Pending", "In Progress"), true);
+    assert.equal(checkStatusChange("In Progress", "In Progress"), false);
+    assert.equal(checkStatusChange("On Hold", "Completed"), true);
+    assert.throws(() => checkStatusChange("In Progress", "Pending"), /can't go from In Progress to Pending/);
+    assert.throws(() => checkStatusChange("Completed", "In Progress"), /can reopen it/);
+  });
+
+  test("progress update keeps status and progress consistent", () => {
+    assert.deepEqual(
+      { ...planProgressUpdate({ status: "Pending", progress: 0 }, { status: "In Progress", progress: 40 }), completedAt: null },
+      { status: "In Progress", progress: 40, statusChanged: true, completedAt: null }
+    );
+    const done = planProgressUpdate({ status: "In Progress", progress: 40 }, { status: "Completed" });
+    assert.equal(done.progress, 100);
+    assert.ok(done.completedAt instanceof Date);
+    assert.throws(() => planProgressUpdate({ status: "In Progress", progress: 40 }, { progress: 100 }), /Completed when progress reaches 100/);
+    assert.throws(() => planProgressUpdate({ status: "Completed", progress: 100 }, { progress: 50 }), /can reopen it/);
+  });
+
+  test("assigned by: self, manager (team scope) or HR (organisation scope)", () => {
+    assert.equal(assignedByKindFor({ isSelfAssigned: true, level: "org" }), "self");
+    assert.equal(assignedByKindFor({ isSelfAssigned: false, level: "team" }), "manager");
+    assert.equal(assignedByKindFor({ isSelfAssigned: false, level: "org" }), "hr");
+  });
+
+  test("dates: the start can't be after the due date", () => {
+    assert.doesNotThrow(() => checkTaskDates({ startDate: "2026-12-01", due: "2026-12-01" }));
+    assert.throws(() => checkTaskDates({ startDate: "2026-12-02", due: "2026-12-01" }), /Start date/);
+  });
+
+  test("only the assigner edits (not once completed) and reopens", () => {
+    const assigner = { _id: id() };
+    const other = { _id: id() };
+    assert.doesNotThrow(() => assertCanEdit({ status: "In Progress", assignedBy: assigner._id }, assigner));
+    assert.throws(() => assertCanEdit({ status: "In Progress", assignedBy: assigner._id }, other), (e) => e.status === 403);
+    assert.throws(() => assertCanEdit({ status: "Completed", assignedBy: assigner._id }, assigner), /Reopen it first/);
+    assert.doesNotThrow(() => assertCanReopen({ status: "Completed", assignedBy: assigner._id }, assigner));
+    assert.throws(() => assertCanReopen({ status: "Completed", assignedBy: assigner._id }, other), /Only the person who assigned/);
+    assert.throws(() => assertCanReopen({ status: "On Hold", assignedBy: assigner._id }, assigner), /Only a completed task/);
+  });
+
+  // A stored task with save() and a history list.
+  const storedTask = (fields) => {
+    const doc = { _id: id(), activityHistory: [], saved: 0, ...fields };
+    doc.save = async () => {
+      doc.saved += 1;
+      return doc;
+    };
+    return doc;
+  };
+
+  test("a status change is recorded with from and to", async () => {
+    const me = { _id: id() };
+    const doc = storedTask({ status: "Pending", progress: 0, assignedTo: me._id });
+    mock.method(TaskAssignment, "findOne", async () => doc);
+    mock.method(TaskAssignment, "findById", () => chain(doc));
+    const out = await run(updateProgress, { params: { id: String(doc._id) }, body: { status: "In Progress", progress: 30 }, user: { _id: id() }, employee: me });
+    assert.equal(out.status, 200);
+    const change = doc.activityHistory.find((h) => h.action === "status_changed");
+    assert.deepEqual([change.fromStatus, change.toStatus], ["Pending", "In Progress"]);
+    assert.ok(doc.activityHistory.some((h) => h.action === "progress_updated"));
+  });
+
+  test("editing a completed task is refused; the assigner reopens it with a reason", async () => {
+    const assigner = { _id: id() };
+    const doc = storedTask({ status: "Completed", progress: 100, assignedBy: assigner._id, dueDate: new Date("2026-12-31"), completedAt: new Date() });
+    mock.method(TaskAssignment, "findOne", async () => doc);
+    mock.method(TaskAssignment, "findById", () => chain(doc));
+    const params = { id: String(doc._id) };
+
+    const edit = await run(editAssignment, { params, body: { title: "New" }, user: assigner, employee: null });
+    assert.equal(edit.status, 400);
+    assert.match(edit.body.message, /Reopen it first/);
+
+    const notAssigner = await run(reopenAssignment, { params, body: { reason: "Missed a part" }, user: { _id: id() }, employee: null });
+    assert.equal(notAssigner.status, 403);
+
+    const noReason = await run(reopenAssignment, { params, body: {}, user: assigner, employee: null });
+    assert.equal(noReason.status, 400);
+
+    const reopened = await run(reopenAssignment, { params, body: { reason: "Missed a part" }, user: assigner, employee: null });
+    assert.equal(reopened.status, 200);
+    assert.equal(doc.status, "In Progress");
+    assert.equal(doc.progress, 99);
+    assert.equal(doc.completedAt, null);
+    const entry = doc.activityHistory.at(-1);
+    assert.deepEqual([entry.action, entry.fromStatus, entry.toStatus, entry.details], ["reopened", "Completed", "In Progress", "Missed a part"]);
+  });
+
+  test("editing an older task without a start date needs one", async () => {
+    const assigner = { _id: id() };
+    const doc = storedTask({ status: "Pending", progress: 0, assignedBy: assigner._id, startDate: null, dueDate: new Date("2026-12-31"), title: "Old" });
+    mock.method(TaskAssignment, "findOne", async () => doc);
+    mock.method(TaskAssignment, "findById", () => chain(doc));
+    const params = { id: String(doc._id) };
+
+    const missing = await run(editAssignment, { params, body: { title: "Renamed" }, user: assigner, employee: null });
+    assert.equal(missing.status, 400);
+    assert.match(missing.body.message, /Start date is required/);
+
+    const ok = await run(editAssignment, { params, body: { title: "Renamed", startDate: "2026-12-01", priority: "Urgent" }, user: assigner, employee: null });
+    assert.equal(ok.status, 200);
+    assert.equal(doc.title, "Renamed");
+    assert.equal(doc.priority, "Urgent");
+    assert.equal(doc.startDate, "2026-12-01");
+    assert.match(doc.activityHistory.at(-1).details, /title/);
+  });
+
+  test("a new task records who created it and its start date", async () => {
+    const me = { _id: id(), employmentStatus: "active" };
+    const created = [];
+    mock.method(TaskAssignment, "create", async (doc) => {
+      created.push(doc);
+      return { _id: id(), ...doc };
+    });
+    mock.method(TaskAssignment, "findById", () => chain({}));
+    const out = await run(createAssignment, {
+      body: { title: "Plan", dueDate: "2026-12-31", startDate: "2026-12-10" },
+      user: { _id: id() },
+      employee: me,
+      permissions: DEFAULT_ROLE_PERMISSIONS.employee,
+    });
+    assert.equal(out.status, 201);
+    assert.equal(created[0].assignedByKind, "self");
+    assert.equal(created[0].startDate, "2026-12-10");
+    assert.equal(created[0].activityHistory[0].action, "created");
+
+    const bad = await run(createAssignment, {
+      body: { title: "Plan", dueDate: "2026-12-01", startDate: "2026-12-10" },
+      user: { _id: id() },
+      employee: me,
+      permissions: DEFAULT_ROLE_PERMISSIONS.employee,
+    });
+    assert.equal(bad.status, 400);
   });
 });

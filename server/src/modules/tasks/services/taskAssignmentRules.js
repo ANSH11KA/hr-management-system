@@ -35,6 +35,65 @@ export const checkAssignee = ({ level, me, target, reportIds = [] }) => {
   throw fail(403, "You can assign tasks only to yourself");
 };
 
+export const TASK_STATUSES = Object.freeze(["Pending", "In Progress", "Completed", "On Hold"]);
+export const TASK_PRIORITIES = Object.freeze(["Low", "Medium", "High", "Urgent"]);
+
+// Which status can follow which. A completed task is locked: only its
+// assigner can reopen it (back to In Progress).
+export const STATUS_FLOW = Object.freeze({
+  Pending: Object.freeze(["In Progress", "On Hold", "Completed"]),
+  "In Progress": Object.freeze(["On Hold", "Completed"]),
+  "On Hold": Object.freeze(["In Progress", "Completed"]),
+  Completed: Object.freeze([]),
+});
+
+export const COMPLETED_LOCKED = "A completed task can't be changed. The person who assigned it can reopen it.";
+
+// true when the status changes; throws when the change isn't allowed.
+export const checkStatusChange = (from, to) => {
+  if (from === "Completed") throw fail(400, COMPLETED_LOCKED);
+  if (from === to) return false;
+  if (!STATUS_FLOW[from]?.includes(to)) throw fail(400, `A task can't go from ${from} to ${to}.`);
+  return true;
+};
+
+// The assignee's or a helper's update of status and progress. Returns the
+// new status and progress, whether the status changed, and completedAt.
+export const planProgressUpdate = (current, { status, progress } = {}) => {
+  if (current.status === "Completed") throw fail(400, COMPLETED_LOCKED);
+  const to = status ?? current.status;
+  const statusChanged = checkStatusChange(current.status, to);
+  let nextProgress = progress ?? current.progress ?? 0;
+  if (to === "Completed") nextProgress = 100;
+  else if (nextProgress === 100) throw fail(400, "Set task status to Completed when progress reaches 100%");
+  return { status: to, progress: nextProgress, statusChanged, completedAt: to === "Completed" ? new Date() : null };
+};
+
+// "self", "hr" (organisation scope) or "manager" (team scope).
+export const assignedByKindFor = ({ isSelfAssigned, level }) => {
+  if (isSelfAssigned) return "self";
+  return level === "org" ? "hr" : "manager";
+};
+
+export const isAssigner = (assignment, user) => sameId(assignment.assignedBy?._id ?? assignment.assignedBy, user?._id);
+
+// Editing title, description, priority and dates: the assigner, and only
+// while the task isn't completed.
+export const assertCanEdit = (assignment, user) => {
+  if (assignment.status === "Completed") throw fail(400, "A completed task can't be edited. Reopen it first.");
+  if (!isAssigner(assignment, user)) throw fail(403, "Only the person who assigned this task can edit it.");
+};
+
+export const assertCanReopen = (assignment, user) => {
+  if (assignment.status !== "Completed") throw fail(400, "Only a completed task can be reopened.");
+  if (!isAssigner(assignment, user)) throw fail(403, "Only the person who assigned this task can reopen it.");
+};
+
+// startDate and due (YYYY-MM-DD): the start can't be after the due date.
+export const checkTaskDates = ({ startDate, due }) => {
+  if (startDate && due && startDate > due) throw fail(400, "Start date can't be after the due date.");
+};
+
 // The Mongo filter for the tasks a user can see. employeeIds from
 // scopedEmployeeIds (null = everyone); helper tasks are always visible.
 export const visibleTasksFilter = ({ employeeIds, employee }) => {
