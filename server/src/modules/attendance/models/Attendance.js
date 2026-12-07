@@ -101,6 +101,14 @@ const attendanceSchema = new mongoose.Schema(
       default: false,
     },
 
+    // Minutes the check-out was before the shift's end (0 when not early;
+    // the "left_early" flag is set when above 0).
+    earlyDepartureMinutes: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     // Shift in force at check-in, and a copy of its rules, so editing the
     // shift later doesn't change how this day was judged. Records from
     // before shifts existed have neither (the built-in default applies).
@@ -119,6 +127,8 @@ const attendanceSchema = new mongoose.Schema(
     //   missed_punch       never checked out (set by the missed-punch job)
     //   worked_on_off_day  checked in on a weekly off, holiday or approved
     //                      full-day leave; offDayReason says which
+    //   full_day_approved  Half day raised to Full day by HR
+    //   left_early         checked out before the shift's end
     flags: {
       type: [{ type: String, enum: ATTENDANCE_FLAGS }],
       default: [],

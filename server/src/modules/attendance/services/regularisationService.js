@@ -289,6 +289,8 @@ export const reviewRegularisation = async (id, body, user, reviewerEmployee) => 
           checkOutAt: request.checkOutAt,
           shift,
           offDay: offDayReason(calendar, request.date, leave),
+          date: request.date,
+          leave,
         });
 
         request.previous = record

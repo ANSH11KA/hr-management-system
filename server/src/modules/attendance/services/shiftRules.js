@@ -48,6 +48,27 @@ export const statusForMinutes = (workingMinutes, shift = DEFAULT_SHIFT) => {
 
 export const maxBreakOf = (shift = DEFAULT_SHIFT) => Number(shift.maxBreakMinutes ?? DEFAULT_SHIFT.maxBreakMinutes);
 
+// When the shift worked on business date `date` ends (a night shift: the
+// next morning).
+export const shiftEndAt = (date, shift = DEFAULT_SHIFT) => {
+  const endTime = toMinutes(shift?.endTime) === null ? DEFAULT_SHIFT.endTime : shift.endTime;
+  const endDate = shift?.isNightShift ? addDays(date, 1) : date;
+  return new Date(`${endDate}T${endTime}:00+05:30`);
+};
+
+// Early departure (Attendance.flags "left_early"): how many minutes
+// before the end of the shift of `date` the check-out was; 0 when not
+// early. Like lateness it doesn't apply on an off day (weekly off,
+// holiday, full-day leave), nor with approved second-half leave, when the
+// afternoon is leave.
+//   leave: the day's approved leave (attendanceDays.leaveDaysByDate entry)
+export const earlyDepartureMinutes = ({ date, checkOutAt, shift = DEFAULT_SHIFT, offDay = null, leave = null }) => {
+  if (!checkOutAt || offDay) return 0;
+  if (leave?.dayType === "FullDay") return 0;
+  if (leave?.dayType === "HalfDay" && leave.halfDaySession === "SecondHalf") return 0;
+  return Math.max(Math.floor((shiftEndAt(date, shift) - new Date(checkOutAt)) / 60000), 0);
+};
+
 // Night shifts (isNightShift: the shift ends the next day). An attendance
 // record is dated by the day its shift started, so a night shift's
 // check-out, and a check-in after midnight, fall on the next calendar day.

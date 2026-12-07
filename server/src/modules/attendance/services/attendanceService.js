@@ -18,10 +18,12 @@ import {
   missingDayStatus,
   missingDays,
   offDayReason,
+  withFlag,
 } from "./attendanceDays.js";
 import {
   DEFAULT_SHIFT,
   currentRecord,
+  earlyDepartureMinutes,
   isLateCheckIn,
   loadShiftForEmployee,
   maxBreakOf,
@@ -597,18 +599,33 @@ export const checkOutService = async (employeeId) => {
     shiftOf(record)
   );
 
+  // Early departure: before the shift's end, unless the day is off or
+  // the afternoon is approved leave (shiftRules.earlyDepartureMinutes).
+  const earlyMinutes = earlyDepartureMinutes({
+    date: record.date,
+    checkOutAt,
+    shift: shiftOf(record),
+    offDay: record.offDayReason || null,
+    leave: await approvedLeaveOn(employeeId, record.date),
+  });
+  record.earlyDepartureMinutes = earlyMinutes;
+  record.flags = withFlag(record.flags, "left_early", earlyMinutes > 0);
+
   await record.save();
 
   return {
     statusCode: 200,
     data: {
-      message: "Check-out successful.",
+      message: earlyMinutes > 0
+        ? `Check-out successful. You left ${earlyMinutes} minutes before your shift ends, so the day is marked as an early departure.`
+        : "Check-out successful.",
       record,
       attendanceSummary: {
         totalMinutes: record.totalMinutes,
         lunchMinutes: record.lunchMinutes,
         workingMinutes: record.workingMinutes,
         isLate: record.isLate,
+        earlyDepartureMinutes: earlyMinutes,
         status: record.status,
       },
     },
@@ -697,6 +714,11 @@ export const myHistoryService = async (employee, month) => {
     if (record.isLate) {
       summary.LateArrival =
         (summary.LateArrival || 0) + 1;
+    }
+
+    if (record.flags?.includes("left_early")) {
+      summary.EarlyDeparture =
+        (summary.EarlyDeparture || 0) + 1;
     }
   }
 

@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_SHIFT,
   NIGHT_CHECKOUT_WINDOW_MINUTES,
+  earlyDepartureMinutes,
+  shiftEndAt,
   currentRecord,
   shiftDayOf,
   isLateCheckIn,
@@ -229,5 +231,43 @@ describe("night shifts", () => {
     // Records from before shifts existed have no snapshot.
     assert.equal(currentRecord([{ date: "2026-12-07", checkInAt: at("2026-12-07", "09:30") }], at("2026-12-08", "01:00")), null);
     assert.equal(currentRecord([], at("2026-12-08", "01:00")), null);
+  });
+});
+
+describe("early departure", () => {
+  const at = (date, time) => new Date(`${date}T${time}:00+05:30`);
+  const date = "2026-12-07";
+
+  test("a day shift ends on its own date; a night shift the next morning", () => {
+    assert.equal(shiftEndAt(date, DEFAULT_SHIFT).toISOString(), at(date, "18:30").toISOString());
+    const night = shift({ startTime: "22:00", endTime: "06:00", isNightShift: true });
+    assert.equal(shiftEndAt(date, night).toISOString(), at("2026-12-08", "06:00").toISOString());
+  });
+
+  test("minutes before the shift's end; none at or after it", () => {
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at(date, "17:30"), shift: DEFAULT_SHIFT }), 60);
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at(date, "18:30"), shift: DEFAULT_SHIFT }), 0);
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at(date, "20:00"), shift: DEFAULT_SHIFT }), 0);
+    // Seconds don't make a minute.
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: new Date(at(date, "18:30") - 30000), shift: DEFAULT_SHIFT }), 0);
+  });
+
+  test("by the shift: night shift checked out at 05:00 is an hour early", () => {
+    const night = shift({ startTime: "22:00", endTime: "06:00", isNightShift: true });
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at("2026-12-08", "05:00"), shift: night }), 60);
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: at("2026-12-08", "06:10"), shift: night }), 0);
+  });
+
+  test("not on an off day, full-day leave or second-half leave", () => {
+    const base = { date, checkOutAt: at(date, "13:00"), shift: DEFAULT_SHIFT };
+    assert.equal(earlyDepartureMinutes({ ...base, offDay: "holiday" }), 0);
+    assert.equal(earlyDepartureMinutes({ ...base, leave: { dayType: "FullDay" } }), 0);
+    assert.equal(earlyDepartureMinutes({ ...base, leave: { dayType: "HalfDay", halfDaySession: "SecondHalf" } }), 0);
+    // First-half leave: the afternoon is work, so leaving at 13:00 is early.
+    assert.equal(earlyDepartureMinutes({ ...base, leave: { dayType: "HalfDay", halfDaySession: "FirstHalf" } }), 330);
+  });
+
+  test("no check-out, nothing to judge", () => {
+    assert.equal(earlyDepartureMinutes({ date, checkOutAt: null, shift: DEFAULT_SHIFT }), 0);
   });
 });

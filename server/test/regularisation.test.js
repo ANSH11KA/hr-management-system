@@ -178,3 +178,38 @@ describe("canReviewRequest (what the review list shows)", () => {
     assert.equal(canReviewRequest({ type: "times", employee: "e" }, { isHr: false, reviewerEmployeeId: "m", subordinateIds: ["e"] }), true);
   });
 });
+
+describe("regularisedFields: early departure", () => {
+  const at = (time, date = "2026-12-09") => istInstant(date, time);
+
+  test("a check-out before the shift's end is flagged with the minutes", () => {
+    const fields = regularisedFields({ checkInAt: at("09:30"), checkOutAt: at("17:00"), shift: DEFAULT_SHIFT });
+    assert.equal(fields.earlyDepartureMinutes, 90);
+    assert.deepEqual(fields.flags, ["left_early"]);
+  });
+
+  test("corrected to a full day, the flag goes", () => {
+    const record = { flags: ["left_early", "missed_punch"], earlyDepartureMinutes: 90 };
+    const fields = regularisedFields({ record, checkInAt: at("09:30"), checkOutAt: at("18:45"), shift: DEFAULT_SHIFT });
+    assert.equal(fields.earlyDepartureMinutes, 0);
+    assert.deepEqual(fields.flags, []);
+  });
+
+  test("second-half leave and off days aren't early", () => {
+    const leave = { dayType: "HalfDay", halfDaySession: "SecondHalf" };
+    assert.deepEqual(regularisedFields({ checkInAt: at("09:30"), checkOutAt: at("14:00"), shift: DEFAULT_SHIFT, leave }).flags, []);
+    const offDay = regularisedFields({ checkInAt: at("09:30"), checkOutAt: at("14:00"), shift: DEFAULT_SHIFT, offDay: "weekly_off" });
+    assert.deepEqual(offDay.flags, ["worked_on_off_day"]);
+  });
+
+  test("a night shift is judged by its date, not the check-out's", () => {
+    const night = { ...DEFAULT_SHIFT, startTime: "22:00", endTime: "06:00", isNightShift: true };
+    const fields = regularisedFields({
+      checkInAt: at("22:00"),
+      checkOutAt: at("05:30", "2026-12-10"),
+      shift: night,
+      date: "2026-12-09",
+    });
+    assert.equal(fields.earlyDepartureMinutes, 30);
+  });
+});

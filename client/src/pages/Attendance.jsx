@@ -270,6 +270,15 @@ function RecordNotes({ record }) {
     notes.push({ key: "missed", tone: "bg-rose-50 text-rose-700", text: "Missed punch" });
   }
 
+  if (hasFlag(record, "left_early")) {
+    const minutes = Number(record.earlyDepartureMinutes) || 0;
+    notes.push({
+      key: "early",
+      tone: "bg-amber-50 text-amber-700",
+      text: minutes ? `Left ${minutes} min early` : "Left early",
+    });
+  }
+
   if (hasFlag(record, "full_day_approved")) {
     notes.push({ key: "full-day", tone: "bg-emerald-50 text-emerald-700", text: "Full day approved by HR" });
   }
