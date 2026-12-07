@@ -132,6 +132,7 @@ export const TASK_ACTIONS = Object.freeze([
   "status_changed",
   "reopened",
   "helper_added",
+  "helper_removed",
   "comment_added",
   "attachment_added",
   "attachment_removed",

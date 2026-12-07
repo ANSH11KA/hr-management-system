@@ -15,13 +15,19 @@ import {
   checkStatusChange,
   checkTaskDates,
   isSelfAssignment,
+  assertCanAddHelper,
+  assertCanRemoveHelper,
+  isOverdue,
+  pageOf,
   planProgressUpdate,
+  taskListFilter,
   visibleTasksFilter,
 } from "../src/modules/tasks/services/taskAssignmentRules.js";
 import {
   createAssignment,
   editAssignment,
   listAssignments,
+  addHelper,
   reopenAssignment,
   updateProgress,
 } from "../src/modules/tasks/controllers/taskAssignment.js";
@@ -36,6 +42,8 @@ const chain = (value) => {
     populate: () => q,
     select: () => q,
     sort: () => q,
+    skip: () => q,
+    limit: () => q,
     lean: () => q,
     session: () => q,
     then: (res, rej) => Promise.resolve(value).then(res, rej),
@@ -219,6 +227,7 @@ describe("task assignment controller", () => {
       filters.push(filter);
       return chain([]);
     });
+    mock.method(TaskAssignment, "countDocuments", async () => 0);
     stubReports([{ _id: report._id }]);
 
     await run(listAssignments, { query: {}, user, employee: me, permissions: DEFAULT_ROLE_PERMISSIONS.employee });
@@ -371,5 +380,106 @@ describe("task status, edit and reopen", () => {
       permissions: DEFAULT_ROLE_PERMISSIONS.employee,
     });
     assert.equal(bad.status, 400);
+  });
+});
+describe("helpers, filters and overdue", () => {
+  afterEach(() => mock.restoreAll());
+
+  const assigner = { _id: id() };
+  const assignee = id();
+  const task = { status: "In Progress", assignedBy: assigner._id, assignedTo: assignee, helpers: [] };
+  const person = (_id = id()) => ({ _id, employmentStatus: "active" });
+
+  test("the assigner adds a helper from their own scope", () => {
+    const report = person();
+    assert.doesNotThrow(() => assertCanAddHelper({ assignment: task, user: assigner, level: "team", reportIds: [report._id], helper: report }));
+    assert.doesNotThrow(() => assertCanAddHelper({ assignment: task, user: assigner, level: "org", helper: person() }));
+    assert.throws(() => assertCanAddHelper({ assignment: task, user: assigner, level: "team", reportIds: [], helper: person() }), /help request/);
+    assert.throws(() => assertCanAddHelper({ assignment: task, user: { _id: id() }, level: "org", helper: report }), /Only the person who assigned/);
+    assert.throws(() => assertCanAddHelper({ assignment: task, user: assigner, level: "org", helper: person(assignee) }), /assignee can't also be a helper/);
+    assert.throws(
+      () => assertCanAddHelper({ assignment: { ...task, helpers: [{ employee: report._id }] }, user: assigner, level: "org", helper: report }),
+      (e) => e.status === 409
+    );
+    assert.throws(() => assertCanAddHelper({ assignment: { ...task, status: "Completed" }, user: assigner, level: "org", helper: report }), /completed task/);
+  });
+
+  test("the assigner removes a helper", () => {
+    const h = id();
+    assert.doesNotThrow(() => assertCanRemoveHelper({ assignment: { ...task, helpers: [{ employee: h }] }, user: assigner, helperId: String(h) }));
+    assert.throws(() => assertCanRemoveHelper({ assignment: task, user: assigner, helperId: String(h) }), (e) => e.status === 404);
+  });
+
+  test("overdue: due before today in IST and not completed", () => {
+    const today = "2026-12-07";
+    assert.equal(isOverdue({ status: "Pending", dueDate: new Date("2026-12-06") }, today), true);
+    assert.equal(isOverdue({ status: "Pending", dueDate: new Date("2026-12-07") }, today), false);
+    // An older task due late on the 6th UTC is the 7th in IST.
+    assert.equal(isOverdue({ status: "Pending", dueDate: new Date("2026-12-06T20:00:00Z") }, today), false);
+    assert.equal(isOverdue({ status: "Completed", dueDate: new Date("2026-12-01") }, today), false);
+  });
+
+  test("list filters", () => {
+    const me = { _id: id() };
+    const user = { _id: id() };
+    const today = "2026-12-07";
+    assert.deepEqual(taskListFilter({ query: { priority: "High", status: "On Hold" }, today }), { priority: "High", status: "On Hold" });
+    const overdue = taskListFilter({ query: { overdue: "true" }, today });
+    assert.deepEqual(overdue.status, { $ne: "Completed" });
+    assert.equal(overdue.dueDate.$lt.toISOString(), "2026-12-06T18:30:00.000Z");
+    assert.throws(() => taskListFilter({ query: { overdue: "true", status: "Completed" }, today }), /never overdue/);
+    const team = [id(), id()];
+    assert.deepEqual(taskListFilter({ query: { employee: "e1" }, today, teamIds: team }).$and, [{ assignedTo: "e1" }, { assignedTo: { $in: team } }]);
+    assert.deepEqual(taskListFilter({ query: { view: "helping" }, today, employee: me }).$and, [{ "helpers.employee": me._id }]);
+    assert.deepEqual(taskListFilter({ query: { view: "assigned" }, today, user }).$and, [{ assignedBy: user._id }]);
+    assert.throws(() => taskListFilter({ query: { priority: "Critical" }, today }), /priority/);
+    assert.throws(() => taskListFilter({ query: { view: "all" }, today }), /View must be/);
+  });
+
+  test("paging", () => {
+    assert.deepEqual(pageOf({}), { page: 1, limit: 500, skip: 0 });
+    assert.deepEqual(pageOf({ page: "3", limit: "20" }), { page: 3, limit: 20, skip: 40 });
+    assert.throws(() => pageOf({ page: "0" }), /Page/);
+    assert.throws(() => pageOf({ limit: "501" }), /Limit/);
+  });
+
+  test("the list combines scope and filters", async () => {
+    const me = { _id: id() };
+    const seen = [];
+    mock.method(TaskAssignment, "find", (filter) => {
+      seen.push(filter);
+      return chain([]);
+    });
+    mock.method(TaskAssignment, "countDocuments", async () => 7);
+    const out = await run(listAssignments, {
+      query: { priority: "Urgent", overdue: "true", limit: "10" },
+      user: { _id: id() },
+      employee: me,
+      permissions: DEFAULT_ROLE_PERMISSIONS.employee,
+    });
+    assert.equal(out.status, 200);
+    assert.equal(out.body.total, 7);
+    assert.equal(out.body.limit, 10);
+    assert.equal(seen[0].priority, "Urgent");
+    assert.ok(seen[0].$or, "scope kept");
+    assert.ok(seen[0].dueDate.$lt instanceof Date);
+  });
+
+  test("adding a helper is recorded in the history", async () => {
+    const helper = person();
+    const doc = { _id: id(), ...task, helpers: [], activityHistory: [], save: async () => doc };
+    mock.method(TaskAssignment, "findOne", async () => doc);
+    mock.method(TaskAssignment, "findById", () => chain(doc));
+    mock.method(Employee, "findById", async () => helper);
+    const out = await run(addHelper, {
+      params: { id: String(doc._id) },
+      body: { employeeId: String(helper._id) },
+      user: assigner,
+      employee: null,
+      permissions: DEFAULT_ROLE_PERMISSIONS.hr,
+    });
+    assert.equal(out.status, 201);
+    assert.equal(String(doc.helpers[0].employee), String(helper._id));
+    assert.equal(doc.activityHistory.at(-1).action, "helper_added");
   });
 });

@@ -323,6 +323,9 @@ r.get("/task-assignments", protect, readTasks, taskAssignment.listAssignments);
 // the assigner only; a completed task can't be edited
 r.patch("/task-assignments/:id", protect, requireAnyPermission("task_assignment.create"), taskAssignment.editAssignment);
 r.patch("/task-assignments/:id/reopen", protect, requireAnyPermission("task_assignment.create"), taskAssignment.reopenAssignment);
+// Helpers added or removed directly by the assigner (people in their scope)
+r.post("/task-assignments/:id/helpers", protect, requireAnyPermission("task_assignment.create"), taskAssignment.addHelper);
+r.delete("/task-assignments/:id/helpers/:employeeId", protect, requireAnyPermission("task_assignment.create"), taskAssignment.removeHelper);
 
 // One task with its history, comments and files (anyone who can see it);
 // comments by anyone who can see it; files by the assignee, a helper or

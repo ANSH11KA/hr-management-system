@@ -13,8 +13,10 @@ import {
   TASK_PRIORITIES,
   TASK_SCOPE,
   TASK_STATUSES,
+  assertCanAddHelper,
   assertCanDeactivateTask,
   assertCanEdit,
+  assertCanRemoveHelper,
   assertCanReopen,
   assertCanReviewTask,
   assignedByKindFor,
@@ -23,6 +25,8 @@ import {
   checkStatusChange,
   checkTaskDates,
   isSelfAssignment,
+  pageOf,
+  taskListFilter,
   visibleTasksFilter,
 } from "../services/taskAssignmentRules.js";
 
@@ -129,55 +133,50 @@ export const createAssignment = wrap(async (req, res) => {
 
 // =====================================
 // LIST TASK ASSIGNMENTS
-// Admin: All assignments
-// Manager: Team assignments
-// Employee: Own assignments
+// Scope from permissions (task_assignment.org/team.read), then the
+// filters in taskAssignmentRules.taskListFilter; ?teamOf=<employee id>
+// limits to that person's reporting tree; ?page and ?limit page it.
 // =====================================
 
 export const listAssignments = wrap(async (req, res) => {
   const { employeeIds } = await taskScope(req);
+  const query = req.query || {};
+  objectId(query.employee, { label: "Employee" });
+  objectId(query.teamOf, { label: "Team" });
+  const teamIds = query.teamOf ? await getSubordinateIds(query.teamOf, { includeInactive: true }) : null;
+  const { page, limit, skip } = pageOf(query);
 
   const filter = {
     isActive: true,
     ...visibleTasksFilter({ employeeIds, employee: req.employee }),
+    ...taskListFilter({ query, today: todayStr(), teamIds, employee: req.employee, user: req.user }),
   };
 
-  // Optional status filter
-  if (req.query.status) {
-    if (!STATUSES.includes(req.query.status)) {
-      return res.status(400).json({
-        message: "Invalid task status filter",
-      });
-    }
+  const [assignments, total] = await Promise.all([
+    TaskAssignment.find(filter)
+      .populate({
+        path: "assignedTo",
+        select: "employeeId personal department designation user",
+        populate: { path: "user", select: "name email" },
+      })
+      .populate("assignedBy", "name email")
+      .populate({
+        path: "helpers.employee",
+        select: "employeeId personal department designation user",
+        populate: { path: "user", select: "name email" },
+      })
+      .populate("helpers.approvedBy", "name email")
+      .sort({ dueDate: 1, createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    TaskAssignment.countDocuments(filter),
+  ]);
 
-    filter.status = req.query.status;
-  }
-
-  const assignments = await TaskAssignment.find(filter)
-    .populate({
-      path: "assignedTo",
-      select: "employeeId personal department designation user",
-      populate: {
-        path: "user",
-        select: "name email",
-      },
-    })
-    .populate("assignedBy", "name email")
-    .populate({
-      path: "helpers.employee",
-      select: "employeeId personal department designation user",
-      populate: {
-        path: "user",
-        select: "name email",
-      },
-    })
-    .populate("helpers.approvedBy", "name email")
-    .sort({
-      dueDate: 1,
-      createdAt: -1,
-     });
-       return res.status(200).json({
+  return res.status(200).json({
     count: assignments.length,
+    total,
+    page,
+    limit,
     assignments,
   });
 });
@@ -847,4 +846,45 @@ export const reopenAssignment = wrap(async (req, res) => {
 
   const updated = await populateTask(TaskAssignment.findById(assignment._id));
   return res.json({ message: "Task reopened", assignment: updated });
+});
+
+// =====================================
+// HELPERS ADDED OR REMOVED BY THE ASSIGNER
+// (others join through a help request)
+// =====================================
+
+export const addHelper = wrap(async (req, res) => {
+  objectId(req.params.id, { label: "Task", required: true });
+  const helperId = objectId(req.body?.employeeId, { label: "Helper", required: true });
+
+  const assignment = await TaskAssignment.findOne({ _id: req.params.id, isActive: true });
+  if (!assignment) return res.status(404).json({ message: "Active task assignment not found" });
+
+  const helper = await Employee.findById(helperId);
+  const level = scopeLevel(req.permissions, TASK_SCOPE);
+  const reportIds = level === "team" && req.employee ? await getSubordinateIds(req.employee._id) : [];
+  assertCanAddHelper({ assignment, user: req.user, level, reportIds, helper });
+
+  assignment.helpers.push({ employee: helper._id, approvedBy: req.user._id, approvedAt: new Date() });
+  assignment.activityHistory.push(historyEntry(req, "helper_added", { details: `Helper added: ${helper.employeeId || helper._id}` }));
+  await assignment.save();
+
+  const updated = await populateTask(TaskAssignment.findById(assignment._id));
+  return res.status(201).json({ message: "Helper added", assignment: updated });
+});
+
+export const removeHelper = wrap(async (req, res) => {
+  objectId(req.params.id, { label: "Task", required: true });
+  const helperId = objectId(req.params.employeeId, { label: "Helper", required: true });
+
+  const assignment = await TaskAssignment.findOne({ _id: req.params.id, isActive: true });
+  if (!assignment) return res.status(404).json({ message: "Active task assignment not found" });
+  assertCanRemoveHelper({ assignment, user: req.user, helperId });
+
+  assignment.helpers = assignment.helpers.filter((item) => String(item.employee) !== String(helperId));
+  assignment.activityHistory.push(historyEntry(req, "helper_removed", { details: `Helper removed: ${helperId}` }));
+  await assignment.save();
+
+  const updated = await populateTask(TaskAssignment.findById(assignment._id));
+  return res.json({ message: "Helper removed", assignment: updated });
 });

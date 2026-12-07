@@ -128,6 +128,84 @@ export const assertCanRemoveAttachment = ({ assignment, attachment, user }) => {
   if (!sameId(attachment.uploadedBy, user?._id)) throw fail(403, "Only the person who added a file can remove it.");
 };
 
+// Adding a helper directly (without a help request): the assigner, while
+// the task is open, with the helper in their own scope (org anyone, team
+// their reports). Self-assigned tasks get helpers through help requests.
+export const assertCanAddHelper = ({ assignment, user, level, reportIds = [], helper }) => {
+  if (assignment.status === "Completed") throw fail(400, COMPLETED_LOCKED);
+  if (!isAssigner(assignment, user)) throw fail(403, "Only the person who assigned this task can add helpers.");
+  if (!helper || !ASSIGNABLE_STATUSES.includes(helper.employmentStatus)) throw fail(404, "Active employee not found");
+  if (sameId(helper._id, assignment.assignedTo?._id ?? assignment.assignedTo)) throw fail(400, "The assignee can't also be a helper.");
+  if (isHelper(assignment, helper)) throw fail(409, "This employee is already a helper on the task.");
+  if (level === "org") return;
+  if (level === "team" && inScope(reportIds, helper._id)) return;
+  throw fail(403, "You can add as helpers only people in your team. Others join through a help request.");
+};
+
+export const assertCanRemoveHelper = ({ assignment, user, helperId }) => {
+  if (assignment.status === "Completed") throw fail(400, COMPLETED_LOCKED);
+  if (!isAssigner(assignment, user)) throw fail(403, "Only the person who assigned this task can remove helpers.");
+  if (!isHelper(assignment, { _id: helperId })) throw fail(404, "This employee isn't a helper on the task.");
+};
+
+// Due dates are stored as UTC midnight of the chosen day (older tasks may
+// carry a time). A task is overdue when its due date, in IST, is before
+// today and it isn't completed.
+export const overdueCutoff = (today) => new Date(`${today}T00:00:00+05:30`);
+
+export const isOverdue = (assignment, today) =>
+  assignment.status !== "Completed" && assignment.dueDate instanceof Date && assignment.dueDate < overdueCutoff(today);
+
+export const MAX_TASK_PAGE = 500;
+
+// List filters (all optional, combined with the scope filter):
+//   status, priority  - one of the fixed lists
+//   employee          - the assignee
+//   teamIds           - the assignee in this set (a manager's reporting
+//                       tree, resolved by the caller from ?teamOf=)
+//   overdue=true      - not completed and due before today (IST)
+//   view              - mine (assigned to me), helping, assigned (by me)
+export const taskListFilter = ({ query = {}, today, teamIds = null, employee = null, user = null }) => {
+  const filter = {};
+  const and = [];
+
+  if (query.status !== undefined) {
+    if (!TASK_STATUSES.includes(query.status)) throw fail(400, "Invalid task status filter");
+    filter.status = query.status;
+  }
+  if (query.priority !== undefined) {
+    if (!TASK_PRIORITIES.includes(query.priority)) throw fail(400, "Invalid task priority filter");
+    filter.priority = query.priority;
+  }
+  if (query.employee !== undefined) and.push({ assignedTo: query.employee });
+  if (teamIds) and.push({ assignedTo: { $in: teamIds } });
+
+  if (query.overdue === "true") {
+    if (filter.status === "Completed") throw fail(400, "A completed task is never overdue.");
+    if (!filter.status) filter.status = { $ne: "Completed" };
+    filter.dueDate = { $lt: overdueCutoff(today) };
+  }
+
+  if (query.view !== undefined) {
+    if (query.view === "mine") and.push({ assignedTo: employee?._id ?? null });
+    else if (query.view === "helping") and.push({ "helpers.employee": employee?._id ?? null });
+    else if (query.view === "assigned") and.push({ assignedBy: user?._id ?? null });
+    else throw fail(400, "View must be mine, helping or assigned.");
+  }
+
+  if (and.length) filter.$and = and;
+  return filter;
+};
+
+// page (from 1) and limit (1..MAX_TASK_PAGE, default MAX_TASK_PAGE).
+export const pageOf = (query = {}) => {
+  const page = query.page === undefined ? 1 : Number(query.page);
+  const limit = query.limit === undefined ? MAX_TASK_PAGE : Number(query.limit);
+  if (!Number.isInteger(page) || page < 1) throw fail(400, "Page must be a whole number from 1.");
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_TASK_PAGE) throw fail(400, `Limit must be between 1 and ${MAX_TASK_PAGE}.`);
+  return { page, limit, skip: (page - 1) * limit };
+};
+
 // The Mongo filter for the tasks a user can see. employeeIds from
 // scopedEmployeeIds (null = everyone); helper tasks are always visible.
 export const visibleTasksFilter = ({ employeeIds, employee }) => {
