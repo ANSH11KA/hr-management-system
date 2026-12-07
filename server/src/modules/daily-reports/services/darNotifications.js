@@ -18,9 +18,13 @@ export const buildDarNotifications = ({ event, report, people, actorUserId = nul
   const base = { link: `/reports?report=${idOf(report)}`, dailyReport: report._id, data: { employeeName: people.employeeName || "" } };
   const day = report.reportDate;
   const withRemarks = remarks ? ` Remarks: ${remarks}` : "";
+  // The link opens the tab the recipient needs: the reviewer's team list,
+  // or the owner's "My reports" (a manager's own DAR too).
+  const reviewerBase = { ...base, link: `${base.link}&tab=team` };
+  const ownerBase = { ...base, link: `${base.link}&tab=mine` };
   const toReviewer = (fields) =>
-    people.managerUserId ? [{ ...base, recipientRole: "user", recipient: idOf(people.managerUserId), ...fields }] : [{ ...base, recipientRole: "hr", recipient: null, ...fields }];
-  const toEmployee = (fields) => (people.employeeUserId ? [{ ...base, recipientRole: "user", recipient: idOf(people.employeeUserId), ...fields }] : []);
+    people.managerUserId ? [{ ...reviewerBase, recipientRole: "user", recipient: idOf(people.managerUserId), ...fields }] : [{ ...reviewerBase, recipientRole: "hr", recipient: null, ...fields }];
+  const toEmployee = (fields) => (people.employeeUserId ? [{ ...ownerBase, recipientRole: "user", recipient: idOf(people.employeeUserId), ...fields }] : []);
 
   let out = [];
   if (event === "submitted") {

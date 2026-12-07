@@ -1,3 +1,4 @@
+import fs from "node:fs";
 // Daily Activity Reports, part 1: deadline and late flag, hours, drafts,
 // editing after the day, expected days, scope and no self-review
 // (darRules and the controller with stubbed models).
@@ -26,7 +27,7 @@ import { buildDarNotifications } from "../src/modules/daily-reports/services/dar
 import { reviewReport } from "../src/modules/daily-reports/controllers/darReview.js";
 import Notification, { DAR_NOTIFICATION_TYPES } from "../src/modules/notifications/models/Notification.js";
 import { makeCalendar } from "../src/modules/attendance/services/workCalendar.js";
-import { createReport, listReports, reviewTask, updateReport } from "../src/modules/reports/controllers/report.js";
+import { createReport, listReports, updateReport } from "../src/modules/reports/controllers/report.js";
 import DailyReport from "../src/modules/daily-reports/models/DailyReport.js";
 import Company from "../src/modules/organization/models/Company.js";
 import Employee from "../src/modules/employees/models/Employee.js";
@@ -251,21 +252,12 @@ describe("DAR controller", () => {
     assert.equal(other.status, 403);
   });
 
-  test("a manager can't review their own report", async () => {
-    const manager = { _id: id() };
-    mock.method(DailyReport, "findById", async () => ({ _id: id(), employee: manager._id, overallStatus: "Submitted", tasks: { id: () => null } }));
-    mock.method(Employee, "find", () => chain([]));
-    const out = await run(reviewTask, {
-      user: { _id: id() },
-      employee: manager,
-      permissions: DEFAULT_ROLE_PERMISSIONS.manager,
-      params: { id: String(id()), taskEntryId: String(id()) },
-      body: { action: "Approved" },
-    });
-    assert.equal(out.status, 403);
-    assert.match(out.body.message, /your own/);
-  });
-});
+  test("line-by-line review is gone; older line reviews stay on the report", () => {
+    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    assert.doesNotMatch(routes, /\/reports\/:id\/tasks\/:taskEntryId\/(review|reopen)/);
+    // The stored per-line review is still part of each line, so old data reads back.
+    assert.ok(DailyReport.schema.path("tasks").schema.path("review.status"));
+  });});
 
 describe("DAR review rules", () => {
   const owner = { _id: id() };
@@ -325,6 +317,15 @@ describe("DAR review rules", () => {
     for (const event of ["submitted", "resubmitted", "approved", "rejected", "revision"]) {
       for (const n of buildDarNotifications({ event, report: r, people })) assert.ok(DAR_NOTIFICATION_TYPES.includes(n.type), n.type);
     }
+  });
+
+  test("bell links open the owner's own reports (also a manager's own DAR) and the reviewer's team list", () => {
+    const people = { employeeUserId: String(id()), employeeName: "A manager", managerUserId: String(id()) };
+    const r = { _id: id(), reportDate: "2026-12-07" };
+    for (const event of ["revision", "rejected", "approved"]) {
+      assert.equal(buildDarNotifications({ event, report: r, people })[0].link, `/reports?report=${r._id}&tab=mine`);
+    }
+    assert.equal(buildDarNotifications({ event: "submitted", report: r, people })[0].link, `/reports?report=${r._id}&tab=team`);
   });
 });
 

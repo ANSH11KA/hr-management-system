@@ -42,6 +42,8 @@ const API = process.env.SMOKE_API_URL || "http://localhost:5000/api";
 // (demoSession below).
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || "";
 const RUN = Date.now().toString(36).slice(-5);
+// Notifications created by this run (ISO time, compared with createdAt).
+const STARTED_AT = new Date(Date.now() - 60000).toISOString();
 const results = [];
 const record = (area, check, pass, detail = "") => {
   results.push({ area, check, result: pass ? "PASS" : "FAIL", detail: String(detail).slice(0, 160) });
@@ -1687,8 +1689,60 @@ await check("Day 5 rules", "earlier records stay readable: my DARs, earlier rati
   return { pass: dars.status === 200 && ratings.status === 200 && tasks.status === 200, detail: `${dars.status} ${ratings.status} ${tasks.status}` };
 });
 
+// ---------- Day 5 follow-ups ----------
+await check("Follow-ups", "a manager sees their report's profile and history, not an outsider's", async () => {
+  const [p1, p2, h1, h2] = [
+    await call("GET", `/employees/${emp2.id}`, mgr.token),
+    await call("GET", `/employees/${outsider.id}`, mgr.token),
+    await call("GET", `/employees/${emp2.id}/history`, mgr.token),
+    await call("GET", `/employees/${outsider.id}/history`, mgr.token),
+  ];
+  return { pass: p1.status === 200 && p2.status === 403 && h1.status === 200 && h2.status === 403, detail: `${p1.status} ${p2.status} ${h1.status} ${h2.status}` };
+});
+await check("Follow-ups", "a manager: the employee list, attendance and leave hold no outsider", async () => {
+  const list = await call("GET", "/employees?limit=50", mgr.token);
+  const listed = (list.data?.items || []).some((e) => e._id === outsider.id);
+  const att = await call("GET", `/attendance?employee=${outsider.id}`, mgr.token);
+  const leaves = await call("GET", "/leaves", mgr.token);
+  const leaked = (Array.isArray(leaves.data) ? leaves.data : leaves.data?.leaves || []).some((l) => String(l.employee?._id || l.employee) === outsider.id);
+  return { pass: list.status === 200 && !listed && att.status === 403 && leaves.status === 200 && !leaked, detail: `${list.status}/${listed} ${att.status} ${leaves.status}/${leaked}` };
+});
+await check("Follow-ups", "transfers are organisation-only: a manager is refused, HR lists them", async () => {
+  const [m, h] = [await call("GET", "/organization/transfers", mgr.token), await call("GET", "/organization/transfers", hr)];
+  return { pass: m.status === 403 && h.status === 200, detail: `${m.status} ${h.status}` };
+});
+await check("Follow-ups", "the per-line DAR review and reopen endpoints are gone (404)", async () => {
+  const fake = "64b000000000000000000001";
+  const [a, b] = [await call("PATCH", `/reports/${fake}/tasks/${fake}/review`, mgr.token, { action: "Approved" }), await call("PATCH", `/reports/${fake}/tasks/${fake}/reopen`, hr, {})];
+  return { pass: a.status === 404 && b.status === 404, detail: `${a.status} ${b.status}` };
+});
+await check("Follow-ups", "DAR bell links: the owner's open My reports (tab=mine), the reviewer's the team tab", async () => {
+  const own = ((await call("GET", "/notifications", emp2.token)).data?.notifications || []).filter((n) => /^DAR_(APPROVED|REJECTED|REVISION_REQUESTED)$/.test(n.type) && n.createdAt >= STARTED_AT);
+  const toReview = ((await call("GET", "/notifications", mgr.token)).data?.notifications || []).filter((n) => /^DAR_(SUBMITTED|RESUBMITTED)$/.test(n.type) && n.createdAt >= STARTED_AT);
+  return {
+    pass: own.length > 0 && own.every((n) => n.link.endsWith("&tab=mine")) && toReview.length > 0 && toReview.every((n) => n.link.endsWith("&tab=team")),
+    detail: `own=${own.length} review=${toReview.length}`,
+  };
+});
+await check("Follow-ups", "a review only its evaluator could complete says it waits for a finaliser", async () => {
+  const open = await call("POST", "/performance/reviews", hr, { employeeId: far.id, periodKey: PERIOD });
+  const id = open.data?.review?._id;
+  const ev = await call("PATCH", `/performance/reviews/${id}/evaluation`, hr, { skipSelf: true, skipNote: "Smoke: finaliser check", ratings: allRatings(3), overallRating: 3, submit: true });
+  const got = await call("GET", `/performance/reviews/${id}`, hr);
+  const state = got.data?.finalising;
+  const done = await call("PATCH", `/performance/reviews/${id}/hr`, hr, { decision: "complete", finalRating: 3 });
+  const list = await call("GET", "/performance/reviews?view=finalise", hr);
+  await call("PATCH", `/performance/reviews/${id}/cancel`, hr, { reason: "Smoke clean-up" });
+  // With another HR user on hrms_dev it isn't waiting; either way the evaluator can't complete it.
+  const consistent = state?.needsFinaliser ? /performance\.review\.finalise/.test(state.message) && /performance\.review\.finalise/.test(done.data?.message || "") : state?.needsFinaliser === false;
+  return {
+    pass: open.status === 201 && ev.status === 200 && got.status === 200 && consistent && done.status === 403 && list.status === 403,
+    detail: `needsFinaliser=${state?.needsFinaliser} done=${done.status} list=${list.status}`,
+  };
+});
+
 // ---------- Report ----------
-const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
+const width =(key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
 const w = Object.fromEntries(cols.map((c) => [c, Math.min(width(c), c === "detail" ? 90 : 70)]));
 console.log(cols.map((c) => c.padEnd(w[c])).join(" | "));

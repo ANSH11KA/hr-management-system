@@ -270,7 +270,16 @@ export default function Reports() {
 
   // Tabs: my reports (write and history), the team's (review), the
   // weekly / monthly summary.
-  const [tab, setTab] = useState(perms.canReview || (!perms.canWrite && canSeeTeam) ? "team" : "mine");
+  // ?tab=mine|team (the bell's links) picks the tab, also when the page is
+  // already open: a manager's own returned DAR opens "My reports".
+  const allowedTab = (key) => (key === "mine" && perms.canReadOwn) || (key === "team" && canSeeTeam);
+  const urlTab = searchParams.get("tab");
+  const [tab, setTab] = useState(allowedTab(urlTab) ? urlTab : perms.canReview || (!perms.canWrite && canSeeTeam) ? "team" : "mine");
+  const [appliedUrlTab, setAppliedUrlTab] = useState(urlTab);
+  if (urlTab !== appliedUrlTab) {
+    setAppliedUrlTab(urlTab);
+    if (allowedTab(urlTab)) setTab(urlTab);
+  }
   const reviewer = tab === "team";
   const [rows, setRows] = useState([]);
 

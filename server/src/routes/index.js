@@ -408,9 +408,6 @@ r.post("/reports/:id/attachments", protect, requirePermission("dar.update"), req
 r.get("/reports/:id/attachments/:attachmentId", protect, readDar, darReview.downloadReportAttachment);
 r.delete("/reports/:id/attachments/:attachmentId", protect, requirePermission("dar.update"), darReview.removeReportAttachment);
 
-// Older per-line review (kept until the whole-report decision replaces it)
-r.patch("/reports/:id/tasks/:taskEntryId/review", protect, requirePermission("dar.review"), requireAnyPermission("dar.team.read", "dar.org.read"), requireEmployeeProfile, rep.reviewTask);
-r.patch("/reports/:id/tasks/:taskEntryId/reopen", protect, requirePermission("dar.review"), requirePermission("dar.org.read"), rep.reopenTaskReview);
 
 // =====================================
 // LEAVE MANAGEMENT (permissions; default roles keep the access the role
