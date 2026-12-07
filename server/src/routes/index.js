@@ -524,6 +524,7 @@ r.put("/payroll/settings/:companyId", protect, requirePermission("payroll.manage
 
 // Salary components per company (seeded on first view)
 const viewPayrollSetup = requireAnyPermission("salary.read", "salary.manage", "payroll.manage", "payroll.approve");
+r.get("/payroll/companies", protect, viewPayrollSetup, payrollSettings.companies);
 r.get("/payroll/components/:companyId", protect, viewPayrollSetup, salaryComponents.list);
 r.post("/payroll/components/:companyId", protect, requirePermission("salary.manage"), salaryComponents.create);
 r.get("/payroll/component/:id", protect, viewPayrollSetup, salaryComponents.get);

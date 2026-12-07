@@ -22,7 +22,7 @@ import Shifts from "./pages/Shifts";
 import Profile from "./pages/Profile";
 import Tasks from "./pages/Tasks";
 import EmployeePolicies from "./pages/EmployeePolicies";
-import Payroll from "./pages/Payroll";
+import Payroll from "./modules/payroll/PayrollPage";
 import MyPayroll from "./pages/MyPayroll";
 import Announcements from "./pages/Announcements";
 import MyAnnouncements from "./pages/MyAnnouncements";
@@ -82,8 +82,8 @@ export default function App() {
                 <Route path="/performance" element={<Performance />} />
               </Route>
               {/* Earlier single ratings, read-only (HR's monthly rating remains) */}
-              {/* Payroll: salary.read / payroll.manage (nobody by default); own salary for everyone with payroll.own.read */}
-              <Route element={<ProtectedRoute permissions={["salary.read", "payroll.manage"]} />}>
+              {/* Payroll: payroll.manage / payroll.approve / salary.read / salary.manage (nobody by default); own salary for everyone with payroll.own.read */}
+              <Route element={<ProtectedRoute permissions={["salary.read", "salary.manage", "payroll.manage", "payroll.approve"]} />}>
                 <Route path="/payroll" element={<Payroll />} />
               </Route>
               <Route element={<ProtectedRoute permission="payroll.own.read" />}>
