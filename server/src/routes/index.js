@@ -48,6 +48,7 @@ import { requireAnyPermission, requirePermission } from "../middleware/permissio
 
 import { POLICY_UPLOAD_DIR } from "../modules/policies/services/policyService.js";
 import { dashboard, workDashboard } from "../modules/dashboard/controllers/dashboard.js";
+import * as roleControllers from "../modules/users/controllers/roles.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
 
 const r = Router();
@@ -1270,5 +1271,21 @@ r.get(
 // Tasks, DARs, hours, help, productivity and reviews; each widget follows
 // its own module's permissions and scope.
 r.get("/dashboard/work", protect, requirePermission("dashboard.read"), workDashboard);
+
+// ==================================================
+// ACCESS CONTROL: roles (docs/ACCESS_CONTROL_PLAN.md)
+// ==================================================
+// System roles are read-only here (init:permissions manages them).
+const readRoles = requirePermission("role.read");
+const manageRoles = requirePermission("role.manage");
+r.get("/access/catalogue", protect, readRoles, roleControllers.catalogue);
+r.get("/roles", protect, readRoles, roleControllers.listRoles);
+r.get("/roles/:id", protect, readRoles, roleControllers.getRole);
+r.get("/roles/:id/impact", protect, readRoles, roleControllers.roleImpact);
+r.post("/roles", protect, manageRoles, roleControllers.createRole);
+r.post("/roles/:id/copy", protect, manageRoles, roleControllers.copyRole);
+r.put("/roles/:id", protect, manageRoles, roleControllers.updateRole);
+r.post("/roles/:id/deactivate", protect, manageRoles, roleControllers.deactivateRole);
+r.post("/roles/:id/activate", protect, manageRoles, roleControllers.activateRole);
 
 export default r;
