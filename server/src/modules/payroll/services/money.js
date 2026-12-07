@@ -91,6 +91,14 @@ export const percentOf = (paise, rate, mode = "half_up") => {
   return divRound(assertInt(paise) * num, den * 100, mode);
 };
 
+// rate% of an amount rounded once, straight to the step: no double
+// rounding (157.495 at half_up to the rupee is 157, not 158).
+export const percentRounded = (paise, rate, { mode = "half_up", step = 100 } = {}) => {
+  const { num, den } = parseRate(rate);
+  const unit = mode === "none" ? 1 : step;
+  return divRound(assertInt(paise) * num, den * 100 * unit, mode === "none" ? "half_up" : mode) * unit;
+};
+
 // amount × part / whole (proration by paid days).
 export const prorate = (paise, part, whole, mode = "half_up") => {
   if (!Number.isInteger(part) && !Number.isInteger(part * 2)) throw new Error("Paid days must be whole or half days.");

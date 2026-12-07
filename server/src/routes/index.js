@@ -23,6 +23,7 @@ import * as darReview from "../modules/daily-reports/controllers/darReview.js";
 import * as payroll from "../modules/payroll/controllers/payroll.js";
 import * as payrollSettings from "../modules/payroll/controllers/payrollSettings.js";
 import * as salaryComponents from "../modules/payroll/controllers/salaryComponents.js";
+import * as statutoryRules from "../modules/payroll/controllers/statutoryRules.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
@@ -517,11 +518,18 @@ r.get("/payroll/settings/:companyId", protect, requirePermission("payroll.manage
 r.put("/payroll/settings/:companyId", protect, requirePermission("payroll.manage"), payrollSettings.updateSettings);
 
 // Salary components per company (seeded on first view)
-const viewPayrollSetup = requireAnyPermission("salary.read", "salary.manage", "payroll.manage");
+const viewPayrollSetup = requireAnyPermission("salary.read", "salary.manage", "payroll.manage", "payroll.approve");
 r.get("/payroll/components/:companyId", protect, viewPayrollSetup, salaryComponents.list);
 r.post("/payroll/components/:companyId", protect, requirePermission("salary.manage"), salaryComponents.create);
 r.get("/payroll/component/:id", protect, viewPayrollSetup, salaryComponents.get);
 r.put("/payroll/component/:id", protect, requirePermission("salary.manage"), salaryComponents.update);
+
+// Statutory rule sets (PF, ESI, PT and LWF per state, TDS estimate)
+r.get("/payroll/statutory", protect, viewPayrollSetup, statutoryRules.list);
+r.get("/payroll/statutory/:id", protect, viewPayrollSetup, statutoryRules.get);
+r.post("/payroll/statutory", protect, requirePermission("payroll.manage"), statutoryRules.create);
+r.put("/payroll/statutory/:id", protect, requirePermission("payroll.manage"), statutoryRules.update);
+r.post("/payroll/statutory/:id/verify", protect, requireAnyPermission("payroll.manage", "payroll.approve"), statutoryRules.verify);
 
 // Own salary and salary history
 r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);

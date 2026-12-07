@@ -131,7 +131,7 @@ describe("service", () => {
 
   test("routes: viewing needs salary.read, salary.manage or payroll.manage; changing needs salary.manage", () => {
     const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
-    assert.match(routes, /const viewPayrollSetup = requireAnyPermission\("salary\.read", "salary\.manage", "payroll\.manage"\);/);
+    assert.match(routes, /const viewPayrollSetup = requireAnyPermission\("salary\.read", "salary\.manage", "payroll\.manage", "payroll\.approve"\);/);
     assert.match(routes, /r\.get\("\/payroll\/components\/:companyId", protect, viewPayrollSetup,/);
     assert.match(routes, /r\.post\("\/payroll\/components\/:companyId", protect, requirePermission\("salary\.manage"\),/);
     assert.match(routes, /r\.put\("\/payroll\/component\/:id", protect, requirePermission\("salary\.manage"\),/);
