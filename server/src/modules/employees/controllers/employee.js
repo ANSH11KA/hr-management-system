@@ -14,6 +14,7 @@ import {
   validateManager,
   belongsToManager,
   getManagerHierarchy,
+  listManagerOptions,
   safeEmployeePopulate,
 } from "../services/employeeService.js";
 import { createEmployeeWithAccount } from "../services/onboarding.js";
@@ -1334,4 +1335,10 @@ export const regenerateInvite = wrap(async (req, res) => {
     message: "New invite link created. The previous link no longer works.",
     invite: { token: invite.token, expiresAt: invite.expiresAt },
   });
+});
+
+// GET /employees/manager-options: who may be chosen as a reporting manager
+// (active, with an active login and a team-level permission).
+export const managerOptions = wrap(async (req, res) => {
+  res.json({ items: await listManagerOptions() });
 });

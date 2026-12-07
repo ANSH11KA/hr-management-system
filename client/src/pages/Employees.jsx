@@ -1014,34 +1014,12 @@ export default function Employees() {
 
     let ignore = false;
 
+    // Who may be a manager comes from the server: active employees with
+    // an active login and a team-level permission.
     const fetchManagers = async () => {
       try {
-        const firstResponse = await api.get("/employees", {
-          params: { page: 1, limit: 100 },
-        });
-
-        const allEmployees = [...(firstResponse.data.items || [])];
-        const totalPages = Math.max(1, Number(firstResponse.data.pages) || 1);
-
-        for (let page = 2; page <= totalPages; page += 1) {
-          const response = await api.get("/employees", {
-            params: { page, limit: 100 },
-          });
-
-          allEmployees.push(...(response.data.items || []));
-        }
-
-        if (!ignore) {
-          setManagers(
-            allEmployees.filter(
-              employee =>
-                employee.user?.role === "manager" &&
-                employee.employmentStatus !== "inactive" &&
-                employee.employmentStatus !== "terminated" &&
-                employee.user?.isActive !== false
-            )
-          );
-        }
+        const { data } = await api.get("/employees/manager-options");
+        if (!ignore) setManagers(data.items || []);
       } catch {
         if (!ignore) setManagers([]);
       }

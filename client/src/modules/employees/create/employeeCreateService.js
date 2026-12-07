@@ -43,21 +43,10 @@ export const directoryNamesForPin = (pin) => {
 
 export const lookupIfsc = async (ifsc) => (await api.get(`/organization/ifsc/${encodeURIComponent(ifsc)}`)).data;
 
-// Active managers (for "Reporting manager").
-export const listManagers = async () => {
-  const all = [];
-  for (let page = 1, pages = 1; page <= pages && page <= 20; page += 1) {
-    const { data } = await api.get("/employees", { params: { page, limit: 100 } });
-    all.push(...(data.items || []));
-    pages = Math.max(1, Number(data.pages) || 1);
-  }
-  return all.filter(
-    (employee) =>
-      employee.user?.role === "manager" &&
-      !["inactive", "terminated"].includes(employee.employmentStatus) &&
-      employee.user?.isActive !== false
-  );
-};
+// Who may be a manager (for "Reporting manager" and the other manager
+// fields): active employees with an active login and a team-level
+// permission, as the server decides.
+export const listManagers = async () => (await api.get("/employees/manager-options")).data.items || [];
 
 export const inviteUrl = (token) => `${window.location.origin}/set-password/${token}`;
 

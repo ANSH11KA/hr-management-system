@@ -149,6 +149,14 @@ r.get(
   emp.downloadEmployeeDocument
 );
 
+// Who may be chosen as a reporting manager (employee forms, transfers)
+r.get(
+  "/employees/manager-options",
+  protect,
+  requireAnyPermission("employee.create", "employee.update", "organization.transfer.manage"),
+  emp.managerOptions
+);
+
 // Get individual employee (self, reports, HR)
 r.get(
   "/employees/:id",
@@ -284,6 +292,8 @@ r.delete("/holidays/:id/choose", protect, requirePermission("holiday.read"), req
 const manageHolidays = requirePermission("holiday.manage");
 // Transfers and promotions: organization.transfer.manage (HR by default).
 const manageTransfers = requirePermission("organization.transfer.manage");
+const manageAnnouncements = requirePermission("announcement.manage");
+const managePolicies = requirePermission("policy.manage");
 r.post("/holidays", protect, manageHolidays, holiday.create);
 r.put("/holidays/:id", protect, manageHolidays, holiday.update);
 r.delete("/holidays/:id", protect, manageHolidays, holiday.remove);
@@ -552,13 +562,14 @@ r.patch(
 
 // =====================================
 // HR ANNOUNCEMENTS
+// announcement.manage to manage (HR by default), announcement.read to read
 // =====================================
 
 // HR: Create announcement
 r.post(
   "/announcements",
   protect,
-  admin,
+  manageAnnouncements,
   announcement.createAnnouncement
 );
 
@@ -566,7 +577,7 @@ r.post(
 r.get(
   "/announcements",
   protect,
-  admin,
+  manageAnnouncements,
   announcement.listAnnouncements
 );
 
@@ -575,8 +586,7 @@ r.get(
 r.get(
   "/announcements/employee",
   protect,
-  authorize("hr", "manager", "employee"),
-  requireManagerProfile,
+  requirePermission("announcement.read"),
   announcement.listPublishedAnnouncements
 );
 
@@ -584,7 +594,7 @@ r.get(
 r.get(
   "/announcements/:id",
   protect,
-  admin,
+  manageAnnouncements,
   announcement.getAnnouncement
 );
 
@@ -592,7 +602,7 @@ r.get(
 r.put(
   "/announcements/:id",
   protect,
-  admin,
+  manageAnnouncements,
   announcement.updateAnnouncement
 );
 
@@ -600,19 +610,20 @@ r.put(
 r.patch(
   "/announcements/:id/deactivate",
   protect,
-  admin,
+  manageAnnouncements,
   announcement.deactivateAnnouncement
 );
 
 // =====================================
 // COMPANY POLICIES
+// policy.manage to manage (HR by default), policy.read to read
 // =====================================
 
 // HR: Create policy with optional PDF
 r.post(
   "/policies",
   protect,
-  admin,
+  managePolicies,
   policyUpload,
   policy.createPolicy
 );
@@ -621,7 +632,7 @@ r.post(
 r.get(
   "/policies",
   protect,
-  admin,
+  managePolicies,
   policy.listPolicies
 );
 
@@ -629,17 +640,15 @@ r.get(
 r.get(
   "/policies/employee",
   protect,
-  managerOrEmployee,
-  requireManagerProfile,
-  policy.listPolicies
+  requirePermission("policy.read"),
+  policy.listPublishedPolicies
 );
 
 // HR / Employee / Manager: View or download policy PDF
 r.get(
   "/policies/:id/document",
   protect,
-  authorize("hr", "manager", "employee"),
-  requireManagerProfile,
+  requirePermission("policy.read"),
   policy.getPolicyDocument
 );
 
@@ -647,7 +656,7 @@ r.get(
 r.get(
   "/policies/:id",
   protect,
-  admin,
+  managePolicies,
   policy.getPolicy
 );
 
@@ -655,7 +664,7 @@ r.get(
 r.put(
   "/policies/:id",
   protect,
-  admin,
+  managePolicies,
   policyUpload,
   policy.updatePolicy
 );
@@ -664,7 +673,7 @@ r.put(
 r.patch(
   "/policies/:id/deactivate",
   protect,
-  admin,
+  managePolicies,
   policy.deactivatePolicy
 );
 

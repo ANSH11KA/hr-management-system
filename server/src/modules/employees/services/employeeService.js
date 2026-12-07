@@ -1,6 +1,13 @@
 
 import mongoose from "mongoose";
 import Employee from "../models/Employee.js";
+import { getUserPermissionCodes } from "../../users/services/permissionService.js";
+import { managerEligibility } from "../../users/services/accessLevel.js";
+
+const USER_ACCESS_FIELDS = "name email role roles directPermissions deniedPermissions isActive";
+
+// Lookups tests can replace.
+export const managerDeps = { permissionCodes: (user) => getUserPermissionCodes(user._id, { user }) };
 
 export const validateManager = async (
   employeeId,
@@ -19,16 +26,16 @@ export const validateManager = async (
     return "An employee cannot be their own manager.";
   }
 
+  // Any active employee with an active login and a team-level
+  // permission (accessLevel.js), not only users whose role is "manager".
   const managerEmployee = await Employee.findById(
     managerId
-  ).populate("user", "role isActive");
+  ).populate("user", USER_ACCESS_FIELDS);
 
-  if (
-    !managerEmployee ||
-    managerEmployee.user?.role !== "manager" ||
-    !managerEmployee.user?.isActive
-  ) {
-    return "The selected employee is not an active manager.";
+  const user = managerEmployee?.user || null;
+  const codes = user ? await managerDeps.permissionCodes(user) : [];
+  if (!managerEligibility({ employee: managerEmployee, user, codes }).ok) {
+    return "The selected employee can't be a manager: they need to be active, with an active login and a team-level permission.";
   }
 
   let current = managerEmployee;
@@ -167,4 +174,28 @@ export const safeEmployeePopulate = async value => {
   await value.populate(populateOptions);
 
   return value;
+};
+
+// Employees who may be chosen as a reporting manager (validateManager's
+// rule), for the pickers. Permission codes are worked out once per
+// distinct access setup (role, roles, grants, denials).
+export const listManagerOptions = async ({ limit = 2000 } = {}) => {
+  const employees = await Employee.find({ employmentStatus: { $in: ["active", "probation"] }, user: { $ne: null } })
+    .select("employeeId personal.firstName personal.middleName personal.lastName department designation employmentStatus user company")
+    .populate("user", USER_ACCESS_FIELDS)
+    .sort({ employeeId: 1 })
+    .limit(limit)
+    .lean();
+  const bySetup = new Map();
+  const options = [];
+  for (const employee of employees) {
+    const user = employee.user;
+    if (!user) continue;
+    const key = JSON.stringify([user.role, user.roles, user.directPermissions, user.deniedPermissions].map((v) => (Array.isArray(v) ? v.map(String).sort() : v ?? null)));
+    if (!bySetup.has(key)) bySetup.set(key, managerDeps.permissionCodes(user));
+    const codes = await bySetup.get(key);
+    if (!managerEligibility({ employee, user, codes }).ok) continue;
+    options.push({ ...employee, user: { _id: user._id, name: user.name, email: user.email, isActive: user.isActive } });
+  }
+  return options;
 };

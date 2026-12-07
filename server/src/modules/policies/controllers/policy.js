@@ -27,7 +27,9 @@ const POLICY_CATEGORIES = [
 
 const POLICY_STATUSES = ["Draft", "Published", "Inactive"];
 
-const isAdmin = (req) => req.user?.role === "hr";
+// Drafts and inactive policies: policy.manage (HR by default), from the
+// permissions the route set, not the role name.
+const isAdmin = (req) => (req.permissions || []).includes("policy.manage");
 
 const getFilePath = (filename) =>
   path.join(uploadDir, path.basename(filename));
@@ -233,8 +235,10 @@ export const createPolicy = wrap(async (req, res) => {
 // LIST POLICIES
 // =====================================
 
-export const listPolicies = wrap(async (req, res) => {
-  const filter = isAdmin(req)
+// GET /policies (policy.manage: every policy) and GET /policies/employee
+// (published and in effect, whoever asks).
+const sendPolicies = async (req, res, { publishedOnly }) => {
+  const filter = !publishedOnly && isAdmin(req)
     ? {}
     : {
         status: "Published",
@@ -255,7 +259,10 @@ export const listPolicies = wrap(async (req, res) => {
     count: policies.length,
     policies,
   });
-});
+};
+
+export const listPolicies = wrap((req, res) => sendPolicies(req, res, { publishedOnly: false }));
+export const listPublishedPolicies = wrap((req, res) => sendPolicies(req, res, { publishedOnly: true }));
 
 // =====================================
 // GET SINGLE POLICY — HR

@@ -1741,6 +1741,38 @@ await check("Follow-ups", "a review only its evaluator could complete says it wa
   };
 });
 
+// ---------- Role names moved to permissions ----------
+await check("Permissions", "login page: a manager is sent to the manager login; /auth/me says where each signs in", async () => {
+  const wrong = await call("POST", "/auth/login", null, { email: `mgr.${RUN}@demo.com`, password: NEW_PASSWORD });
+  const [m, h, e] = [await call("GET", "/auth/me", mgr.token), await call("GET", "/auth/me", hr), await call("GET", "/auth/me", emp)];
+  return {
+    pass: wrong.status === 403 && m.data?.user?.loginPath === "/manager-login" && h.data?.user?.loginPath === "/login" && e.data?.user?.loginPath === "/login",
+    detail: `${wrong.status} ${m.data?.user?.loginPath} ${h.data?.user?.loginPath} ${e.data?.user?.loginPath}`,
+  };
+});
+await check("Permissions", "manager options: team-level holders only; a manager can't list them", async () => {
+  const r = await call("GET", "/employees/manager-options", hr);
+  const ids = (r.data?.items || []).map((x) => x._id);
+  const asMgr = await call("GET", "/employees/manager-options", mgr.token);
+  return { pass: r.status === 200 && ids.includes(mgr.id) && !ids.includes(emp2.id) && asMgr.status === 403, detail: `${r.status} n=${ids.length} mgr=${ids.includes(mgr.id)} emp=${ids.includes(emp2.id)} asMgr=${asMgr.status}` };
+});
+await check("Permissions", "a plain employee can't be made someone's manager", async () => {
+  // Checked when an employee is created (later changes go through transfers).
+  const r = await call("POST", "/employees", hr, { email: `notmgr.${RUN}@demo.com`, role: "employee", employeeId: `NOTMGR${RUN}`, department: "Engineering", joiningDate: "2025-01-15", personal: { firstName: "Smoke", lastName: "notmgr" }, company: companyId, manager: emp2.id });
+  return { pass: r.status === 400 && /team-level permission/.test(r.data?.message || ""), detail: msg(r) };
+});
+await check("Permissions", "announcements and policies: everyone reads the published ones; only HR manages", async () => {
+  const [ea, ep, eAll, pAll, hAll, hp] = [
+    await call("GET", "/announcements/employee", emp),
+    await call("GET", "/policies/employee", emp),
+    await call("GET", "/announcements", emp),
+    await call("GET", "/policies", mgr.token),
+    await call("GET", "/announcements", hr),
+    await call("GET", "/policies", hr),
+  ];
+  return { pass: ea.status === 200 && ep.status === 200 && eAll.status === 403 && pAll.status === 403 && hAll.status === 200 && hp.status === 200, detail: [ea, ep, eAll, pAll, hAll, hp].map((x) => x.status).join(" ") };
+});
+
 // ---------- Report ----------
 const width =(key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];

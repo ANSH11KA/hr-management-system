@@ -13,6 +13,10 @@ import {
   listPublishedAnnouncements as listPublishedAnnouncementsService,
 } from "../services/announcementService.js";
 
+// Drafts and inactive announcements: announcement.manage (HR by default),
+// from the permissions the route set, not the role name.
+const canManage = (req) => (req.permissions || []).includes("announcement.manage");
+
 // HR creates an announcement.
 export const createAnnouncement = wrap(async (req, res) => {
   const { data, errors } = validateAnnouncementData(req.body);
@@ -43,7 +47,7 @@ export const createAnnouncement = wrap(async (req, res) => {
 
 // HR views all announcements; other permitted roles see published announcements.
 export const listAnnouncements = wrap(async (req, res) => {
-  const isAdmin = req.user.role === "hr";
+  const isAdmin = canManage(req);
 
   const announcements = await listAnnouncementsService(isAdmin);
 
@@ -65,7 +69,7 @@ export const getAnnouncement = wrap(async (req, res) => {
 
   const announcement = await getAnnouncementService(
     id,
-    req.user.role === "hr"
+    canManage(req)
   );
 
   if (!announcement) {

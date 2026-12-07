@@ -304,9 +304,10 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
 
   const handleLogout = () => {
     if (window.confirm("Log out of HRMS?")) {
-      const manager = user.role === "manager";
+      // The server says which login page applies (from permissions).
+      const loginPath = user.loginPath || "/login";
       logout();
-      nav(manager ? "/manager-login" : "/login", { replace: true });
+      nav(loginPath, { replace: true });
     }
   };
 

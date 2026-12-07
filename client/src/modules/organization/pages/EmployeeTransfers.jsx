@@ -106,6 +106,8 @@ export default function EmployeeTransfers() {
     const [jobLevels, setJobLevels] = useState([]);
     const [locations, setLocations] = useState([]);
     const [employees, setEmployees] = useState([]);
+    // Ids of employees who may be a reporting manager (server rule).
+    const [managerIds, setManagerIds] = useState(() => new Set());
 
     const [transfers, setTransfers] = useState([]);
     const [pagination, setPagination] = useState({
@@ -341,6 +343,9 @@ export default function EmployeeTransfers() {
                 ["active", "probation"].includes(employee.employmentStatus)
             )
         );
+
+        const options = await api.get("/employees/manager-options");
+        setManagerIds(new Set((options.data.items || []).map((item) => item._id)));
     };
     const loadLookups = async (companyId) => {
         if (!companyId) {
@@ -847,7 +852,7 @@ export default function EmployeeTransfers() {
                                     <option value="">No reporting manager</option>
                                     {employees
                                         .filter((item) => item._id !== form.employeeId)
-                                        .filter((item) => item.user?.role === "manager")
+                                        .filter((item) => managerIds.has(item._id))
                                         .map((item) => (
                                             <option key={item._id} value={item._id}>
                                                 {getEmployeeName(item)} ({item.employeeId})
