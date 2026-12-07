@@ -36,7 +36,8 @@ import { loadEmployeeCalendar } from "./workCalendar.js";
 //                                     (createManualEntry): an approved
 //                                     request with source "hr"
 
-const isHr = (user) => user?.role === "hr" || (user?.roles || []).some((role) => role?.code === "hr" && role.isActive !== false);
+// "HR" here means organisation-wide attendance (attendance.org.read), the
+// same as for the requester (requesterContexts), not a role name.
 
 const httpError = (statusCode, message, fields) =>
   Object.assign(new Error(message), { statusCode, ...(fields ? { fields } : {}) });
@@ -196,7 +197,7 @@ export const listRegularisationsForReview = async (user, reviewerEmployee, query
   // Only what this reviewer may act on: Full-day requests are HR's, and an
   // HR colleague's request is their manager's (regularisationRules.js).
   const contexts = await requesterContexts(found.map((request) => request.employee?._id));
-  const reviewer = { isHr: isHr(user), reviewerEmployeeId: reviewerEmployee?._id || null, orgWide, subordinateIds };
+  const reviewer = { isHr: orgWide, reviewerEmployeeId: reviewerEmployee?._id || null, orgWide, subordinateIds };
   const requests = found.filter((request) =>
     canReviewRequest(request, { ...reviewer, ...contexts.get(String(request.employee?._id)) })
   );
@@ -371,7 +372,7 @@ export const reviewRegularisation = async (id, body, user, reviewerEmployee) => 
       const requester = (await requesterContexts([request.employee], session)).get(String(request.employee)) || {};
       if (request.type === "full_day") {
         assertCanReviewFullDay({
-          isHr: isHr(user),
+          isHr: scope.orgWide,
           requestEmployeeId: request.employee,
           reviewerEmployeeId: reviewerEmployee?._id || null,
           subordinateIds: scope.subordinateIds,

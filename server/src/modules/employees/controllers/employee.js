@@ -33,6 +33,21 @@ import { lockedFieldChanges, lockedFieldsMessage } from "../utils/employeeOrgLoc
 import { correctEmployeeAssignment } from "../../organization/services/employeeTransferService.js";
 import { initialEmployment } from "../services/lifecycleRules.js";
 import { todayStr } from "../../../shared/utils/time.js";
+import { scopeLevel } from "../services/teamScope.js";
+
+// Who may see which employee records, from permissions (not role names):
+// organisation with employee.update (HR by default), team with
+// employee.read and an employee profile (managers: direct and indirect
+// reports), otherwise one's own record. Private fields (PAN, Aadhaar,
+// bank, salary) only at organisation level.
+const employeeScopeLevel = (req) => scopeLevel(req.permissions || [], { org: "employee.update", team: "employee.read" });
+
+const canSeeEmployee = async (req, target) => {
+  if (employeeScopeLevel(req) === "org") return true;
+  if (!req.employee) return false;
+  if (String(target._id) === String(req.employee._id)) return true;
+  return employeeScopeLevel(req) === "team" && belongsToManager(target, req.employee._id);
+};
 
 import {
   isStr,
@@ -524,9 +539,10 @@ export const listEmployees = wrap(async (req, res) => {
     ];
   }
 
-  // Only HR lists everyone; anyone else with employee.read (managers by
-  // default) sees their direct and indirect reports.
-  if (req.user.role !== "hr") {
+  // Organisation scope lists everyone; team scope (employee.read, managers
+  // by default) lists direct and indirect reports.
+  const orgScope = employeeScopeLevel(req) === "org";
+  if (!orgScope) {
     if (!req.employee) {
       return res.status(403).json({
         message: "Manager profile not found.",
@@ -549,7 +565,7 @@ export const listEmployees = wrap(async (req, res) => {
     "-bank.accountNumber"
   );
 
-  if (req.user.role === "hr") {
+  if (orgScope) {
     employeeQuery = employeeQuery.select(
       "+salary"
     );
@@ -590,8 +606,9 @@ export const getEmployee = wrap(async (req, res) => {
   }
 
   let query = Employee.findById(req.params.id);
+  const orgScope = employeeScopeLevel(req) === "org";
 
-  if (req.user.role === "hr") {
+  if (orgScope) {
     query = query.select(
       "+personal.panNumber " +
       "+personal.aadhaarNumber " +
@@ -611,25 +628,8 @@ export const getEmployee = wrap(async (req, res) => {
     });
   }
 
-  if (req.user.role !== "hr") {
-    if (!req.employee) {
-      return res.status(403).json({
-        message: "Employee profile not found.",
-      });
-    }
-
-    const isSelf =
-      String(employee._id) ===
-      String(req.employee._id);
-
-    const isSubordinate =
-      req.user.role === "manager" &&
-      await belongsToManager(
-        employee,
-        req.employee._id
-      );
-
-    if (!isSelf && !isSubordinate) {
+  if (!orgScope) {
+    if (!(await canSeeEmployee(req, employee))) {
       return res.status(403).json({
         message: "You cannot access this employee profile.",
       });
@@ -1111,9 +1111,10 @@ export const setClearanceItemStatus = wrap(async (req, res) => {
 export const history = wrap(async (req, res) => {
   res.json(
     await getEmployeeHistoryFor(req.params.id, {
-      isHr: Boolean(req.permissions?.includes("employee.update")),
+      isHr: employeeScopeLevel(req) === "org",
       employeeId: req.employee?._id || null,
-      isReport: (target) => belongsToManager(target, req.employee._id),
+      // Reports only with team scope (employee.read) and a profile.
+      isReport: (target) => (employeeScopeLevel(req) === "team" && req.employee ? belongsToManager(target, req.employee._id) : false),
     })
   );
 });
@@ -1151,29 +1152,10 @@ export const getEmployeeProfilePicture = wrap(
       });
     }
 
-    if (req.user.role !== "hr") {
-      if (!req.employee) {
-        return res.status(403).json({
-          message: "Employee profile not found.",
-        });
-      }
-
-      const isSelf =
-        String(employee._id) ===
-        String(req.employee._id);
-
-      const isSubordinate =
-        req.user.role === "manager" &&
-        await belongsToManager(
-          employee,
-          req.employee._id
-        );
-
-      if (!isSelf && !isSubordinate) {
-        return res.status(403).json({
-          message: "You cannot access this profile picture.",
-        });
-      }
+    if (!(await canSeeEmployee(req, employee))) {
+      return res.status(403).json({
+        message: "You cannot access this profile picture.",
+      });
     }
 
     const filename =
@@ -1250,6 +1232,13 @@ export const downloadEmployeeDocument = wrap(
     if (!employee) {
       return res.status(404).json({
         message: "Employee not found.",
+      });
+    }
+
+    // The document holder's own, their managers' (team scope) or HR's.
+    if (!(await canSeeEmployee(req, employee))) {
+      return res.status(403).json({
+        message: "You cannot access this document.",
       });
     }
 

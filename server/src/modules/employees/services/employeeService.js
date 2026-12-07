@@ -35,7 +35,8 @@ export const validateManager = async (
   const visited = new Set();
 
   while (current?.manager) {
-    const parentId = String(current.manager);
+    // The manager may be populated: compare its id.
+    const parentId = String(current.manager._id ?? current.manager);
 
     if (
       employeeId &&
@@ -66,7 +67,8 @@ export const belongsToManager = async (
   const visited = new Set();
 
   while (current?.manager) {
-    const parentId = String(current.manager);
+    // The manager may be populated: compare its id.
+    const parentId = String(current.manager._id ?? current.manager);
 
     if (parentId === String(managerId)) {
       return true;

@@ -60,8 +60,12 @@ const approveCompany = requirePermission("organization.company.approve");
 const companyDocumentUpload = createUpload({ subdir: companyProfile.COMPANY_DOCUMENT_DIR }).single("file");
 // Require employee profile for managers.
 // Admin accounts do not require an employee profile.
+// Leave readers and reviewers without organisation scope (leave.org.read)
+// act on their team, which needs their employee profile. From
+// permissions, not role names; the route's permission middleware runs
+// first and sets req.permissions.
 const requireManagerProfile = (req, res, next) => {
-  if (req.user?.role === "manager" && !req.employee) {
+  if (!(req.permissions || []).includes("leave.org.read") && !req.employee) {
     return res.status(403).json({
       message: "Manager employee profile not found. Please contact HR.",
     });
@@ -278,6 +282,8 @@ r.delete("/holidays/:id/choose", protect, requirePermission("holiday.read"), req
 
 // HR (holiday.manage)
 const manageHolidays = requirePermission("holiday.manage");
+// Transfers and promotions: organization.transfer.manage (HR by default).
+const manageTransfers = requirePermission("organization.transfer.manage");
 r.post("/holidays", protect, manageHolidays, holiday.create);
 r.put("/holidays/:id", protect, manageHolidays, holiday.update);
 r.delete("/holidays/:id", protect, manageHolidays, holiday.remove);
@@ -1131,54 +1137,54 @@ r.patch(
 );
 // =====================================
 // ORGANIZATION — EMPLOYEE TRANSFERS
-// HR ONLY
+// organization.transfer.manage (HR by default; no team scope)
 // =====================================
 
 r.post(
   "/organization/transfers",
   protect,
-  hrOnly,
+  manageTransfers,
   employeeTransfer.createEmployeeTransfer
 );
 r.get(
   "/organization/transfers",
   protect,
-   hrOnly,
+   manageTransfers,
   employeeTransfer.listEmployeeTransfers
 );
 
 r.get(
   "/organization/transfers/:id",
   protect,
-    hrOnly,
+    manageTransfers,
   employeeTransfer.getEmployeeTransfer
 );
 
 r.patch(
   "/organization/transfers/:id/submit",
   protect,
-    hrOnly,
+    manageTransfers,
   employeeTransfer.submitEmployeeTransfer
 );
 
 r.patch(
   "/organization/transfers/:id/review",
   protect,
-    hrOnly,
+    manageTransfers,
   employeeTransfer.reviewEmployeeTransfer
 );
 
 r.patch(
   "/organization/transfers/:id/cancel",
   protect,
-  hrOnly,
+  manageTransfers,
   employeeTransfer.cancelEmployeeTransfer
 );
 
 r.patch(
   "/organization/transfers/:id/apply",
   protect,
-  hrOnly,
+  manageTransfers,
   employeeTransfer.applyEmployeeTransfer
 );
 // =====================================
