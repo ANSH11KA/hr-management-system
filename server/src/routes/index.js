@@ -26,6 +26,7 @@ import * as salaryComponents from "../modules/payroll/controllers/salaryComponen
 import * as statutoryRules from "../modules/payroll/controllers/statutoryRules.js";
 import * as salaryStructures from "../modules/payroll/controllers/salaryStructures.js";
 import * as payrollRuns from "../modules/payroll/controllers/payrollRuns.js";
+import * as payrollTds from "../modules/payroll/controllers/payrollTds.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
@@ -563,6 +564,13 @@ r.post("/payroll/runs/:id/return", protect, viewRuns, payrollRuns.returnRun);
 r.post("/payroll/runs/:id/approve", protect, requirePermission("payroll.approve"), payrollRuns.approve);
 r.post("/payroll/runs/:id/lock", protect, viewRuns, payrollRuns.lock);
 r.get("/payroll/carry-overs", protect, viewRuns, payrollRuns.carryOvers);
+
+// TDS per employee and month: entered, imported (CSV) or copied from the
+// labelled estimate
+r.get("/payroll/tds", protect, requirePermission("payroll.manage"), payrollTds.list);
+r.post("/payroll/tds/import", protect, requirePermission("payroll.manage"), payrollTds.importCsv);
+r.put("/payroll/tds/:employeeId", protect, requirePermission("payroll.manage"), payrollTds.set);
+r.post("/payroll/tds/:employeeId/use-estimate", protect, requirePermission("payroll.manage"), payrollTds.useEstimate);
 
 // Own salary and salary history
 r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);

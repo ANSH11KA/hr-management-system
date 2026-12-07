@@ -353,6 +353,38 @@ export const calculateRun = async (id, user) => {
   }
 };
 
+// ---------------------------------------------------------------- inputs
+
+// Saves changed inputs of one entry, recalculates it and the run totals;
+// a run under review goes back to calculated; the user becomes a preparer.
+const saveEntryInputs = async (run, entry, patch, user, note) => {
+  const computed = computeEntry(run, { ...entry, ...patch });
+  await PayrollEntry.updateOne({ _id: entry._id }, { $set: { ...patch, ...computed } });
+  const entries = await PayrollEntry.find({ run: run._id }).select("result blocking warnings").lean();
+  const toStatus = run.status === "draft" ? "draft" : "calculated";
+  await PayrollRun.updateOne(
+    { _id: run._id, status: run.status },
+    {
+      $set: { totals: totalsOf(entries), status: toStatus, ...(run.status === "under_review" ? { submittedBy: null, submittedAt: null } : {}) },
+      $addToSet: { preparers: user._id },
+      $push: { history: history("inputs_changed", run.status, toStatus, user, `${entry.employeeSnapshot?.employeeId || "Entry"}: ${note}`) },
+    }
+  );
+};
+
+// For other inputs kept outside the run (TDS): when the run is already
+// calculated, update that employee's entry now. Before the first
+// calculation nothing is needed (it reads them then).
+export const refreshEntry = async (runId, employeeId, patch, user, note) => {
+  const run = await runOr404(runId);
+  assertTransition(run, "edit_inputs");
+  if (!run.snapshot?.settings) return null;
+  const entry = await PayrollEntry.findOne({ run: run._id, employee: employeeId }).lean();
+  if (!entry) return null;
+  await saveEntryInputs(run, entry, patch, user, note);
+  return getEntry(run._id, entry._id);
+};
+
 // ---------------------------------------------------------------- one-off lines
 
 const changeEntry = async (runId, entryId, user, change) => {
@@ -362,19 +394,7 @@ const changeEntry = async (runId, entryId, user, change) => {
   const entry = await getEntry(run._id, entryId);
   const own = await Employee.exists({ _id: entry.employee, user: user._id });
   if (own) throw fail(403, "You can't change your own pay; someone else with payroll.manage must.");
-  const oneOffs = change(entry.oneOffs || []);
-  const computed = computeEntry(run, { ...entry, oneOffs });
-  await PayrollEntry.updateOne({ _id: entry._id }, { $set: { oneOffs, ...computed } });
-  const entries = await PayrollEntry.find({ run: run._id }).select("result blocking warnings").lean();
-  const toStatus = run.status === "draft" ? "draft" : "calculated";
-  await PayrollRun.updateOne(
-    { _id: run._id, status: run.status },
-    {
-      $set: { totals: totalsOf(entries), status: toStatus, ...(run.status === "under_review" ? { submittedBy: null, submittedAt: null } : {}) },
-      $addToSet: { preparers: user._id },
-      $push: { history: history("inputs_changed", run.status, toStatus, user, `${entry.employeeSnapshot?.employeeId || "Entry"}: one-off lines changed`) },
-    }
-  );
+  await saveEntryInputs(run, entry, { oneOffs: change(entry.oneOffs || []) }, user, "one-off lines changed");
   return getEntry(run._id, entry._id);
 };
 
