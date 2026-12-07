@@ -1106,6 +1106,139 @@ await check("Approval chain", "cleared again: a new request has no levels (the o
   return { pass: r.status === 201 && stages.length === 0, detail: `${msg(r)} stages=${stages.length}` };
 });
 
+// ====================================================================
+// Day 5: tasks, help requests, DARs, performance, dashboards
+// ====================================================================
+
+// multipart upload of a small in-memory file
+const upload = async (path, token, name, type, content) => {
+  const form = new FormData();
+  form.append("file", new Blob([content], { type }), name);
+  const res = await fetch(API + path, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* empty body */
+  }
+  return { status: res.status, data };
+};
+const notified = async (token, type, field, id) =>
+  ((await call("GET", "/notifications", token)).data?.notifications || []).some((n) => n.type === type && String(n[field]?._id || n[field]) === String(id));
+const taskIn = (r, id) => (r.data?.assignments || []).some((t) => t._id === id);
+const helperEmp = await createEmployee("helper", "employee", mgr.id);
+
+// ---------- Tasks ----------
+let selfTask;
+let teamTask;
+let hrTask;
+await check("Tasks", "an employee self-assigns (start today), recorded as created", async () => {
+  const r = await call("POST", "/task-assignments", emp2.token, { title: `Self ${RUN}`, dueDate: D(5) });
+  selfTask = r.data?.assignment?._id;
+  const detail = await call("GET", `/task-assignments/${selfTask}`, emp2.token);
+  const t = detail.data?.assignment;
+  return { pass: r.status === 201 && t?.assignedByKind === "self" && t?.startDate === TODAY && t?.activityHistory?.[0]?.action === "created", detail: msg(r) };
+});
+await check("Tasks", "an employee can't assign to someone else", async () =>
+  expect(await call("POST", "/task-assignments", emp2.token, { title: "No", dueDate: D(5), assignedTo: outsider.id }), 403));
+await check("Tasks", "a manager assigns to a report (assigned by manager); the report is notified", async () => {
+  const r = await call("POST", "/task-assignments", mgr.token, { title: `Team ${RUN}`, dueDate: D(6), startDate: TODAY, priority: "High", assignedTo: emp2.id });
+  teamTask = r.data?.assignment?._id;
+  const t = (await call("GET", `/task-assignments/${teamTask}`, mgr.token)).data?.assignment;
+  return { pass: r.status === 201 && t?.assignedByKind === "manager" && (await notified(emp2.token, "TASK_ASSIGNED", "taskAssignment", teamTask)), detail: msg(r) };
+});
+await check("Tasks", "a manager can't assign outside the team", async () =>
+  expect(await call("POST", "/task-assignments", mgr.token, { title: "No", dueDate: D(6), assignedTo: outsider.id }), 403));
+await check("Tasks", "HR assigns to anyone (assigned by HR), here already overdue", async () => {
+  const r = await call("POST", "/task-assignments", hr, { title: `HR ${RUN}`, startDate: addDays(TODAY, -3), dueDate: YESTERDAY, assignedTo: outsider.id });
+  hrTask = r.data?.assignment?._id;
+  return expect(r, 201, (d) => d.assignment?.assignedByKind === "hr");
+});
+await check("Tasks", "the start date can't be after the due date", async () =>
+  expect(await call("POST", "/task-assignments", emp2.token, { title: "Bad", startDate: D(6), dueDate: D(5) }), 400));
+await check("Tasks", "visibility: the outsider can't open a team task; the manager and the report can", async () => {
+  const out = await call("GET", `/task-assignments/${teamTask}`, outsider.token);
+  const m = await call("GET", "/task-assignments", mgr.token);
+  const mine = await call("GET", "/task-assignments?view=mine", emp2.token);
+  return { pass: out.status === 404 && taskIn(m, teamTask) && taskIn(mine, teamTask) && taskIn(mine, selfTask), detail: `${out.status} ${m.status} ${mine.status}` };
+});
+await check("Tasks", "filters: priority, employee and overdue on the server", async () => {
+  const pri = await call("GET", `/task-assignments?priority=High&employee=${emp2.id}`, hr);
+  const overdue = await call("GET", "/task-assignments?overdue=true", hr);
+  const notOverdue = await call("GET", "/task-assignments?overdue=true", emp2.token);
+  return {
+    pass: taskIn(pri, teamTask) && !taskIn(pri, selfTask) && taskIn(overdue, hrTask) && !taskIn(overdue, teamTask) && !taskIn(notOverdue, teamTask),
+    detail: `${pri.status} ${overdue.status} total=${overdue.data?.total}`,
+  };
+});
+await check("Tasks", "status Pending -> In Progress: history from/to, the assigner notified", async () => {
+  const r = await call("PATCH", `/task-assignments/${teamTask}/progress`, emp2.token, { status: "In Progress", progress: 20 });
+  const t = (await call("GET", `/task-assignments/${teamTask}`, emp2.token)).data?.assignment;
+  const change = (t?.activityHistory || []).find((h) => h.action === "status_changed");
+  return { pass: r.status === 200 && change?.fromStatus === "Pending" && change?.toStatus === "In Progress" && (await notified(mgr.token, "TASK_STATUS_CHANGED", "taskAssignment", teamTask)), detail: msg(r) };
+});
+await check("Tasks", "a status can't go back to Pending", async () => expect(await call("PATCH", `/task-assignments/${teamTask}/progress`, emp2.token, { status: "Pending" }), 400));
+await check("Tasks", "the manager comments; the report is notified", async () => {
+  const r = await call("POST", `/task-assignments/${teamTask}/comments`, mgr.token, { text: "Add last quarter's figures" });
+  return { pass: r.status === 201 && (await notified(emp2.token, "TASK_COMMENTED", "taskAssignment", teamTask)), detail: msg(r) };
+});
+let fileId;
+await check("Tasks", "the report attaches a PDF; the manager downloads it, the outsider can't", async () => {
+  const r = await upload(`/task-assignments/${teamTask}/attachments`, emp2.token, "plan.pdf", "application/pdf", "%PDF-1.4 smoke");
+  fileId = r.data?.attachment?._id;
+  const dl = await callRaw(`/task-assignments/${teamTask}/attachments/${fileId}`, mgr.token);
+  const out = await callRaw(`/task-assignments/${teamTask}/attachments/${fileId}`, outsider.token);
+  return { pass: r.status === 201 && !("storedName" in (r.data?.attachment || {})) && dl.status === 200 && out.status === 404, detail: `${msg(r)} dl=${dl.status} out=${out.status}` };
+});
+await check("Tasks", "a file type that isn't allowed is refused", async () =>
+  expect(await upload(`/task-assignments/${teamTask}/attachments`, emp2.token, "run.exe", "application/x-msdownload", "MZ"), 400));
+await check("Tasks", "only the uploader removes a file", async () => {
+  const other = await call("DELETE", `/task-assignments/${teamTask}/attachments/${fileId}`, mgr.token);
+  const own = await call("DELETE", `/task-assignments/${teamTask}/attachments/${fileId}`, emp2.token);
+  return { pass: other.status === 403 && own.status === 200, detail: `${other.status} / ${own.status}` };
+});
+await check("Tasks", "the manager adds a team member as helper (notified); someone outside the team is refused", async () => {
+  const out = await call("POST", `/task-assignments/${teamTask}/helpers`, mgr.token, { employeeId: outsider.id });
+  const r = await call("POST", `/task-assignments/${teamTask}/helpers`, mgr.token, { employeeId: helperEmp.id });
+  return { pass: out.status === 403 && r.status === 201 && (await notified(helperEmp.token, "TASK_HELPER_ADDED", "taskAssignment", teamTask)), detail: `${out.status} / ${msg(r)}` };
+});
+await check("Tasks", "the helper sees it under Helping on and updates progress", async () => {
+  const list = await call("GET", "/task-assignments?view=helping", helperEmp.token);
+  const r = await call("PATCH", `/task-assignments/${teamTask}/progress`, helperEmp.token, { progress: 50 });
+  return { pass: taskIn(list, teamTask) && r.status === 200, detail: `${list.status} / ${msg(r)}` };
+});
+await check("Tasks", "only the assigner edits: the report is refused, the manager changes the due date", async () => {
+  const no = await call("PATCH", `/task-assignments/${teamTask}`, emp2.token, { title: "Mine now" });
+  const r = await call("PATCH", `/task-assignments/${teamTask}`, mgr.token, { dueDate: D(7), assignerRemarks: "One more day" });
+  return { pass: no.status === 403 && r.status === 200, detail: `${no.status} / ${msg(r)}` };
+});
+await check("Tasks", "completed is locked: no progress, no edit, no file", async () => {
+  const done = await call("PATCH", `/task-assignments/${teamTask}/progress`, emp2.token, { status: "Completed" });
+  const progress = await call("PATCH", `/task-assignments/${teamTask}/progress`, emp2.token, { progress: 10 });
+  const edit = await call("PATCH", `/task-assignments/${teamTask}`, mgr.token, { title: "Changed" });
+  const file = await upload(`/task-assignments/${teamTask}/attachments`, emp2.token, "late.pdf", "application/pdf", "%PDF-1.4");
+  return { pass: done.status === 200 && progress.status === 400 && edit.status === 400 && file.status === 400, detail: `${done.status} ${progress.status} ${edit.status} ${file.status}` };
+});
+await check("Tasks", "reopen needs the assigner and a reason; the report is notified", async () => {
+  const byReport = await call("PATCH", `/task-assignments/${teamTask}/reopen`, emp2.token, { reason: "Not done" });
+  const noReason = await call("PATCH", `/task-assignments/${teamTask}/reopen`, mgr.token, {});
+  const r = await call("PATCH", `/task-assignments/${teamTask}/reopen`, mgr.token, { reason: "Figures missing" });
+  return {
+    pass: byReport.status === 403 && noReason.status === 400 && r.status === 200 && r.data?.assignment?.status === "In Progress" && (await notified(emp2.token, "TASK_REOPENED", "taskAssignment", teamTask)),
+    detail: `${byReport.status} ${noReason.status} ${msg(r)}`,
+  };
+});
+await check("Tasks", "deactivating: not by the employee; the manager can", async () => {
+  const no = await call("PATCH", `/task-assignments/${selfTask}/deactivate`, emp2.token);
+  const r = await call("PATCH", `/task-assignments/${selfTask}/deactivate`, mgr.token);
+  return { pass: no.status === 403 && r.status === 200, detail: `${no.status} / ${msg(r)}` };
+});
+await check("Tasks", "task templates: HR manages, an employee can only list", async () => {
+  const no = await call("POST", "/tasks", emp2.token, { title: "Template" });
+  const list = await call("GET", "/tasks", emp2.token);
+  return { pass: no.status === 403 && list.status === 200, detail: `${no.status} / ${list.status}` };
+});
+
 // ---------- Report ----------
 const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
