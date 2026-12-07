@@ -76,6 +76,7 @@ describe("moved routes keep each default role's access", () => {
 
   test("manual attendance entry is HR's only", () => {
     assert.deepEqual(rolesWith("attendance.manual_entry"), ["hr"]);
+    assert.deepEqual(rolesWith("employee.correct"), ["hr"]);
   });
 });
 

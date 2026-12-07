@@ -163,6 +163,11 @@ const manageLifecycle = requirePermission("employee.lifecycle.manage");
 r.get("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycle);
 r.post("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycleAction);
 
+// History (transfers, promotions, corrections, lifecycle) and HR's
+// "Correct a mistake" in the organization assignment
+r.get("/employees/:id/history", protect, requirePermission("employee.update"), emp.history);
+r.post("/employees/:id/corrections", protect, requirePermission("employee.correct"), emp.correct);
+
 // =====================================
 // ATTENDANCE MANAGEMENT
 // =====================================

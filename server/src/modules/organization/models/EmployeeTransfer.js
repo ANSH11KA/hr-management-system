@@ -1,5 +1,7 @@
 ﻿import mongoose from "mongoose";
 
+import { RECORD_TYPES } from "../services/transferRules.js";
+
 const assignmentSchema = new mongoose.Schema(
   {
     company: {
@@ -82,6 +84,7 @@ const auditHistorySchema = new mongoose.Schema(
         "Rejected",
         "Cancelled",
         "Applied",
+        "Corrected",
       ],
       required: true,
     },
@@ -123,16 +126,11 @@ const employeeTransferSchema = new mongoose.Schema(
       default: undefined,
     },
 
+    // TRANSFER_TYPES, or "Correction": an HR correction of a mistake,
+    // applied at once (services/transferRules.js).
     transferType: {
       type: String,
-      enum: [
-        "Business Unit Transfer",
-        "Department Transfer",
-        "Designation Change",
-        "Location Transfer",
-        "Manager Change",
-        "Multiple Changes",
-      ],
+      enum: RECORD_TYPES,
       default: "Multiple Changes",
     },
 

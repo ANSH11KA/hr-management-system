@@ -9,14 +9,22 @@ export const TRANSFER_STATUSES = ["Draft", "Pending", "Approved", "Rejected", "C
 // unique partial index on EmployeeTransfer).
 export const OPEN_TRANSFER_STATUSES = ["Draft", "Pending", "Approved"];
 
+// Types a transfer request may have (draft → approval → apply).
 export const TRANSFER_TYPES = [
   "Business Unit Transfer",
   "Department Transfer",
   "Designation Change",
   "Location Transfer",
   "Manager Change",
+  "Promotion",
   "Multiple Changes",
 ];
+
+// A correction of a mistake in the record: HR only, applied at once,
+// kept in the history as a correction rather than a transfer. Stored as
+// an EmployeeTransfer of this type.
+export const CORRECTION_TYPE = "Correction";
+export const RECORD_TYPES = [...TRANSFER_TYPES, CORRECTION_TYPE];
 
 // Employee fields represented by a transfer assignment.
 export const ASSIGNMENT_FIELDS = [
@@ -96,15 +104,38 @@ const sortedIds = (list) => (list || []).map(normalizeId).filter(Boolean).sort()
 
 // Whether the employee's current assignment still matches a transfer's
 // "from" snapshot (project managers in any order).
-export const assignmentsMatch = (current, snapshot) =>
-  ASSIGNMENT_FIELDS.every((field) => {
-    if (field === "projectManagers") {
-      const a = sortedIds(current[field]);
-      const b = sortedIds(snapshot[field]);
-      return a.length === b.length && a.every((id, index) => id === b[index]);
-    }
-    return sameId(current[field], snapshot[field]);
-  });
+export const assignmentsMatch = (current, snapshot) => ASSIGNMENT_FIELDS.every((field) => assignmentsMatchOn(field, current, snapshot));
+
+// The assignment fields that differ between two snapshots.
+export const changedFields = (from, to) => ASSIGNMENT_FIELDS.filter((field) => !assignmentsMatchOn(field, from, to));
+
+const assignmentsMatchOn = (field, a, b) => {
+  if (field === "projectManagers") {
+    const x = sortedIds(a[field]);
+    const y = sortedIds(b[field]);
+    return x.length === y.length && x.every((value, index) => value === y[index]);
+  }
+  return sameId(a[field], b[field]);
+};
+
+// A transfer or correction must change something; a promotion must change
+// the designation or the job level. Throws 400.
+export const assertChangeFitsType = ({ transferType, from, to }) => {
+  const changed = changedFields(from, to);
+  if (!changed.length) throw createError("Nothing changes: pick at least one new value.");
+  if (transferType === "Promotion" && !changed.includes("designation") && !changed.includes("jobLevel")) {
+    throw createError("A promotion must change the designation or the job level.");
+  }
+  return changed;
+};
+
+// A correction needs a reason of 10 to 2000 characters. Returns it trimmed.
+export const validateCorrectionReason = (reason) => {
+  const text = typeof reason === "string" ? reason.trim() : "";
+  if (text.length < 10) throw createError("Say what was wrong, in at least 10 characters.");
+  if (text.length > 2000) throw createError("The reason cannot exceed 2000 characters.");
+  return text;
+};
 
 // A transfer destination as organization validation input.
 export const buildOrganizationInput = (assignment) => ({

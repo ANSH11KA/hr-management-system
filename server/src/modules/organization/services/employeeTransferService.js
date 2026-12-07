@@ -12,11 +12,13 @@ import Location from "../models/Location.js";
 
 import { validateEmployeeOrganization } from "../utils/organizationValidation.js";
 import {
+  CORRECTION_TYPE,
   OPEN_TRANSFER_STATUSES,
+  RECORD_TYPES,
   TRANSFERABLE_STATUSES,
   TRANSFER_STATUSES,
-  TRANSFER_TYPES,
   applyBlocker,
+  assertChangeFitsType,
   assignmentsMatch,
   buildAssignmentSnapshot,
   buildOrganizationInput,
@@ -25,6 +27,7 @@ import {
   getIndiaDateKey,
   normalizeId,
   sameId,
+  validateCorrectionReason,
   validateReviewDecision,
   validateTransferRequest,
 } from "./transferRules.js";
@@ -153,6 +156,7 @@ export const createTransferDraft = async ({
   });
 
   const validatedTo = await validateAssignmentReferences(to, employeeId);
+  assertChangeFitsType({ transferType: input.transferType, from: buildAssignmentSnapshot(employee), to: validatedTo });
 
   const transferData = {
     employee: employeeId,
@@ -284,6 +288,100 @@ const destinationNames = async (validated, session) => {
   return { department, designation, location };
 };
 
+// Writes a validated assignment onto an Employee document and saves it,
+// keeping the legacy text fields (department, designation, workLocation)
+// in step.
+const writeAssignment = async (employee, validated, session) => {
+  const names = await destinationNames(validated, session);
+  const legacyDepartment = names.department?.name || employee.department;
+  if (typeof legacyDepartment !== "string" || !legacyDepartment.trim()) {
+    throw createError("A department name is required for this employee.");
+  }
+
+  employee.department = legacyDepartment;
+  employee.designation = names.designation?.name || "";
+  employee.workLocation = names.location?.name || "";
+
+  employee.company = validated.company;
+  employee.businessUnitId = validated.businessUnit;
+  employee.departmentId = validated.department;
+  employee.subDepartmentId = validated.subDepartment;
+  employee.designationId = validated.designation;
+  employee.jobLevelId = validated.jobLevel;
+  employee.locationId = validated.location;
+  employee.manager = validated.reportingManager;
+  employee.functionalManager = validated.functionalManager;
+  employee.projectManagers = validated.projectManagers || [];
+  employee.siteManager = validated.siteManager;
+  await employee.save({ session });
+};
+
+// POST /employees/:id/corrections { to, reason }: HR corrects a mistake in
+// an employee's organization assignment. Applied at once, no approval;
+// recorded as a "Correction" (not a transfer) with what it was and why.
+// Not one's own record, and not while a transfer for the employee is open
+// (it would then no longer match its starting point).
+export const correctEmployeeAssignment = async ({ employeeId, to, reason, correctedBy }) => {
+  if (!mongoose.isValidObjectId(employeeId)) throw createError("Invalid employee ID.");
+  if (!mongoose.isValidObjectId(correctedBy)) throw createError("Invalid user ID.");
+  if (!to || typeof to !== "object" || Array.isArray(to)) throw createError("The corrected assignment is required.");
+  const reasonText = validateCorrectionReason(reason);
+
+  const session = await mongoose.startSession();
+  let correction = null;
+  try {
+    await session.withTransaction(async () => {
+      const employee = await Employee.findById(employeeId).session(session);
+      if (!employee) throw createError("Employee was not found.", 404);
+      if (sameId(employee.user, correctedBy)) throw createError("You can't correct your own record.", 403);
+
+      const open = await EmployeeTransfer.findOne({ employee: employeeId, status: { $in: OPEN_TRANSFER_STATUSES } })
+        .select("transferNumber status")
+        .session(session)
+        .lean();
+      if (open) {
+        throw createError(
+          `This employee has an open transfer (${open.transferNumber || open.status}). Finish or cancel it before correcting the record.`,
+          409
+        );
+      }
+
+      // Fields left out of `to` keep their current value.
+      const from = buildAssignmentSnapshot(employee);
+      const target = { ...from, ...Object.fromEntries(Object.entries(to).filter(([key]) => key in from)) };
+      const validated = await validateAssignmentReferences(target, employee._id, session);
+      const changed = assertChangeFitsType({ transferType: CORRECTION_TYPE, from, to: validated });
+
+      await writeAssignment(employee, validated, session);
+
+      const now = new Date();
+      [correction] = await EmployeeTransfer.create(
+        [
+          {
+            employee: employee._id,
+            transferNumber: generateTransferNumber(now),
+            transferType: CORRECTION_TYPE,
+            from,
+            to: validated,
+            effectiveDate: now,
+            reason: reasonText,
+            status: "Applied",
+            requestedBy: correctedBy,
+            appliedBy: correctedBy,
+            appliedAt: now,
+            notes: `Corrected: ${changed.join(", ")}.`,
+            auditHistory: [{ action: "Corrected", performedBy: correctedBy, performedAt: now, remarks: reasonText }],
+          },
+        ],
+        { session }
+      );
+    });
+    return correction;
+  } finally {
+    await session.endSession();
+  }
+};
+
 // Apply an approved transfer on or after its effective date, if the
 // employee's assignment hasn't changed since it was drafted. In a
 // transaction.
@@ -312,31 +410,7 @@ export const applyApprovedTransfer = async ({ transferId, appliedBy }) => {
       if (blocker) throw blocker;
 
       const validated = await validateAssignmentReferences(transfer.to, employee._id, session);
-      const names = await destinationNames(validated, session);
-
-      const legacyDepartment = names.department?.name || employee.department;
-      if (typeof legacyDepartment !== "string" || !legacyDepartment.trim()) {
-        throw createError("A department name is required for this employee.");
-      }
-
-      // Legacy text fields.
-      employee.department = legacyDepartment;
-      employee.designation = names.designation?.name || "";
-      employee.workLocation = names.location?.name || "";
-
-      // Structured assignment and reporting lines.
-      employee.company = validated.company;
-      employee.businessUnitId = validated.businessUnit;
-      employee.departmentId = validated.department;
-      employee.subDepartmentId = validated.subDepartment;
-      employee.designationId = validated.designation;
-      employee.jobLevelId = validated.jobLevel;
-      employee.locationId = validated.location;
-      employee.manager = validated.reportingManager;
-      employee.functionalManager = validated.functionalManager;
-      employee.projectManagers = validated.projectManagers || [];
-      employee.siteManager = validated.siteManager;
-      await employee.save({ session });
+      await writeAssignment(employee, validated, session);
 
       transfer.status = "Applied";
       transfer.appliedAt = new Date();
@@ -382,12 +456,15 @@ export const listEmployeeTransfers = async ({
     filter.status = status;
   }
 
+  // Corrections are listed only when asked for by type.
   if (transferType) {
-    if (!TRANSFER_TYPES.includes(transferType)) {
+    if (!RECORD_TYPES.includes(transferType)) {
       throw createError("Invalid transfer type.");
     }
 
     filter.transferType = transferType;
+  } else {
+    filter.transferType = { $ne: CORRECTION_TYPE };
   }
 
   const currentPage = Math.max(1, Number(page) || 1);

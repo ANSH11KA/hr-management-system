@@ -23,6 +23,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View own profile", "employee.profile.read", "employees", "profile"],
   ["Download employee documents", "employee.documents.read", "employees", "documents_read"],
   ["Manage employment lifecycle", "employee.lifecycle.manage", "employees", "lifecycle_manage"],
+  ["Correct an employee's organization record", "employee.correct", "employees", "correct"],
 
   // Attendance
   ["Check in", "attendance.check_in", "attendance", "check_in"],

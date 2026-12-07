@@ -39,12 +39,13 @@ import {
   CalendarClock,
   Link2,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import api, { errMsg } from "../api";
 import StatusBadge from "../components/shared/StatusBadge";
 import AddressFields from "../components/form/AddressFields";
 import EmploymentLifecycle from "../components/employees/EmploymentLifecycle";
+import EmployeeHistory from "../components/employees/EmployeeHistory";
 import {
   EMPLOYEE_ADDRESS_KEYS,
   storedKey,
@@ -704,7 +705,10 @@ const buildFormData = (form, files, editing) => {
     fields.push("email", "password", "role");
   }
 
-  fields.forEach(key => {
+  // Locked on edit: change through a transfer, promotion or correction.
+  const locked = ["department", "designation", "manager", "functionalManager", "siteManager"];
+
+  fields.filter(key => !(editing && locked.includes(key))).forEach(key => {
     const value = form[key];
 
     if (value !== "" && value !== null && value !== undefined) {
@@ -716,10 +720,12 @@ const buildFormData = (form, files, editing) => {
       formData.append(key, "");
     }
   });
-  formData.append(
-    "projectManagers",
-    JSON.stringify(form.projectManagers || [])
-  );
+  if (!editing) {
+    formData.append(
+      "projectManagers",
+      JSON.stringify(form.projectManagers || [])
+    );
+  }
 
   // Aadhaar: only the last 4 digits leave the browser (submit has checked
   // the input with readAadhaarInput).
@@ -843,17 +849,32 @@ function Field({
   );
 }
 
-function SelectField({ label, value, onChange, options, required = false }) {
+// Organization fields and reporting lines aren't edited here, so every
+// change is in the employee's history (server: utils/employeeOrgLock.js).
+function LockedOrgNote() {
+  return (
+    <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      Department, designation and the managers change through a{" "}
+      <Link to="/organization/transfers" className="font-semibold underline">
+        transfer or promotion
+      </Link>
+      . If the record is simply wrong, use <strong>Correct a mistake</strong> on the same page.
+    </p>
+  );
+}
+
+function SelectField({ label, value, onChange, options, required = false, disabled = false }) {
   return (
     <label className={labelClass}>
       {label}
-      {required && <span className="ml-1 text-red-500">*</span>}
+      {required && !disabled && <span className="ml-1 text-red-500">*</span>}
 
       <select
         className={inputClass}
         value={value ?? ""}
         onChange={event => onChange(event.target.value)}
-        required={required}
+        required={required && !disabled}
+        disabled={disabled}
       >
         {options.map(option => (
           <option key={option.value} value={option.value}>
@@ -1501,7 +1522,7 @@ export default function Employees() {
       return;
     }
 
-    if (!form.department.trim()) {
+    if (!editingId && !form.department.trim()) {
       setActiveTab("employment");
       setFormError("Department is required.");
       return;
@@ -1513,7 +1534,8 @@ export default function Employees() {
       return;
     }
 
-    if (form.role === "employee" && !form.manager) {
+    // On edit the manager is locked (set through a transfer or correction).
+    if (!editingId && form.role === "employee" && !form.manager) {
       setActiveTab("employment");
       setFormError("Please select a reporting manager for this employee.");
       return;
@@ -2612,12 +2634,14 @@ export default function Employees() {
                       description="Configure the employee's job details, reporting structure and employment status."
                     />
 
+                    {editingId && <LockedOrgNote />}
+
                     {sectionGrid(
                       <>
                         {field("Employee ID", "employeeId", { required: true })}
                         {field("Phone number", "phone", { type: "tel" })}
-                        {field("Department", "department", { required: true })}
-                        {field("Designation", "designation")}
+                        {field("Department", "department", { required: !editingId, disabled: Boolean(editingId) })}
+                        {field("Designation", "designation", { disabled: Boolean(editingId) })}
                         {field("Joining date", "joiningDate", { type: "date", required: true })}
 
                         {selectField("Employment type", "employmentType", [
@@ -2637,6 +2661,7 @@ export default function Employees() {
                           value={form.manager}
                           onChange={value => updateField("manager", value)}
                           required={form.role === "employee"}
+                          disabled={Boolean(editingId)}
                           options={[
                             {
                               value: "",
@@ -2673,9 +2698,12 @@ export default function Employees() {
                       description="Assign functional, project and site managers in addition to the primary reporting manager."
                     />
 
+                    {editingId && <LockedOrgNote />}
+
                     <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                       <SelectField
                         label="Functional manager"
+                        disabled={Boolean(editingId)}
                         value={form.functionalManager}
                         onChange={value =>
                           updateField("functionalManager", value)
@@ -2693,6 +2721,7 @@ export default function Employees() {
 
                       <SelectField
                         label="Site manager"
+                        disabled={Boolean(editingId)}
                         value={form.siteManager}
                         onChange={value =>
                           updateField("siteManager", value)
@@ -2728,6 +2757,7 @@ export default function Employees() {
                             >
                               <input
                                 type="checkbox"
+                                disabled={Boolean(editingId)}
                                 checked={form.projectManagers.includes(manager._id)}
                                 onChange={event => {
                                   const selected = event.target.checked;
@@ -3617,6 +3647,13 @@ export default function Employees() {
                         canManage
                         onChanged={() => setReloadKey(key => key + 1)}
                       />
+                    </div>
+                  )}
+
+                  {isAdmin && (
+                    <div>
+                      <SectionHeading title="History" />
+                      <EmployeeHistory key={previewEmployee._id} employeeId={previewEmployee._id} reloadKey={reloadKey} />
                     </div>
                   )}
 

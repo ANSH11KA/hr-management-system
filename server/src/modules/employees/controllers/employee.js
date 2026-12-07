@@ -27,6 +27,9 @@ import {
 } from "../utils/onboardingRules.js";
 import { createInvite, unusablePasswordHash } from "../../users/services/inviteService.js";
 import { applyLifecycleAction, getLifecycle } from "../services/lifecycleService.js";
+import { getEmployeeHistory } from "../services/employeeHistoryService.js";
+import { lockedFieldChanges, lockedFieldsMessage } from "../utils/employeeOrgLock.js";
+import { correctEmployeeAssignment } from "../../organization/services/employeeTransferService.js";
 import { initialEmployment } from "../services/lifecycleRules.js";
 import { todayStr } from "../../../shared/utils/time.js";
 
@@ -678,6 +681,13 @@ export const updateEmployee = wrap(async (req, res) => {
 
   const body = req.body || {};
 
+  // Organization fields and reporting lines change through a transfer,
+  // promotion or correction, never here (utils/employeeOrgLock.js).
+  const lockedChanges = lockedFieldChanges(body, employee);
+  if (lockedChanges.length) {
+    return rejectWithCleanup(req, res, 400, lockedFieldsMessage(lockedChanges));
+  }
+
   const currentPersonal = employee.personal?.toObject
     ? employee.personal.toObject()
     : { ...(employee.personal || {}) };
@@ -800,12 +810,11 @@ export const updateEmployee = wrap(async (req, res) => {
   // BASIC EMPLOYEE INFORMATION
   // ------------------------------------------------
 
+  // Not here: department, designation, the managers and the structured
+  // department / designation / job level (see lockedFieldChanges above).
   const allowed = [
     "phone",
-    "department",
-    "designation",
     "joiningDate",
-    "manager",
     "employmentStatus",
     "employeeId",
     "employmentType",
@@ -845,9 +854,7 @@ export const updateEmployee = wrap(async (req, res) => {
 
 if (structuredOrganizationFields.has(key)) continue;
 
-    if (key === "manager") {
-      employee.manager = body.manager || null;
-    } else if (key === "salary") {
+    if (key === "salary") {
       employee.salary =
         body.salary === "" || body.salary === null
           ? null
@@ -877,45 +884,20 @@ if (structuredOrganizationFields.has(key)) continue;
             ? body.businessUnitId
             : employee.businessUnitId,
 
-        departmentId:
-          body.departmentId !== undefined
-            ? body.departmentId
-            : employee.departmentId,
-
-        subDepartmentId:
-          body.subDepartmentId !== undefined
-            ? body.subDepartmentId
-            : employee.subDepartmentId,
-
-        designationId:
-          body.designationId !== undefined
-            ? body.designationId
-            : employee.designationId,
-
-        jobLevelId:
-          body.jobLevelId !== undefined
-            ? body.jobLevelId
-            : employee.jobLevelId,
+        // Locked: always the current values.
+        departmentId: employee.departmentId,
+        subDepartmentId: employee.subDepartmentId,
+        designationId: employee.designationId,
+        jobLevelId: employee.jobLevelId,
 
         locationId:
           body.locationId !== undefined
             ? body.locationId
             : employee.locationId,
 
-        functionalManager:
-          body.functionalManager !== undefined
-            ? body.functionalManager
-            : employee.functionalManager,
-
-        projectManagers:
-          body.projectManagers !== undefined
-            ? body.projectManagers
-            : employee.projectManagers,
-
-        siteManager:
-          body.siteManager !== undefined
-            ? body.siteManager
-            : employee.siteManager,
+        functionalManager: employee.functionalManager,
+        projectManagers: employee.projectManagers,
+        siteManager: employee.siteManager,
       },
       employee._id
     );
@@ -998,22 +980,6 @@ if (structuredOrganizationFields.has(key)) continue;
       400,
       "Invalid probation duration."
     );
-  }
-
-  if (employee.manager) {
-    const managerError = await validateManager(
-      employee._id,
-      employee.manager
-    );
-
-    if (managerError) {
-      return rejectWithCleanup(
-        req,
-        res,
-        400,
-        managerError
-      );
-    }
   }
 
   if (
@@ -1173,6 +1139,23 @@ export const lifecycle = wrap(async (req, res) => {
 
 export const lifecycleAction = wrap(async (req, res) => {
   res.json(await applyLifecycleAction(req.params.id, req.body, req.user));
+});
+
+// GET /employees/:id/history: transfers, promotions, corrections and
+// lifecycle actions, newest first (HR).
+export const history = wrap(async (req, res) => {
+  res.json(await getEmployeeHistory(req.params.id));
+});
+
+// POST /employees/:id/corrections { to, reason }: "Correct a mistake" (HR).
+export const correct = wrap(async (req, res) => {
+  const correction = await correctEmployeeAssignment({
+    employeeId: req.params.id,
+    to: req.body?.to,
+    reason: req.body?.reason,
+    correctedBy: req.user._id,
+  });
+  res.status(201).json({ message: "Record corrected.", correction });
 });
 
 // --------------------------------------------------
