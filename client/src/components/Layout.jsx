@@ -11,7 +11,8 @@ import {
  Settings2,
  KeyRound,
  FileSpreadsheet,
- IndianRupee
+ IndianRupee,
+ ShieldCheck
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -43,6 +44,7 @@ const adminLinks = [
   ["/policies", "Company Policies", FileText, ["policy.manage"]],
   ["/performance", "Performance Reviews", Award, ["performance.hr.manage", "performance.review.finalise"]],
   ["/hr-performance", "Monthly Ratings", Award, ["performance.hr.manage"]],
+  ["/access/roles", "Roles", ShieldCheck, ["role.read"]],
 ];
 
 const managerLinks = [
