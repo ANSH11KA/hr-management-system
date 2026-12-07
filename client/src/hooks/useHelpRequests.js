@@ -5,51 +5,55 @@ import { getErrorMessage } from "../components/tasks/taskUtils";
 
 /**
  * Help-request flow:
- *   employee asks -> teammate accepts -> reporting manager approves.
+ *   requester asks -> helper accepts or declines -> a reviewer approves
+ *   where needed (the helper's manager, or HR) -> the helper reports
+ *   progress -> completed.
  *
+ * Each request comes with what the viewer may do (canHelperRespond,
+ * canManagerRespond, canProgress, canCancel, canRevoke).
  * Functions that submit return "" on success or the error message.
- * `onApproved` runs after a manager approves, so the task list can refresh.
+ * `onTaskChanged` runs when helper access to a task changes.
  */
-export default function useHelpRequests(onApproved) {
+export default function useHelpRequests(onTaskChanged, enabled = true) {
   const [requests, setRequests] = useState([]);
   const [submitting, setSubmitting] = useState(false);
-
-  const fetchRequests = useCallback(async () => {
-    try {
-      const response = await api.get("/help-requests");
-
-      setRequests(
-        response.data?.requests || response.data?.data?.requests || []
-      );
-    } catch (err) {
-      console.error("Help request loading error:", err);
-      setRequests([]);
-    }
-  }, []);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    fetchRequests();
-  }, [fetchRequests]);
+    if (!enabled) return undefined;
+    let ignore = false;
+    api
+      .get("/help-requests")
+      .then((response) => {
+        if (!ignore) setRequests(response.data?.requests || []);
+      })
+      .catch((err) => {
+        console.error("Help request loading error:", err);
+        if (!ignore) setRequests([]);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [enabled, reload]);
 
-  // Teammates (same reporting manager) the employee can ask for help.
+  const refresh = useCallback(() => setReload((n) => n + 1), []);
+
+  // People the employee can ask, each marked sameTeam / needsReview.
   const loadTeamMembers = useCallback(async () => {
     try {
       const response = await api.get("/help-requests/team-members");
-
-      return {
-        members: response.data?.members || response.data?.data?.members || [],
-        error: "",
-      };
+      return { members: response.data?.members || response.data?.employees || [], error: "" };
     } catch (err) {
       return { members: [], error: getErrorMessage(err) };
     }
   }, []);
 
-  const run = async (call) => {
+  const run = async (call, changesTask = false) => {
     try {
       setSubmitting(true);
       await call();
-      await fetchRequests();
+      refresh();
+      if (changesTask) onTaskChanged?.();
       return "";
     } catch (err) {
       return getErrorMessage(err);
@@ -58,36 +62,34 @@ export default function useHelpRequests(onApproved) {
     }
   };
 
-  const createRequest = (payload) =>
-    run(() => api.post("/help-requests", payload));
+  const createRequest = (payload) => run(() => api.post("/help-requests", payload));
 
-  // decision: "accept" | "decline"
+  // decision: "accepted" | "declined" (accepting without a review adds the
+  // helper to the task straight away)
   const respondAsHelper = (id, decision, note) =>
-    run(() =>
-      api.patch(`/help-requests/${id}/helper-response`, { decision, note })
-    );
+    run(() => api.patch(`/help-requests/${id}/helper-response`, { decision, note }), decision === "accepted");
 
-  // decision: "approve" | "reject"
-  const respondAsManager = async (id, decision, note) => {
-    const message = await run(() =>
-      api.patch(`/help-requests/${id}/manager-response`, { decision, note })
-    );
+  // decision: "approved" | "rejected"
+  const respondAsManager = (id, decision, note) =>
+    run(() => api.patch(`/help-requests/${id}/manager-response`, { decision, note }), decision === "approved");
 
-    if (!message && decision === "approve") onApproved?.();
+  // progress 0..100 (100 completes), hours spent, note
+  const updateProgress = (id, payload) => run(() => api.patch(`/help-requests/${id}/progress`, payload));
 
-    return message;
-  };
+  const cancelRequest = (id) => run(() => api.patch(`/help-requests/${id}/cancel`), true);
 
-  const cancelRequest = (id) =>
-    run(() => api.patch(`/help-requests/${id}/cancel`));
+  const revokeRequest = (id, note) => run(() => api.patch(`/help-requests/${id}/revoke`, { note }), true);
 
   return {
     requests,
     submitting,
+    refresh,
     loadTeamMembers,
     createRequest,
     respondAsHelper,
     respondAsManager,
+    updateProgress,
     cancelRequest,
+    revokeRequest,
   };
 }

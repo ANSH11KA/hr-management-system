@@ -48,8 +48,10 @@ export default function Tasks() {
     applyBreakdown,
   } = useTaskAssignments(perms.canAssignOthers, filters);
 
-  // employee asks -> teammate accepts -> manager approves where needed
-  const help = useHelpRequests(() => fetchTasks(false));
+  // requester asks -> helper accepts -> a reviewer approves where needed
+  // -> the helper reports progress
+  const canReadHelp = (user?.permissions || []).some((code) => code === "help_request.read" || code === "help_request.org.read");
+  const help = useHelpRequests(() => fetchTasks(false), canReadHelp);
 
   const shownTasks = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -117,7 +119,10 @@ export default function Tasks() {
         submitting={help.submitting}
         onHelperRespond={help.respondAsHelper}
         onManagerRespond={help.respondAsManager}
+        onProgress={help.updateProgress}
         onCancel={help.cancelRequest}
+        onRevoke={help.revokeRequest}
+        highlightId={searchParams.get("help")}
       />
 
       <TaskFilters

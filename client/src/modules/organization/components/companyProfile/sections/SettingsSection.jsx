@@ -35,6 +35,7 @@ const fromCompany = (company) => ({
   workingDays: Array.isArray(company.workingDays) ? [...company.workingDays].map(Number) : [1, 2, 3, 4, 5, 6],
   description: company.description || "",
   optionalHolidaysPerYear: Number.isInteger(company.optionalHolidaysPerYear) ? company.optionalHolidaysPerYear : 2,
+  helpRequestAlwaysReview: company.helpRequestAlwaysReview === true,
   // [{ key, label, active }]; a new row has no key until saved.
   bankAccountPurposes: purposesOf(company),
   exitClearanceItems: clearanceItemsOf(company),
@@ -56,6 +57,10 @@ const clearanceItemsOf = (company) =>
   (Array.isArray(company.exitClearanceItems) && company.exitClearanceItems.length ? company.exitClearanceItems : DEFAULT_CLEARANCE_ITEMS).map(
     ({ key, label, active }) => ({ key, label, active: active !== false })
   );
+const HELP_REVIEW_OPTIONS = [
+  { value: "cross-team", label: "Only when the helper is in another team" },
+  { value: "always", label: "Always" },
+];
 const QUOTA_OPTIONS = Array.from({ length: 31 }, (_, value) => ({ value, label: String(value) }));
 
 const sameDays = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
@@ -218,6 +223,19 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             value={values.optionalHolidaysPerYear}
             error={errors.optionalHolidaysPerYear}
             onChange={(name, value) => setField(name, Number(value))}
+          />
+          <FormField
+            field={{
+              name: "helpRequestAlwaysReview",
+              label: "Help requests: manager review",
+              kind: "select",
+              required: true,
+              options: HELP_REVIEW_OPTIONS,
+              hint: "When the helper's manager (or HR) must approve a help request after the helper accepts.",
+            }}
+            value={values.helpRequestAlwaysReview ? "always" : "cross-team"}
+            error={errors.helpRequestAlwaysReview}
+            onChange={(name, value) => setField(name, value === "always")}
           />
           <FormField
             field={{ name: "description", label: "Company description", kind: "textarea", maxLength: 2000, rows: 3 }}

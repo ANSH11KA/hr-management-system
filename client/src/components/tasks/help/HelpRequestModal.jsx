@@ -17,6 +17,7 @@ export default function HelpRequestModal({
   const [helperId, setHelperId] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const selected = members.find((m) => m._id === helperId) || null;
 
   useEffect(() => {
     let active = true;
@@ -38,7 +39,7 @@ export default function HelpRequestModal({
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!helperId) return setError("Please select a team member.");
+    if (!helperId) return setError("Please select who should help.");
     if (reason.trim().length < 10)
       return setError("Please explain why you need help (at least 10 characters).");
 
@@ -87,9 +88,10 @@ export default function HelpRequestModal({
           <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs text-blue-700">
             <p className="font-semibold">How it works</p>
             <p className="mt-1">
-              1. You send the request with a reason. 2. Your teammate accepts
-              or declines. 3. After the teammate accepts, your reporting
-              manager gives the final approval.
+              1. You send the request with a reason. 2. The person accepts or
+              declines. 3. If they report to a different manager (or your
+              company always asks for a review), their manager approves
+              first. 4. They report progress until the help is completed.
             </p>
           </div>
 
@@ -101,7 +103,7 @@ export default function HelpRequestModal({
           )}
 
           <div>
-            <label className={labelClass}>Team member *</label>
+            <label className={labelClass}>Who can help? *</label>
             <select
               value={helperId}
               onChange={(e) => setHelperId(e.target.value)}
@@ -109,20 +111,38 @@ export default function HelpRequestModal({
               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500"
             >
               <option value="">
-                {loadingMembers ? "Loading team..." : "Select team member"}
+                {loadingMembers ? "Loading people..." : "Select a person"}
               </option>
 
-              {members.map((member) => (
-                <option key={member._id} value={member._id}>
-                  {getEmployeeName(member)}
-                  {member.employeeId ? ` (${member.employeeId})` : ""}
-                </option>
-              ))}
+              {[
+                { label: "My team", list: members.filter((m) => m.sameTeam) },
+                { label: "Other teams", list: members.filter((m) => !m.sameTeam) },
+              ]
+                .filter((group) => group.list.length)
+                .map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.list.map((member) => (
+                      <option key={member._id} value={member._id}>
+                        {getEmployeeName(member)}
+                        {member.employeeId ? ` (${member.employeeId})` : ""}
+                        {member.needsReview ? " · needs manager review" : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
             </select>
+
+            {selected && (
+              <p className={`mt-1 text-xs ${selected.needsReview ? "text-blue-700" : "text-emerald-700"}`}>
+                {selected.needsReview
+                  ? "Their manager (or HR) will review this request after they accept."
+                  : "No review needed: they can start as soon as they accept."}
+              </p>
+            )}
 
             {!loadingMembers && members.length === 0 && (
               <p className="mt-1 text-xs text-amber-600">
-                No team members available.
+                Nobody is available.
               </p>
             )}
           </div>

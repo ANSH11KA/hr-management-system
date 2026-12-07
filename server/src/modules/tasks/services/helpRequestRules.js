@@ -99,6 +99,25 @@ export const assertCanRevoke = ({ request }) => {
   if (!WORKING_STATUSES.includes(request.status)) throw fail(409, "Only approved help can be revoked.");
 };
 
+// What the viewer can do with a request (for the screens; every action is
+// checked again on the server).
+//   canReview: the user has help_request.manage; isHr: HR_REVIEW_PERMISSIONS
+export const viewerActions = ({ request, user, employee, canReview = false, isHr = false }) => {
+  const isRequester = sameId(employee, request.requestedBy);
+  const isHelper = sameId(employee, request.helper);
+  let reviewer = false;
+  if (canReview && !isRequester && !isHelper) {
+    reviewer = (request.manager && sameId(user, request.manager)) || isHr;
+  }
+  return {
+    canHelperRespond: isHelper && request.status === "Pending Helper",
+    canManagerRespond: Boolean(reviewer) && request.status === "Pending Manager",
+    canProgress: isHelper && WORKING_STATUSES.includes(request.status),
+    canCancel: isRequester && OPEN_STATUSES.includes(request.status),
+    canRevoke: Boolean(reviewer) && WORKING_STATUSES.includes(request.status),
+  };
+};
+
 // The listing filter. view: requested | helping | reviewing (default all
 // the user is part of); org scope (help_request.org.read) sees everything.
 export const helpListFilter = ({ isOrg, employee, user, view, status }) => {

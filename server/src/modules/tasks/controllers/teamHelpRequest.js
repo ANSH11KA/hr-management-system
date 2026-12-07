@@ -24,6 +24,7 @@ import {
   needsReview,
   pickReviewer,
   reviewDecision,
+  viewerActions,
 } from "../services/helpRequestRules.js";
 import { notifyHelpEvent } from "../services/helpRequestNotifications.js";
 import { HELP_STATUSES } from "../models/TeamHelpRequest.js";
@@ -118,8 +119,13 @@ export const listHelpRequests = wrap(async (req, res) => {
     view: req.query?.view,
     status,
   });
-  const requests = await populateRequest(TeamHelpRequest.find(filter)).sort({ createdAt: -1 }).limit(500);
-  res.json({ count: requests.length, requests });
+  const requests = await populateRequest(TeamHelpRequest.find(filter)).sort({ createdAt: -1 }).limit(500).lean();
+  const canReview = (req.permissions || []).includes("help_request.manage");
+  const isHr = isHrReviewer(req.permissions);
+  res.json({
+    count: requests.length,
+    requests: requests.map((request) => ({ ...request, ...viewerActions({ request, user: req.user, employee: req.employee, canReview, isHr }) })),
+  });
 });
 
 // =====================================

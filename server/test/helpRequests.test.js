@@ -15,6 +15,7 @@ import {
   needsReview,
   pickReviewer,
   reviewDecision,
+  viewerActions,
 } from "../src/modules/tasks/services/helpRequestRules.js";
 import { buildHelpNotifications } from "../src/modules/tasks/services/helpRequestNotifications.js";
 import {
@@ -135,6 +136,18 @@ describe("help request rules", () => {
     assert.doesNotThrow(() => assertCanCancel({ request: { requestedBy: requester._id, status: "In Progress" }, employee: requester }));
     assert.throws(() => assertCanCancel({ request: { requestedBy: requester._id, status: "Completed" }, employee: requester }), (e) => e.statusCode === 409);
     assert.throws(() => assertCanCancel({ request: { requestedBy: requester._id, status: "Approved" }, employee: outsider }), (e) => e.statusCode === 403);
+  });
+
+  test("viewer actions: what each person may do, never on their own request", () => {
+    const request = { requestedBy: { _id: requester._id }, helper: { _id: outsider._id }, manager: { _id: other.user }, status: "Pending Manager" };
+    assert.equal(viewerActions({ request, user: { _id: other.user }, employee: other, canReview: true }).canManagerRespond, true);
+    assert.equal(viewerActions({ request, user: { _id: id() }, employee: null, canReview: true, isHr: true }).canManagerRespond, true);
+    assert.equal(viewerActions({ request, user: { _id: id() }, employee: requester, canReview: true, isHr: true }).canManagerRespond, false);
+    assert.equal(viewerActions({ request, user: { _id: id() }, employee: requester }).canCancel, true);
+    const working = { ...request, status: "In Progress" };
+    assert.equal(viewerActions({ request: working, user: { _id: id() }, employee: outsider }).canProgress, true);
+    assert.equal(viewerActions({ request: working, user: { _id: other.user }, employee: other, canReview: true }).canRevoke, true);
+    assert.equal(viewerActions({ request: { ...request, status: "Pending Helper" }, user: { _id: id() }, employee: outsider }).canHelperRespond, true);
   });
 
   test("listing: own (made, helping, reviewing) unless organisation scope", () => {
