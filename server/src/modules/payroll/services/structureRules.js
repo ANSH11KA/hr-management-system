@@ -17,6 +17,13 @@ import { esiFor, pfFor, ptFor } from "./statutoryRules.js";
 
 const fail = (message, fields) => Object.assign(new Error(message), { statusCode: 400, ...(fields ? { fields } : {}) });
 
+// PF / ESI coverage from the employee record (Employee.statutory:
+// pfApplicable, esicApplicable). Payroll calls the ESI flag esiApplicable.
+export const statutoryFlagsOf = (employee) => ({
+  pfApplicable: Boolean(employee?.statutory?.pfApplicable),
+  esiApplicable: Boolean(employee?.statutory?.esicApplicable),
+});
+
 export const TEMPLATE_CALCULATIONS = Object.freeze({
   earning: ["fixed", "percent_of_basic", "percent_of_gross", "remainder"],
   deduction: ["fixed"],

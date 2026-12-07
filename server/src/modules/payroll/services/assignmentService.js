@@ -21,7 +21,7 @@ import { componentsFor } from "./componentService.js";
 import { settingsForCompany } from "./payrollSettingsService.js";
 import { rulesForMonth } from "./statutoryService.js";
 import { stateKey } from "./statutoryRules.js";
-import { computeBreakdown } from "./structureRules.js";
+import { computeBreakdown, statutoryFlagsOf } from "./structureRules.js";
 import { payrollLock } from "./payrollLock.js";
 import { ASSIGNMENT_REASONS } from "../models/SalaryAssignment.js";
 
@@ -55,12 +55,12 @@ export const breakdownFor = async ({ employee, template, annualCtc, effectiveFro
     lines: template.lines,
     components: new Map(components.map((c) => [c.code, c])),
     rules: { PF: rules.PF?.params, ESI: rules.ESI?.params, PT: pt?.params || null },
-    employee: { pfApplicable: Boolean(employee.statutory?.pfApplicable), esiApplicable: Boolean(employee.statutory?.esiApplicable), gender: employee.personal?.gender },
+    employee: { ...statutoryFlagsOf(employee), gender: employee.personal?.gender },
     rounding: settings.rounding,
     month,
   });
   const used = [rules.PF, rules.ESI, pt].filter(Boolean).map((r) => ({ rule: r._id, kind: r.kind, version: r.version }));
-  return { breakdown, basis: { pfApplicable: Boolean(employee.statutory?.pfApplicable), esiApplicable: Boolean(employee.statutory?.esiApplicable), state: employee.workState, rules: used } };
+  return { breakdown, basis: { ...statutoryFlagsOf(employee), state: employee.workState, rules: used } };
 };
 
 const parseInput = (body = {}) => {

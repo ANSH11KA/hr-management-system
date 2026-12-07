@@ -18,6 +18,7 @@ import StatutoryRule from "../models/StatutoryRule.js";
 import { objectId } from "../../../shared/validation/inputs.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { decrypt } from "../../employees/utils/employeeEncryption.js";
+import { statutoryFlagsOf } from "./structureRules.js";
 import { employeeName } from "../../employees/services/audienceEmployees.js";
 import { lopRowsFor } from "../../leave/services/leavePolicyService.js";
 import { findUsersWithPermission } from "../../users/services/permissionService.js";
@@ -159,7 +160,7 @@ const last4 = (encrypted) => {
   }
 };
 
-const employeeSnapshotOf = (employee, location) => ({
+export const employeeSnapshotOf = (employee, location) => ({
   employeeId: employee.employeeId || "",
   name: employeeName(employee),
   designation: employee.designation || "",
@@ -169,8 +170,7 @@ const employeeSnapshotOf = (employee, location) => ({
   gender: employee.personal?.gender || "",
   joiningDate: dateKey(employee.joiningDate),
   lastWorkingDate: dateKey(employee.employment?.lastWorkingDate),
-  pfApplicable: Boolean(employee.statutory?.pfApplicable),
-  esiApplicable: Boolean(employee.statutory?.esiApplicable),
+  ...statutoryFlagsOf(employee),
   uan: employee.statutory?.uan || "",
   pfNumber: employee.statutory?.pfNumber || "",
   esicNumber: employee.statutory?.esicNumber || "",
