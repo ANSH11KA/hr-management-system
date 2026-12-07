@@ -85,6 +85,11 @@ export const POLICY_NOTIFICATION_TYPES = Object.freeze(["POLICY_PUBLISHED", "POL
 // Important announcements (announcements/services/announcementService.js).
 export const ANNOUNCEMENT_NOTIFICATION_TYPES = Object.freeze(["ANNOUNCEMENT_IMPORTANT"]);
 
+// Payroll runs (to payroll.manage / payroll.approve holders) and payslips
+// (to each employee; the email has no amounts or attachments).
+export const PAYROLL_NOTIFICATION_TYPES = Object.freeze(["PAYROLL_REVIEW", "PAYROLL_RETURNED", "PAYROLL_APPROVED", "PAYROLL_PROCESSED"]);
+export const PAYSLIP_NOTIFICATION_TYPES = Object.freeze(["PAYSLIP_AVAILABLE"]);
+
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
 };
@@ -121,7 +126,7 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES, ...POLICY_NOTIFICATION_TYPES, ...ANNOUNCEMENT_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES, ...POLICY_NOTIFICATION_TYPES, ...ANNOUNCEMENT_NOTIFICATION_TYPES, ...PAYROLL_NOTIFICATION_TYPES, ...PAYSLIP_NOTIFICATION_TYPES],
       required: true,
       index: true,
     },

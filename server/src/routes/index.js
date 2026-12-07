@@ -25,6 +25,7 @@ import * as payrollSettings from "../modules/payroll/controllers/payrollSettings
 import * as salaryComponents from "../modules/payroll/controllers/salaryComponents.js";
 import * as statutoryRules from "../modules/payroll/controllers/statutoryRules.js";
 import * as salaryStructures from "../modules/payroll/controllers/salaryStructures.js";
+import * as payrollRuns from "../modules/payroll/controllers/payrollRuns.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
@@ -547,6 +548,20 @@ r.post("/payroll/assignments", protect, requirePermission("salary.manage"), sala
 r.get("/payroll/proposals", protect, requirePermission("salary.read"), salaryStructures.proposals);
 r.post("/payroll/proposals/:id/confirm", protect, requirePermission("salary.manage"), salaryStructures.confirmProposal);
 r.post("/payroll/proposals/:id/reject", protect, requirePermission("salary.manage"), salaryStructures.rejectProposal);
+
+// Payroll runs (one per company and month)
+const viewRuns = requireAnyPermission("payroll.manage", "payroll.approve");
+r.get("/payroll/runs", protect, viewRuns, payrollRuns.list);
+r.post("/payroll/runs", protect, requirePermission("payroll.manage"), payrollRuns.create);
+r.get("/payroll/runs/:id", protect, viewRuns, payrollRuns.get);
+r.get("/payroll/runs/:id/entries/:entryId", protect, viewRuns, payrollRuns.entry);
+r.post("/payroll/runs/:id/calculate", protect, requirePermission("payroll.manage"), payrollRuns.calculate);
+r.post("/payroll/runs/:id/entries/:entryId/one-offs", protect, requirePermission("payroll.manage"), payrollRuns.addOneOff);
+r.delete("/payroll/runs/:id/entries/:entryId/one-offs/:lineId", protect, requirePermission("payroll.manage"), payrollRuns.removeOneOff);
+r.post("/payroll/runs/:id/submit", protect, requirePermission("payroll.manage"), payrollRuns.submit);
+r.post("/payroll/runs/:id/return", protect, viewRuns, payrollRuns.returnRun);
+r.post("/payroll/runs/:id/approve", protect, requirePermission("payroll.approve"), payrollRuns.approve);
+r.post("/payroll/runs/:id/lock", protect, viewRuns, payrollRuns.lock);
 
 // Own salary and salary history
 r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);
