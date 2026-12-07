@@ -16,6 +16,7 @@ import { hasTeamLevel, loginPathFor, managerEligibility, usesManagerLogin } from
 import { listManagerOptions, managerDeps, validateManager } from "../src/modules/employees/services/employeeService.js";
 import { login, managerLogin } from "../src/modules/auth/controllers/auth.js";
 import { listPolicies, listPublishedPolicies } from "../src/modules/policies/controllers/policy.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const chain = (value) => {
@@ -134,7 +135,7 @@ describe("the login page follows permissions", () => {
 
 describe("announcements and policies", () => {
   test("routes use announcement.* / policy.* permissions, no role names", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     const block = routes.slice(routes.indexOf("// HR ANNOUNCEMENTS"), routes.indexOf("// PERFORMANCE MANAGEMENT"));
     assert.doesNotMatch(block, /\badmin,|authorize\(|managerOrEmployee|requireManagerProfile/);
     assert.match(block, /requirePermission\("announcement\.read"\)/);

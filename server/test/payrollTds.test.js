@@ -15,6 +15,7 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import PayrollRun from "../src/modules/payroll/models/PayrollRun.js";
 import PayrollTds from "../src/modules/payroll/models/PayrollTds.js";
 import PayrollEntry from "../src/modules/payroll/models/PayrollEntry.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const R = (rupees) => Math.round(rupees * 100);
@@ -137,7 +138,7 @@ describe("setting TDS", () => {
   });
 
   test("routes need payroll.manage", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     for (const route of ['r.get("/payroll/tds"', 'r.post("/payroll/tds/import"', 'r.put("/payroll/tds/:employeeId"', 'r.post("/payroll/tds/:employeeId/use-estimate"']) {
       assert.ok(routes.includes(`${route}, protect, requirePermission("payroll.manage")`), route);
     }

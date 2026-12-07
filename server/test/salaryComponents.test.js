@@ -8,6 +8,7 @@ import { DEFAULT_COMPONENTS, componentChanges, normaliseComponent, sortComponent
 import * as service from "../src/modules/payroll/services/componentService.js";
 import SalaryComponent from "../src/modules/payroll/models/SalaryComponent.js";
 import Company from "../src/modules/organization/models/Company.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const chain = (value) => {
@@ -130,7 +131,7 @@ describe("service", () => {
   });
 
   test("routes: viewing needs salary.read, salary.manage or payroll.manage; changing needs salary.manage", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /const viewPayrollSetup = requireAnyPermission\("salary\.read", "salary\.manage", "payroll\.manage", "payroll\.approve"\);/);
     assert.match(routes, /r\.get\("\/payroll\/components\/:companyId", protect, viewPayrollSetup,/);
     assert.match(routes, /r\.post\("\/payroll\/components\/:companyId", protect, requirePermission\("salary\.manage"\),/);

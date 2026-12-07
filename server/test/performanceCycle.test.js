@@ -28,6 +28,7 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import Company from "../src/modules/organization/models/Company.js";
 import Notification from "../src/modules/notifications/models/Notification.js";
 import * as cycle from "../src/modules/performance/controllers/performanceCycle.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const id = () => new mongoose.Types.ObjectId();
 const code = async (fn) => {
@@ -404,7 +405,7 @@ describe("earlier daily ratings", () => {
     const out = await runHandler(dailyReviewRetired, {});
     assert.equal(out.status, 410);
     const fs = await import("node:fs");
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /r\.post\("\/performance\/manager\/daily", protect, perfTeamSubmit, performance\.dailyReviewRetired\)/);
   });
 });

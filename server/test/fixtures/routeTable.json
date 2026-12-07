@@ -1,0 +1,2821 @@
+[
+ {
+  "method": "POST",
+  "path": "/auth/login",
+  "chain": [
+   "modules/auth/controllers/auth.js#login"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/auth/manager-login",
+  "chain": [
+   "modules/auth/controllers/auth.js#managerLogin"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/auth/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/auth/controllers/auth.js#me"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/auth/invite/:token",
+  "chain": [
+   "modules/auth/controllers/auth.js#inviteInfo"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/auth/invite/:token",
+  "chain": [
+   "modules/auth/controllers/auth.js#acceptInvite"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employee-drafts",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.create)",
+   "modules/employees/controllers/employeeDraft.js#list"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/employee-drafts",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.create)",
+   "modules/employees/controllers/employeeDraft.js#create"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employee-drafts/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.create)",
+   "modules/employees/controllers/employeeDraft.js#get"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employee-drafts/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.create)",
+   "modules/employees/controllers/employeeDraft.js#save"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/employee-drafts/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.create)",
+   "modules/employees/controllers/employeeDraft.js#remove"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/employees/:id/invite",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.create)",
+   "modules/employees/controllers/employee.js#regenerateInvite"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/employees",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.create)",
+   "middleware/employeeUpload.js#employeeUpload",
+   "modules/employees/controllers/employee.js#createEmployee"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "middleware/employeeUpload.js#employeeUpload",
+   "modules/employees/controllers/employee.js#updateEmployee"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.read)",
+   "requireManagerProfile",
+   "modules/employees/controllers/employee.js#listEmployees"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/:id/profile-picture",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.profile.read)",
+   "modules/employees/controllers/employee.js#getEmployeeProfilePicture"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/:id/documents/:documentId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.documents.read)",
+   "modules/employees/controllers/employee.js#downloadEmployeeDocument"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/manager-options",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(employee.create, employee.update, organization.transfer.manage)",
+   "modules/employees/controllers/employee.js#managerOptions"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.profile.read)",
+   "modules/employees/controllers/employee.js#getEmployee"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/employees/:id/deactivate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.deactivate)",
+   "modules/employees/controllers/employee.js#deactivateEmployee"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/:id/lifecycle",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.lifecycle.manage)",
+   "modules/employees/controllers/employee.js#lifecycle"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/employees/:id/lifecycle",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.lifecycle.manage)",
+   "modules/employees/controllers/employee.js#lifecycleAction"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/:id/history",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(employee.update, employee.read, employee.profile.read)",
+   "modules/employees/controllers/employee.js#history"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/employees/:id/corrections",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.correct)",
+   "modules/employees/controllers/employee.js#correct"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/:id/clearance",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(employee.clearance.manage, employee.read)",
+   "modules/employees/controllers/employee.js#clearance"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/employees/:id/clearance",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.clearance.manage)",
+   "modules/employees/controllers/employee.js#startClearance"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/employees/:id/clearance/items/:key",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(employee.clearance.manage, employee.read)",
+   "modules/employees/controllers/employee.js#setClearanceItemStatus"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/attendance/check-in",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.check_in)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/attendance.js#checkIn"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/attendance/check-out",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.check_out)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/attendance.js#checkOut"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/attendance/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/attendance.js#myHistory"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/attendance",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(attendance.org.read, attendance.team.read)",
+   "requireManagerProfile",
+   "modules/attendance/controllers/attendance.js#listAll"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/attendance/reports/monthly",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(attendance.org.read, attendance.team.read)",
+   "requireManagerProfile",
+   "modules/attendance/controllers/attendance.js#monthlyReport"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/attendance/lunch-out",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.lunch)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/attendance.js#lunchOut"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/attendance/lunch-in",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.lunch)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/attendance.js#lunchIn"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/attendance/regularisations",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.regularise)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/regularisation.js#create"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/attendance/regularisations/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.regularise)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/regularisation.js#mine"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/attendance/regularisations/:id/cancel",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.regularise)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/regularisation.js#cancel"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/attendance/regularisations",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.regularisation.review)",
+   "modules/attendance/controllers/regularisation.js#list"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/attendance/regularisations/:id/review",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.regularisation.review)",
+   "modules/attendance/controllers/regularisation.js#review"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/attendance/manual-entries",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(attendance.manual_entry)",
+   "modules/attendance/controllers/regularisation.js#manualEntry"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/holidays",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(holiday.read)",
+   "modules/attendance/controllers/holiday.js#list"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/holidays/:id/choose",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(holiday.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/holiday.js#choose"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/holidays/:id/choose",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(holiday.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/attendance/controllers/holiday.js#withdraw"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/holidays",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(holiday.manage)",
+   "modules/attendance/controllers/holiday.js#create"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/holidays/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(holiday.manage)",
+   "modules/attendance/controllers/holiday.js#update"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/holidays/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(holiday.manage)",
+   "modules/attendance/controllers/holiday.js#remove"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/shifts",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(shift.manage)",
+   "modules/attendance/controllers/shift.js#list"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/shifts",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(shift.manage)",
+   "modules/attendance/controllers/shift.js#create"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/shifts/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(shift.manage)",
+   "modules/attendance/controllers/shift.js#update"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/shifts/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(shift.manage)",
+   "modules/attendance/controllers/shift.js#remove"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/shifts/:id/assignments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(shift.manage)",
+   "modules/attendance/controllers/shift.js#assignments"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/shifts/:id/assignments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(shift.manage)",
+   "modules/attendance/controllers/shift.js#assign"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/shifts/:id/candidates",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(shift.manage)",
+   "modules/attendance/controllers/shift.js#candidates"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/tasks",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(task.manage)",
+   "modules/tasks/controllers/task.js#createTask"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/tasks",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task.read, task.manage)",
+   "modules/tasks/controllers/task.js#listTasks"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/tasks/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(task.manage)",
+   "modules/tasks/controllers/task.js#updateTask"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/tasks/:id/deactivate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(task.manage)",
+   "modules/tasks/controllers/task.js#deactivateTask"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/task-assignments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.create)",
+   "modules/tasks/controllers/taskAssignment.js#createAssignment"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/task-assignments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.read, task_assignment.team.read, task_assignment.org.read)",
+   "modules/tasks/controllers/taskAssignment.js#listAssignments"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/task-assignments/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.create)",
+   "modules/tasks/controllers/taskAssignment.js#editAssignment"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/task-assignments/:id/reopen",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.create)",
+   "modules/tasks/controllers/taskAssignment.js#reopenAssignment"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/task-assignments/:id/helpers",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.create)",
+   "modules/tasks/controllers/taskAssignment.js#addHelper"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/task-assignments/:id/helpers/:employeeId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.create)",
+   "modules/tasks/controllers/taskAssignment.js#removeHelper"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/task-assignments/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.read, task_assignment.team.read, task_assignment.org.read)",
+   "modules/tasks/controllers/taskDetail.js#getAssignment"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/task-assignments/:id/comments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.read, task_assignment.team.read, task_assignment.org.read)",
+   "modules/tasks/controllers/taskDetail.js#addComment"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/task-assignments/:id/attachments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.read, task_assignment.team.read, task_assignment.org.read)",
+   "multerMiddleware",
+   "modules/tasks/controllers/taskDetail.js#uploadAttachment"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/task-assignments/:id/attachments/:attachmentId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.read, task_assignment.team.read, task_assignment.org.read)",
+   "modules/tasks/controllers/taskDetail.js#downloadAttachment"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/task-assignments/:id/attachments/:attachmentId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.read, task_assignment.team.read, task_assignment.org.read)",
+   "modules/tasks/controllers/taskDetail.js#removeAttachment"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/task-assignments/:id/progress",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(task_assignment.progress)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/tasks/controllers/taskAssignment.js#updateProgress"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/task-assignments/:id/breakdown",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(task_assignment.progress)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/tasks/controllers/taskAssignment.js#saveBreakdown"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/task-assignments/:id/breakdown/:stepId/manager-remark",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.review)",
+   "modules/tasks/controllers/taskAssignment.js#saveManagerRemark"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/task-assignments/:id/deactivate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.review)",
+   "modules/tasks/controllers/taskAssignment.js#deactivateAssignment"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/help-requests",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.read, help_request.org.read)",
+   "modules/tasks/controllers/teamHelpRequest.js#listHelpRequests"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/help-requests/team-members",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.create)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/tasks/controllers/teamHelpRequest.js#listTeamMembers"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/help-requests/contributions",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.read, help_request.org.read)",
+   "modules/tasks/controllers/teamHelpRequest.js#helperContributions"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/help-requests",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.create)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/tasks/controllers/teamHelpRequest.js#createHelpRequest"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/help-requests/:id/helper-response",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.respond)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/tasks/controllers/teamHelpRequest.js#respondToHelpRequest"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/help-requests/:id/progress",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.respond)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/tasks/controllers/teamHelpRequest.js#updateHelpProgress"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/help-requests/:id/manager-response",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.manage)",
+   "modules/tasks/controllers/teamHelpRequest.js#respondToManagerHelpRequest"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/help-requests/:id/revoke",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.manage)",
+   "modules/tasks/controllers/teamHelpRequest.js#revokeHelpRequest"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/help-requests/:id/cancel",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(help_request.create)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/tasks/controllers/teamHelpRequest.js#cancelHelpRequest"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/reports",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dar.create)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/reports/controllers/report.js#createReport"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/reports/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dar.update)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/reports/controllers/report.js#updateReport"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/reports/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dar.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/reports/controllers/report.js#myReports"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/reports/me/status",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dar.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/reports/controllers/report.js#myDarStatus"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/reports",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(dar.own.read, dar.team.read, dar.org.read)",
+   "modules/reports/controllers/report.js#listReports"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/reports/summary",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(dar.own.read, dar.team.read, dar.org.read)",
+   "modules/reports/controllers/report.js#darSummary"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/reports/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(dar.own.read, dar.team.read, dar.org.read)",
+   "modules/reports/controllers/report.js#getReport"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/reports/:id/review",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dar.review)",
+   "requireAnyPermission(dar.team.read, dar.org.read)",
+   "modules/daily-reports/controllers/darReview.js#reviewReport"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/reports/:id/attachments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dar.update)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "multerMiddleware",
+   "modules/daily-reports/controllers/darReview.js#uploadReportAttachment"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/reports/:id/attachments/:attachmentId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(dar.own.read, dar.team.read, dar.org.read)",
+   "modules/daily-reports/controllers/darReview.js#downloadReportAttachment"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/reports/:id/attachments/:attachmentId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dar.update)",
+   "modules/daily-reports/controllers/darReview.js#removeReportAttachment"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/leaves",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.apply)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/leave/controllers/leave.js#applyLeave"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leaves/preview",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.apply)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/leave/controllers/leave.js#previewLeave"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leaves/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/leave/controllers/leave.js#myLeaves"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/leaves/:id/cancel",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.cancel)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/leave/controllers/leave.js#cancelLeave"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leaves",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(leave.org.read, leave.team.read)",
+   "requireManagerProfile",
+   "modules/leave/controllers/leave.js#listLeaves"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/leaves/:id/approve",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(leave.review)",
+   "requireManagerProfile",
+   "inline:fbc692fe8e"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/leaves/:id/reject",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(leave.review)",
+   "requireManagerProfile",
+   "inline:830b2c3956"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/leaves/:id/override",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.override)",
+   "modules/leave/controllers/leave.js#overrideLeave"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-types",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/leave/controllers/leavePolicy.js#types"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/leave-types/:code",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#updateType"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-balances/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/leave/controllers/leavePolicy.js#myBalances"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-balances",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(leave.org.read, leave.team.read)",
+   "requireManagerProfile",
+   "modules/leave/controllers/leavePolicy.js#balances"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-balances/:employeeId/ledger",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(leave.org.read, leave.team.read)",
+   "requireManagerProfile",
+   "modules/leave/controllers/leavePolicy.js#ledger"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/leave-balances/:employeeId/adjust",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.balance.adjust)",
+   "modules/leave/controllers/leavePolicy.js#adjust"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-policy/settings",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#settings"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-policy/approval-chain",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#approvalChain"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/leave-policy/approval-chain",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#saveChain"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/leave-policy/backfill/preview",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#backfillPreview"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/leave-policy/backfill/apply",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#backfillApply"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-policy/reevaluation",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#reevaluationPreview"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/leave-policy/reevaluation/apply",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#reevaluationApply"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-policy/lop",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#lop"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-policy/audit",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(leave.policy.manage)",
+   "modules/leave/controllers/leavePolicy.js#audit"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/leave-reports/summary",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(leave.org.read, leave.team.read)",
+   "requireManagerProfile",
+   "modules/leave/controllers/leavePolicy.js#report"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.read)",
+   "modules/payroll/controllers/payroll.js#listSalaryStructures"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/employees/:employeeId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.read)",
+   "modules/payroll/controllers/payroll.js#getEmployeeSalaryHistory"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/salary-structures",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/payroll.js#createSalaryStructure"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/payroll/salary-structures/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/payroll.js#createSalaryStructure"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/settings/:companyId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollSettings.js#getSettings"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/payroll/settings/:companyId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollSettings.js#updateSettings"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/companies",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, salary.manage, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollSettings.js#companies"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/components/:companyId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, salary.manage, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/salaryComponents.js#list"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/components/:companyId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/salaryComponents.js#create"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/component/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, salary.manage, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/salaryComponents.js#get"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/payroll/component/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/salaryComponents.js#update"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/statutory",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, salary.manage, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/statutoryRules.js#list"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/statutory/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, salary.manage, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/statutoryRules.js#get"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/statutory",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/statutoryRules.js#create"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/payroll/statutory/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/statutoryRules.js#update"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/statutory/:id/verify",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/statutoryRules.js#verify"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/templates/:companyId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, salary.manage, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/salaryStructures.js#listTemplates"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/templates/:companyId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/salaryStructures.js#createTemplate"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/template/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, salary.manage, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/salaryStructures.js#getTemplate"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/payroll/template/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/salaryStructures.js#updateTemplate"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/template/:id/state",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/salaryStructures.js#templateAction"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/assignments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.read)",
+   "modules/payroll/controllers/salaryStructures.js#roster"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/assignments/employee/:employeeId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.read)",
+   "modules/payroll/controllers/salaryStructures.js#history"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/assignments/preview",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.manage, salary.read)",
+   "modules/payroll/controllers/salaryStructures.js#preview"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/assignments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/salaryStructures.js#assign"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/proposals",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.read)",
+   "modules/payroll/controllers/salaryStructures.js#proposals"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/proposals/:id/confirm",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/salaryStructures.js#confirmProposal"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/proposals/:id/reject",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(salary.manage)",
+   "modules/payroll/controllers/salaryStructures.js#rejectProposal"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/runs",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollRuns.js#list"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/runs",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollRuns.js#create"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/runs/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollRuns.js#get"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/runs/:id/entries/:entryId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollRuns.js#entry"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/runs/:id/calculate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollRuns.js#calculate"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/runs/:id/entries/:entryId/one-offs",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollRuns.js#addOneOff"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/payroll/runs/:id/entries/:entryId/one-offs/:lineId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollRuns.js#removeOneOff"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/runs/:id/submit",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollRuns.js#submit"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/runs/:id/return",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollRuns.js#returnRun"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/runs/:id/approve",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.approve)",
+   "modules/payroll/controllers/payrollRuns.js#approve"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/runs/:id/lock",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollRuns.js#lock"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/carry-overs",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollRuns.js#carryOvers"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/tds",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollTds.js#list"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/tds/import",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollTds.js#importCsv"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/payroll/tds/:employeeId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollTds.js#set"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/payroll/tds/:employeeId/use-estimate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.manage)",
+   "modules/payroll/controllers/payrollTds.js#useEstimate"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/runs/:runId/reports/register",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollReports.js#register"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/runs/:runId/reports/statutory",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollReports.js#statutory"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/runs/:runId/reports/bank-transfer",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payrollReports.js#bankTransfer"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payslips/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payslip.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/payroll/controllers/payslips.js#mine"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payslips/me/:entryId/pdf",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payslip.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/payroll/controllers/payslips.js#myPdf"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/employees/:employeeId/payslips",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payslips.js#forEmployee"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/payslips/:entryId/pdf",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(salary.read, payroll.manage, payroll.approve)",
+   "modules/payroll/controllers/payslips.js#anyPdf"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/payroll/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(payroll.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/payroll/controllers/payroll.js#getMySalary"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/notifications",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(notification.own.read)",
+   "modules/notifications/controllers/notification.js#getNotifications"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/notifications/preferences",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(notification.own.read)",
+   "modules/notifications/controllers/notification.js#myPreferences"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/notifications/preferences",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(notification.own.read)",
+   "modules/notifications/controllers/notification.js#updateMyPreferences"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/notifications/jobs",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(notification.jobs.run)",
+   "modules/notifications/controllers/notification.js#reminderJobs"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/notifications/jobs/:job/run",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(notification.jobs.run)",
+   "modules/notifications/controllers/notification.js#runReminderJob"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/notifications/:id/read",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(notification.own.read)",
+   "modules/notifications/controllers/notification.js#markNotificationRead"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/announcements",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.manage)",
+   "modules/announcements/controllers/announcement.js#createAnnouncement"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/announcements",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.manage)",
+   "modules/announcements/controllers/announcement.js#listAnnouncements"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/announcements/employee",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.read)",
+   "modules/announcements/controllers/announcement.js#listPublishedAnnouncements"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/announcements/:id/read",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.read)",
+   "modules/announcements/controllers/announcement.js#markAnnouncementRead"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/announcements/:id/reads",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.manage)",
+   "modules/announcements/controllers/announcement.js#announcementReads"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/announcements/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(announcement.manage, announcement.read)",
+   "modules/announcements/controllers/announcement.js#getAnnouncement"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/announcements/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.manage)",
+   "modules/announcements/controllers/announcement.js#updateAnnouncement"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/announcements/:id/publish",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.manage)",
+   "modules/announcements/controllers/announcement.js#publishAnnouncement"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/announcements/:id/archive",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.manage)",
+   "modules/announcements/controllers/announcement.js#archiveAnnouncement"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/announcements/:id/deactivate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(announcement.manage)",
+   "modules/announcements/controllers/announcement.js#archiveAnnouncement"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/policies",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "multerMiddleware",
+   "modules/policies/controllers/policy.js#createPolicy"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/policies",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "modules/policies/controllers/policy.js#listPolicies"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/policies/employee",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.read)",
+   "modules/policies/controllers/policy.js#listPublishedPolicies"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/policies/:id/document",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.read)",
+   "modules/policies/controllers/policy.js#getPolicyDocument"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/policies/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "modules/policies/controllers/policy.js#getPolicy"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/policies/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "multerMiddleware",
+   "modules/policies/controllers/policy.js#updatePolicy"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/policies/:id/deactivate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "modules/policies/controllers/policy.js#archivePolicy"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/policies/:id/publish",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "modules/policies/controllers/policy.js#publishPolicy"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/policies/:id/versions",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "multerMiddleware",
+   "modules/policies/controllers/policy.js#publishNewVersion"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/policies/:id/archive",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "modules/policies/controllers/policy.js#archivePolicy"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/policies/:id/acknowledge",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/policies/controllers/policy.js#acknowledgePolicy"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/policies/:id/acknowledgements",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(policy.manage)",
+   "modules/policies/controllers/policy.js#acknowledgementReport"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/manager/team",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.team.submit)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/performance/controllers/performance.js#getManagerTeam"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/performance/manager/daily",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.team.submit)",
+   "modules/performance/controllers/performance.js#dailyReviewRetired"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/manager/team-reviews",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.team.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/performance/controllers/performance.js#getManagerTeamReviews"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/hr/employees",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.hr.manage)",
+   "modules/performance/controllers/performance.js#getHREmployees"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/performance/hr/monthly",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.hr.manage)",
+   "modules/performance/controllers/performance.js#submitHRMonthlyReview"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/hr/monthly",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.hr.manage)",
+   "modules/performance/controllers/performance.js#getHRMonthlyReviews"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/hr/daily",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.hr.manage)",
+   "modules/performance/controllers/performance.js#getHRDailyReviews"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.own.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/performance/controllers/performance.js#getMyPerformance"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/report",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.team.read, performance.hr.manage)",
+   "modules/performance/controllers/performanceCycle.js#performanceReport"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/reviews",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.own.read, performance.team.read, performance.hr.manage, performance.review.finalise)",
+   "modules/performance/controllers/performanceCycle.js#listReviews"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/performance/reviews",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.team.submit, performance.hr.manage)",
+   "modules/performance/controllers/performanceCycle.js#openReview"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/performance/reviews/bulk",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.team.submit, performance.hr.manage)",
+   "modules/performance/controllers/performanceCycle.js#openReviewsInBulk"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/performance/reviews/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.own.read, performance.team.read, performance.hr.manage, performance.review.finalise)",
+   "modules/performance/controllers/performanceCycle.js#getReview"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/performance/reviews/:id/self",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(performance.self.submit)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/performance/controllers/performanceCycle.js#saveSelfAssessment"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/performance/reviews/:id/evaluation",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.team.submit, performance.hr.manage)",
+   "modules/performance/controllers/performanceCycle.js#saveEvaluation"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/performance/reviews/:id/hr",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.hr.manage, performance.review.finalise)",
+   "modules/performance/controllers/performanceCycle.js#hrReview"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/performance/reviews/:id/cancel",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.team.submit, performance.hr.manage)",
+   "modules/performance/controllers/performanceCycle.js#cancelReview"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/performance/reviews/:id/plan",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(performance.team.submit, performance.hr.manage)",
+   "modules/performance/controllers/performanceCycle.js#updatePlan"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/organization.js#createCompany"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/organization.js#listCompanies"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/organization.js#getCompany"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/organization.js#updateCompany"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/companies/:id/status",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/organization.js#updateCompanyStatus"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/basic",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#saveBasic"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id/legal",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#getLegal"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/legal",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#saveLegal"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id/tax",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#getTax"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/tax",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#saveTax"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/documents",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "multerMiddleware",
+   "modules/organization/controllers/companyProfile.js#uploadDocument"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id/documents/:documentId/file",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#downloadDocument"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/ifsc/:ifsc",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(organization.company.manage, employee.create)",
+   "modules/organization/controllers/companyProfile.js#ifscLookup"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/banks",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(organization.company.manage, employee.create)",
+   "modules/organization/controllers/companyProfile.js#listBanks"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/pincode/:pin",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/organization/controllers/companyProfile.js#pincodeLookup"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/pincode/:pin/localities",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/organization/controllers/companyProfile.js#pincodeLocalities"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id/bank-accounts",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#getBankAccounts"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/bank-accounts",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#createBankAccount"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/bank-accounts/:accountId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#updateBankAccount"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/bank-accounts/:accountId/withdraw",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#withdrawBankRequest"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/bank-accounts/:accountId/close",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#closeBankAccount"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/bank-accounts/:accountId/approve",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.approve)",
+   "modules/organization/controllers/companyProfile.js#approveBankAccount"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/bank-accounts/:accountId/reject",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.approve)",
+   "modules/organization/controllers/companyProfile.js#rejectBankAccount"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/bank-accounts/:accountId/verify",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.approve)",
+   "modules/organization/controllers/companyProfile.js#verifyBankAccount"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id/portals",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#getPortals"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/portals",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#savePortals"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id/signatories",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#getSignatories"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/signatories",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#saveSignatories"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/dscs/:dscId/reveal",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "requirePermission(dsc.secret.read)",
+   "modules/organization/controllers/companyProfile.js#revealDscSecret"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/dscs/:dscId/clear-download-key",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#clearDscDownloadKey"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/dscs/:dscId/issue",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#issueDsc"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/dscs/:dscId/cancel-issue",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#cancelDscIssue"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/dscs/:dscId/accept-return",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#acceptDscReturn"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/dscs/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dsc.own.manage)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/organization/controllers/companyProfile.js#myDscs"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/dscs/:dscId/accept",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dsc.own.manage)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/organization/controllers/companyProfile.js#acceptMyDsc"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/dscs/:dscId/decline",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dsc.own.manage)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/organization/controllers/companyProfile.js#declineMyDsc"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/dscs/:dscId/return",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dsc.own.manage)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/organization/controllers/companyProfile.js#returnMyDsc"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/contact",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#saveContact"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/settings",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#saveSettings"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id/documents",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#getDocuments"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/companies/:id/documents/:documentId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#updateDocument"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/companies/:id/documents/:documentId/review",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#reviewDocument"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/organization/companies/:id/documents/:documentId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#deleteDocument"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/companies/:id/audit",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "requirePermission(organization.company.manage)",
+   "modules/organization/controllers/companyProfile.js#getAuditLog"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/business-units",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/businessUnit.js#createBusinessUnit"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/business-units",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/businessUnit.js#listBusinessUnits"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/business-units/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/businessUnit.js#getBusinessUnit"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/business-units/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/businessUnit.js#updateBusinessUnit"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/business-units/:id/status",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/businessUnit.js#updateBusinessUnitStatus"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/departments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/department.js#createDepartment"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/departments",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/department.js#listDepartments"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/departments/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/department.js#getDepartment"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/departments/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/department.js#updateDepartment"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/departments/:id/status",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/department.js#updateDepartmentStatus"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/designations",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/designation.js#createDesignation"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/designations",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/designation.js#listDesignations"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/designations/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/designation.js#getDesignation"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/designations/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/designation.js#updateDesignation"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/designations/:id/status",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/designation.js#updateDesignationStatus"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/job-levels",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/jobLevel.js#createJobLevel"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/job-levels",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/jobLevel.js#listJobLevels"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/job-levels/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/jobLevel.js#getJobLevel"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/job-levels/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/jobLevel.js#updateJobLevel"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/job-levels/:id/status",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/jobLevel.js#updateJobLevelStatus"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/locations",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/location.js#createLocation"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/locations",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/location.js#listLocations"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/locations/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/location.js#getLocation"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/organization/locations/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/location.js#updateLocation"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/locations/:id/status",
+  "chain": [
+   "middleware/auth.js#protect",
+   "authorize(hr)",
+   "modules/organization/controllers/location.js#updateLocationStatus"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/organization/transfers",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(organization.transfer.manage)",
+   "modules/organization/controllers/employeeTransfer.js#createEmployeeTransfer"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/transfers",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(organization.transfer.manage)",
+   "modules/organization/controllers/employeeTransfer.js#listEmployeeTransfers"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/organization/transfers/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(organization.transfer.manage)",
+   "modules/organization/controllers/employeeTransfer.js#getEmployeeTransfer"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/transfers/:id/submit",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(organization.transfer.manage)",
+   "modules/organization/controllers/employeeTransfer.js#submitEmployeeTransfer"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/transfers/:id/review",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(organization.transfer.manage)",
+   "modules/organization/controllers/employeeTransfer.js#reviewEmployeeTransfer"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/transfers/:id/cancel",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(organization.transfer.manage)",
+   "modules/organization/controllers/employeeTransfer.js#cancelEmployeeTransfer"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/organization/transfers/:id/apply",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(organization.transfer.manage)",
+   "modules/organization/controllers/employeeTransfer.js#applyEmployeeTransfer"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/dashboard",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dashboard.read)",
+   "requireManagerProfile",
+   "modules/dashboard/controllers/dashboard.js#dashboard"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/dashboard/work",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dashboard.read)",
+   "modules/dashboard/controllers/dashboard.js#workDashboard"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/access/catalogue",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(role.read, user.access.manage)",
+   "modules/users/controllers/roles.js#catalogue"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/access/audit",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(role.read)",
+   "modules/users/controllers/accessAudit.js#accessAudit"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/roles",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(role.read, user.access.manage)",
+   "modules/users/controllers/roles.js#listRoles"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/roles/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(role.read)",
+   "modules/users/controllers/roles.js#getRole"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/roles/:id/impact",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(role.read)",
+   "modules/users/controllers/roles.js#roleImpact"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/roles",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(role.manage)",
+   "modules/users/controllers/roles.js#createRole"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/roles/:id/copy",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(role.manage)",
+   "modules/users/controllers/roles.js#copyRole"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/roles/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(role.manage)",
+   "modules/users/controllers/roles.js#updateRole"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/roles/:id/deactivate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(role.manage)",
+   "modules/users/controllers/roles.js#deactivateRole"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/roles/:id/activate",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(role.manage)",
+   "modules/users/controllers/roles.js#activateRole"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/access/users",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(user.access.manage)",
+   "modules/users/controllers/userAccess.js#listUsers"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/access/users/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(user.access.manage)",
+   "modules/users/controllers/userAccess.js#getUserAccess"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/access/users/:id/changes",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(user.access.manage)",
+   "modules/users/controllers/userAccess.js#changeUserAccess"
+  ]
+ }
+]

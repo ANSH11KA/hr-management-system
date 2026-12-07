@@ -13,6 +13,7 @@ import {
   PERMISSION_CODES,
 } from "../src/modules/users/permissionDefaults.js";
 import { legacyRoleDefaults } from "../src/modules/users/services/permissionService.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const ROLES = ["hr", "manager", "employee"];
 
@@ -109,7 +110,7 @@ describe("catalogue", () => {
   });
 
   test("every permission the routes check is in the catalogue", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     const used = [...routes.matchAll(/require(?:Any)?Permission\(([^)]*)\)/g)].flatMap((match) =>
       [...match[1].matchAll(/"([^"]+)"/g)].map((code) => code[1])
     );
@@ -118,7 +119,7 @@ describe("catalogue", () => {
   });
 
   test("no route in scope still checks roles", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     const statements = routes.match(/r\.(get|post|put|patch|delete)\(\s*"\/(employees|attendance|holidays|shifts|tasks|task-assignments|help-requests|reports|performance|dashboard)[^;]*;/g);
     assert.ok(statements.length >= 30);
     for (const statement of statements) {

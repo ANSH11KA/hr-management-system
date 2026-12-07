@@ -19,6 +19,7 @@ import {
   validateStatutory,
 } from "../src/modules/employees/utils/onboardingRules.js";
 import { sanitizeDraftData } from "../src/modules/employees/services/employeeDraftService.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const status = (code) => (error) => error.statusCode === code;
 
@@ -161,7 +162,7 @@ describe("draft data", () => {
 });
 
 describe("routes", () => {
-  const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const routes = routeSource().replace(/\r\n/g, "\n");
 
   test("drafts and invite regeneration need employee.create", () => {
     for (const path of ['"/employee-drafts"', '"/employee-drafts/:id"', '"/employees/:id/invite"']) {
@@ -221,7 +222,7 @@ describe("IFSC lookup for employee bank details", () => {
   });
 
   test("route: company managers or anyone who creates employees", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const routes = routeSource().replace(/\r\n/g, "\n");
     assert.match(routes, /"\/organization\/ifsc\/:ifsc",\s*protect,\s*requireAnyPermission\("organization\.company\.manage", "employee\.create"\)/);
   });
 });

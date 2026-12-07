@@ -17,6 +17,7 @@ import PayrollEntry from "../src/modules/payroll/models/PayrollEntry.js";
 import Company from "../src/modules/organization/models/Company.js";
 import Notification from "../src/modules/notifications/models/Notification.js";
 import Permission from "../src/modules/users/models/Permission.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const R = (rupees) => Math.round(rupees * 100);
@@ -156,7 +157,7 @@ describe("access", () => {
   });
 
   test("routes: own with payslip.own.read; any with a payroll permission", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /r\.get\("\/payslips\/me\/:entryId\/pdf", protect, requirePermission\("payslip\.own\.read"\), requireEmployeeProfile,/);
     assert.match(routes, /const viewAnyPayslip = requireAnyPermission\("salary\.read", "payroll\.manage", "payroll\.approve"\);/);
     assert.match(routes, /r\.get\("\/payroll\/payslips\/:entryId\/pdf", protect, viewAnyPayslip,/);
