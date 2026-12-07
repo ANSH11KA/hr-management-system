@@ -22,6 +22,7 @@ import * as taskDetail from "../modules/tasks/controllers/taskDetail.js";
 import * as darReview from "../modules/daily-reports/controllers/darReview.js";
 import * as payroll from "../modules/payroll/controllers/payroll.js";
 import * as payrollSettings from "../modules/payroll/controllers/payrollSettings.js";
+import * as salaryComponents from "../modules/payroll/controllers/salaryComponents.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
@@ -514,6 +515,13 @@ r.put("/payroll/salary-structures/:id", protect, requirePermission("salary.manag
 // Company payroll settings: proration basis, rounding, pay day
 r.get("/payroll/settings/:companyId", protect, requirePermission("payroll.manage"), payrollSettings.getSettings);
 r.put("/payroll/settings/:companyId", protect, requirePermission("payroll.manage"), payrollSettings.updateSettings);
+
+// Salary components per company (seeded on first view)
+const viewPayrollSetup = requireAnyPermission("salary.read", "salary.manage", "payroll.manage");
+r.get("/payroll/components/:companyId", protect, viewPayrollSetup, salaryComponents.list);
+r.post("/payroll/components/:companyId", protect, requirePermission("salary.manage"), salaryComponents.create);
+r.get("/payroll/component/:id", protect, viewPayrollSetup, salaryComponents.get);
+r.put("/payroll/component/:id", protect, requirePermission("salary.manage"), salaryComponents.update);
 
 // Own salary and salary history
 r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);
