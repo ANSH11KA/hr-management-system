@@ -598,29 +598,18 @@ r.get(
   announcement.listPublishedAnnouncements
 );
 
-// HR: View individual announcement
-r.get(
-  "/announcements/:id",
-  protect,
-  manageAnnouncements,
-  announcement.getAnnouncement
-);
+// Read (the viewer, live and meant for them) / who has read it (HR, CSV)
+r.post("/announcements/:id/read", protect, requirePermission("announcement.read"), announcement.markAnnouncementRead);
+r.get("/announcements/:id/reads", protect, manageAnnouncements, announcement.announcementReads);
 
-// HR: Edit announcement
-r.put(
-  "/announcements/:id",
-  protect,
-  manageAnnouncements,
-  announcement.updateAnnouncement
-);
+// One announcement: HR any (with history), others a live one meant for them
+r.get("/announcements/:id", protect, requireAnyPermission("announcement.manage", "announcement.read"), announcement.getAnnouncement);
 
-// HR: Deactivate announcement
-r.patch(
-  "/announcements/:id/deactivate",
-  protect,
-  manageAnnouncements,
-  announcement.deactivateAnnouncement
-);
+// HR: edit, publish, archive (/deactivate kept for older clients)
+r.put("/announcements/:id", protect, manageAnnouncements, announcement.updateAnnouncement);
+r.post("/announcements/:id/publish", protect, manageAnnouncements, announcement.publishAnnouncement);
+r.patch("/announcements/:id/archive", protect, manageAnnouncements, announcement.archiveAnnouncement);
+r.patch("/announcements/:id/deactivate", protect, manageAnnouncements, announcement.archiveAnnouncement);
 
 // =====================================
 // COMPANY POLICIES

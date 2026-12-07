@@ -6,6 +6,7 @@ import path from "path";
 import Policy from "../models/Policy.js";
 import { resolveUploadPath, removeUploadedFile } from "../../../middleware/uploadFactory.js";
 import { dateStr, objectId, text } from "../../../shared/validation/inputs.js";
+import { parseAudience as parseAudienceInput } from "../../../shared/utils/audience.js";
 import {
   assertCategory,
   assertEditable,
@@ -25,29 +26,9 @@ const fail = (statusCode, message) => Object.assign(new Error(message), { status
 // Input
 // --------------------------------------------------
 
-// Multipart forms send everything as text: audience may arrive as JSON.
-export const parseAudience = (raw) => {
-  if (raw === undefined) return undefined;
-  let value = raw;
-  if (typeof raw === "string") {
-    try {
-      value = raw.trim() ? JSON.parse(raw) : {};
-    } catch {
-      throw fail(400, "Audience must be valid JSON.");
-    }
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw fail(400, "Audience must be { companies, departments, locations }.");
-  const list = (key) => {
-    const items = value[key] ?? [];
-    if (!Array.isArray(items)) throw fail(400, `Audience ${key} must be a list.`);
-    return items;
-  };
-  return {
-    companies: [...new Set(list("companies").map((id) => objectId(id, { label: "Audience company", required: true })))],
-    departments: [...new Set(list("departments").map((d) => text(d, { label: "Audience department", max: 100, required: true })))],
-    locations: [...new Set(list("locations").map((id) => objectId(id, { label: "Audience location", required: true })))],
-  };
-};
+// Policies target companies, departments and locations.
+export const POLICY_AUDIENCE_KEYS = Object.freeze(["companies", "departments", "locations"]);
+export const parseAudience = (raw) => parseAudienceInput(raw, { keys: POLICY_AUDIENCE_KEYS });
 
 // Effective date: YYYY-MM-DD, "" or null clears it.
 const parseEffectiveDate = (value) => {

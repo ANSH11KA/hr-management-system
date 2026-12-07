@@ -78,23 +78,9 @@ export const assertCategory = (category, { current } = {}) => {
   throw fail(400, `Category must be one of: ${POLICY_CATEGORIES.join(", ")}.`);
 };
 
-const idsOf = (list) => (list || []).map((value) => String(value?._id ?? value));
-const lower = (value) => String(value || "").trim().toLowerCase();
-
-// Whether a policy (or announcement) audience includes an employee.
-//   audience: { companies, departments, locations }; empty lists = everyone
-//   employee: { company, department, locationId } (null: no employee record)
-export const audienceIncludes = (audience = {}, employee = null) => {
-  const companies = idsOf(audience.companies);
-  const departments = (audience.departments || []).map(lower).filter(Boolean);
-  const locations = idsOf(audience.locations);
-  if (!companies.length && !departments.length && !locations.length) return true;
-  if (!employee) return false;
-  if (companies.length && !companies.includes(String(employee.company?._id ?? employee.company ?? ""))) return false;
-  if (departments.length && !departments.includes(lower(employee.department))) return false;
-  if (locations.length && !locations.includes(String(employee.locationId?._id ?? employee.locationId ?? ""))) return false;
-  return true;
-};
+// Whether a policy's audience includes an employee (shared with
+// announcements; policies have no business units).
+export { audienceIncludes } from "../../../shared/utils/audience.js";
 
 // Whether the current version is in effect (published, effective date
 // reached). today: a Date.

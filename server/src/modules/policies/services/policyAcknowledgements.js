@@ -1,17 +1,15 @@
 // Policy acknowledgements (per version), the who-hasn't-acknowledged
 // report and notifications when a policy or a new version is published.
-import Employee from "../../employees/models/Employee.js";
+import { audienceEmployees as employeesFor, employeeName as nameOf } from "../../employees/services/audienceEmployees.js";
 import Policy from "../models/Policy.js";
 import PolicyAcknowledgement from "../models/PolicyAcknowledgement.js";
 import { notify } from "../../notifications/services/notify.js";
 import { toCsv } from "../../../shared/utils/csv.js";
 import { objectId } from "../../../shared/validation/inputs.js";
-import { audienceIncludes, currentVersionOf } from "./policyRules.js";
+import { currentVersionOf } from "./policyRules.js";
 import { visibleTo } from "./policyService.js";
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
-const ACTIVE = ["active", "probation"];
-const nameOf = (e) => [e?.personal?.firstName, e?.personal?.lastName].filter(Boolean).join(" ") || e?.user?.name || e?.employeeId || "Employee";
 const ymd = (date) => (date ? new Date(new Date(date).getTime() + 5.5 * 3600000).toISOString().slice(0, 10) : "");
 
 // --------------------------------------------------
@@ -78,13 +76,7 @@ export const acknowledgementRows = (employees, acks) => {
 };
 
 // Active employees a policy is meant for.
-export const audienceEmployees = async (policy) => {
-  const employees = await Employee.find({ employmentStatus: { $in: ACTIVE } })
-    .select("employeeId personal.firstName personal.lastName department company locationId user")
-    .populate("user", "name isActive")
-    .lean();
-  return employees.filter((e) => audienceIncludes(policy.audience, e));
-};
+export const audienceEmployees = (policy) => employeesFor(policy.audience);
 
 export const acknowledgementReport = async (policyId, { version } = {}) => {
   objectId(policyId, { label: "Policy", required: true });

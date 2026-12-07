@@ -1,162 +1,64 @@
-
-import mongoose from "mongoose";
-
+// Announcements (services/announcementService.js, rules: announcementRules.js).
+// HR (announcement.manage) creates, edits, publishes and archives; everyone
+// (announcement.read) reads the live ones meant for them and marks them read.
 import { wrap } from "../../../shared/utils/wrap.js";
+import { sendCsv } from "../../../shared/utils/csv.js";
+import * as service from "../services/announcementService.js";
 
-import {
-  validateAnnouncementData,
-  createAnnouncement as createAnnouncementService,
-  listAnnouncements as listAnnouncementsService,
-  getAnnouncement as getAnnouncementService,
-  updateAnnouncement as updateAnnouncementService,
-  deactivateAnnouncement as deactivateAnnouncementService,
-  listPublishedAnnouncements as listPublishedAnnouncementsService,
-} from "../services/announcementService.js";
-
-// Drafts and inactive announcements: announcement.manage (HR by default),
-// from the permissions the route set, not the role name.
+// Drafts, archived ones and the history: announcement.manage (HR by
+// default), from the permissions the route set, not the role name.
 const canManage = (req) => (req.permissions || []).includes("announcement.manage");
 
-// HR creates an announcement.
 export const createAnnouncement = wrap(async (req, res) => {
-  const { data, errors } = validateAnnouncementData(req.body);
-
-  if (Object.keys(errors).length) {
-    return res.status(400).json({
-      message: "Please correct the announcement details.",
-      errors,
-    });
-  }
-
-  if (data.expiresAt && data.expiresAt <= new Date()) {
-    return res.status(400).json({
-      message: "Expiry date must be in the future.",
-    });
-  }
-
-  const announcement = await createAnnouncementService(
-    data,
-    req.user._id
-  );
-
-  return res.status(201).json({
-    message: "Announcement created successfully.",
-    announcement,
-  });
+  const announcement = await service.createAnnouncement(req.body, req.user);
+  res.status(201).json({ message: "Announcement created successfully.", announcement });
 });
 
-// HR views all announcements; other permitted roles see published announcements.
+// GET /announcements (HR: every announcement, with its state)
 export const listAnnouncements = wrap(async (req, res) => {
-  const isAdmin = canManage(req);
-
-  const announcements = await listAnnouncementsService(isAdmin);
-
-  return res.json({
-    announcements,
-    total: announcements.length,
-  });
+  const announcements = await service.listAll();
+  res.json({ announcements, total: announcements.length });
 });
 
-// View a single announcement.
-export const getAnnouncement = wrap(async (req, res) => {
-  const { id } = req.params;
-
-  if (!mongoose.isValidObjectId(id)) {
-    return res.status(400).json({
-      message: "Invalid announcement ID.",
-    });
-  }
-
-  const announcement = await getAnnouncementService(
-    id,
-    canManage(req)
-  );
-
-  if (!announcement) {
-    return res.status(404).json({
-      message: "Announcement not found.",
-    });
-  }
-
-  return res.json({ announcement });
-});
-
-// HR edits an existing announcement.
-export const updateAnnouncement = wrap(async (req, res) => {
-  const { id } = req.params;
-
-  if (!mongoose.isValidObjectId(id)) {
-    return res.status(400).json({
-      message: "Invalid announcement ID.",
-    });
-  }
-
-  const { data, errors } = validateAnnouncementData(
-    req.body,
-    true
-  );
-
-  if (Object.keys(errors).length) {
-    return res.status(400).json({
-      message: "Please correct the announcement details.",
-      errors,
-    });
-  }
-
-  const result = await updateAnnouncementService(
-    id,
-    data,
-    req.user._id
-  );
-
-  if (result.notFound) {
-    return res.status(404).json({
-      message: "Announcement not found.",
-    });
-  }
-
-  if (result.invalidExpiry) {
-    return res.status(400).json({
-      message: "A published announcement must have a future expiry date.",
-    });
-  }
-
-  return res.json({
-    message: "Announcement updated successfully.",
-    announcement: result.announcement,
-  });
-});
-
-// HR deactivates an announcement.
-export const deactivateAnnouncement = wrap(async (req, res) => {
-  const { id } = req.params;
-
-  if (!mongoose.isValidObjectId(id)) {
-    return res.status(400).json({
-      message: "Invalid announcement ID.",
-    });
-  }
-
-  const announcement = await deactivateAnnouncementService(
-    id,
-    req.user._id
-  );
-
-  if (!announcement) {
-    return res.status(404).json({
-      message: "Announcement not found.",
-    });
-  }
-
-  return res.json({
-    message: "Announcement deactivated successfully.",
-    announcement,
-  });
-});
-
-// Dashboard: live announcements only, for every role (including HR).
+// GET /announcements/employee[?limit=n]: the viewer's live announcements
+// (important first) with read / unread and the unread count. Used by the
+// banner, the dashboard and My Announcements, HR included.
 export const listPublishedAnnouncements = wrap(async (req, res) => {
-  const announcements = await listPublishedAnnouncementsService();
+  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 200);
+  res.json(await service.listForViewer({ user: req.user, employee: req.employee, limit }));
+});
 
-  return res.json({ announcements });
+export const getAnnouncement = wrap(async (req, res) => {
+  res.json({ announcement: await service.getAnnouncement(req.params.id, { manager: canManage(req), employee: req.employee }) });
+});
+
+export const updateAnnouncement = wrap(async (req, res) => {
+  const announcement = await service.updateAnnouncement(req.params.id, req.body, req.user);
+  res.json({ message: "Announcement updated successfully.", announcement });
+});
+
+// POST /announcements/:id/publish
+export const publishAnnouncement = wrap(async (req, res) => {
+  const announcement = await service.publishAnnouncement(req.params.id, req.user);
+  res.json({ message: "Announcement published.", announcement });
+});
+
+// PATCH /announcements/:id/archive { reason } (and the older /deactivate)
+export const archiveAnnouncement = wrap(async (req, res) => {
+  const announcement = await service.archiveAnnouncement(req.params.id, req.body, req.user);
+  res.json({ message: "Announcement archived.", announcement });
+});
+
+// POST /announcements/:id/read: the viewer has read it.
+export const markAnnouncementRead = wrap(async (req, res) => {
+  const out = await service.markRead(req.params.id, { user: req.user, employee: req.employee });
+  res.status(out.created ? 201 : 200).json({ message: "Marked as read.", ...out });
+});
+
+// GET /announcements/:id/reads[?format=csv] (HR): who in the audience has
+// and hasn't read it.
+export const announcementReads = wrap(async (req, res) => {
+  const report = await service.readReport(req.params.id);
+  if (req.query.format === "csv") return sendCsv(res, "announcement-reads.csv", service.readCsv(report));
+  res.json(report);
 });

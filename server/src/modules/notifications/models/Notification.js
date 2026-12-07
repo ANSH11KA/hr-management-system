@@ -76,6 +76,9 @@ export const PERFORMANCE_NOTIFICATION_TYPES = Object.freeze([
 // for policies not yet acknowledged.
 export const POLICY_NOTIFICATION_TYPES = Object.freeze(["POLICY_PUBLISHED", "POLICY_NEW_VERSION", "POLICY_ACK_REMINDER"]);
 
+// Important announcements (announcements/services/announcementService.js).
+export const ANNOUNCEMENT_NOTIFICATION_TYPES = Object.freeze(["ANNOUNCEMENT_IMPORTANT"]);
+
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
 };
@@ -112,7 +115,7 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES, ...POLICY_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES, ...POLICY_NOTIFICATION_TYPES, ...ANNOUNCEMENT_NOTIFICATION_TYPES],
       required: true,
       index: true,
     },
