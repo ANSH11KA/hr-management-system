@@ -107,4 +107,11 @@ export const prorate = (paise, part, whole, mode = "half_up") => {
   return divRound(assertInt(paise) * Math.round(part * 2), Math.round(whole * 2), mode);
 };
 
+// amount × part / whole, rounded once straight to the step (paid days).
+export const prorateRounded = (paise, part, whole, { mode = "half_up", step = 100 } = {}) => {
+  if (!Number.isInteger(part * 2) || part < 0 || whole <= 0) throw new Error("Paid days must be whole or half days, and the basis positive.");
+  const unit = mode === "none" ? 1 : step;
+  return divRound(assertInt(paise) * Math.round(part * 2), Math.round(whole * 2) * unit, mode === "none" ? "half_up" : mode) * unit;
+};
+
 export const sum = (amounts) => amounts.reduce((total, value) => total + assertInt(value), 0);
