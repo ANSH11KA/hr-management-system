@@ -68,6 +68,7 @@ export const PERFORMANCE_NOTIFICATION_TYPES = Object.freeze([
   "PERF_RETURNED",
   "PERF_COMPLETED",
   "PERF_CANCELLED",
+  "PERF_FINALISE_NEEDED",
 ]);
 
 const isLateArrival = function () {

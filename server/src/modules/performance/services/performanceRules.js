@@ -192,12 +192,35 @@ export const assertCanEvaluate = ({ review, employee, canEvaluate, inTeam, isHr 
   throw fail(403, "You can evaluate only people in your team.");
 };
 
-// HR's review: not the employee, not whoever evaluated.
-export const assertCanHrReview = ({ review, user, employee, isHr }) => {
-  if (!isHr) throw fail(403, "Only HR completes a review.");
+// Who can do HR's review of one review. Pure.
+//   hrHolderIds: active users with performance.hr.manage (user ids)
+//   employeeUserId: the reviewed employee's user
+// An HR user other than the evaluator and the employee can; when there is
+// none, the review waits for a finaliser (performance.review.finalise,
+// granted to named people only), who must also be neither.
+export const FINALISER_NEEDED_MESSAGE =
+  "No HR user other than the evaluator can complete this review. It is waiting for someone with the performance.review.finalise permission (granted with grantPermission.js), who isn't the evaluator.";
+
+export const finaliseState = ({ review, hrHolderIds = [], employeeUserId = null }) => {
+  if (review.status !== "HR Review") return { otherHrAvailable: true, needsFinaliser: false, message: "" };
+  const otherHr = hrHolderIds.some((id) => !sameId(id, review.managerEvaluation?.by) && !sameId(id, employeeUserId));
+  return { otherHrAvailable: otherHr, needsFinaliser: !otherHr, message: otherHr ? "" : FINALISER_NEEDED_MESSAGE };
+};
+
+// HR's review: not the employee, not whoever evaluated. A finaliser may
+// complete (or return) it only when no other HR user can.
+// Returns { viaFinaliser }.
+export const assertCanHrReview = ({ review, user, employee, isHr, canFinalise = false, otherHrAvailable = true }) => {
+  if (!isHr && !canFinalise) throw fail(403, "Only HR completes a review.");
   if (sameId(review.employee, employee)) throw fail(403, "You can't review, approve or rate your own record.");
-  if (sameId(review.managerEvaluation?.by, user)) throw fail(403, "Someone other than the evaluator must do the HR review.");
   if (review.status !== "HR Review") throw fail(409, "This review isn't waiting for HR.");
+  const isEvaluator = sameId(review.managerEvaluation?.by, user);
+  if (isEvaluator) {
+    throw fail(403, otherHrAvailable ? "Someone other than the evaluator must do the HR review." : FINALISER_NEEDED_MESSAGE);
+  }
+  if (isHr) return { viaFinaliser: false };
+  if (otherHrAvailable) throw fail(403, "Another HR user can complete this review. Finalising is only for reviews no other HR user can complete.");
+  return { viaFinaliser: true };
 };
 
 export const assertCanCancel = ({ review, employee, canManage }) => {

@@ -77,6 +77,7 @@ export default function Performance() {
     perms.canReadOwn && ["mine", "My reviews"],
     perms.canReadTeam && ["team", "My team"],
     perms.isHr && ["all", "All reviews"],
+    perms.canFinalise && ["finalise", "To finalise"],
     perms.canReport && ["report", "Report"],
   ].filter(Boolean);
   const [tab, setTab] = useState(tabs.find(([key]) => key === "team")?.[0] || tabs[0]?.[0] || "mine");

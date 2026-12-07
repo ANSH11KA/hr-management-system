@@ -40,7 +40,7 @@ const adminLinks = [
   ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "payroll.org.read"]],
   ["/announcements", "Announcements", Megaphone, ["announcement.manage"]],
   ["/policies", "Company Policies", FileText, ["policy.manage"]],
-  ["/performance", "Performance Reviews", Award, ["performance.hr.manage"]],
+  ["/performance", "Performance Reviews", Award, ["performance.hr.manage", "performance.review.finalise"]],
   ["/hr-performance", "Monthly Ratings", Award, ["performance.hr.manage"]],
 ];
 
@@ -54,7 +54,7 @@ const managerLinks = [
   ["/leave-balances", "Leave Balances", Scale, ["leave.team.read", "leave.own.read"]],
   ["/leave-report", "Team Leave Report", FileSpreadsheet, ["leave.team.read"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
-  ["/performance", "Performance Reviews", Award, ["performance.team.read", "performance.own.read"]],
+  ["/performance", "Performance Reviews", Award, ["performance.team.read", "performance.own.read", "performance.review.finalise"]],
   ["/manager-performance", "Earlier Daily Ratings", Award, ["performance.team.read"]],
   ["/my-dscs", "My DSCs", KeyRound, ["dsc.own.manage"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
@@ -71,7 +71,7 @@ const empLinks = [
   ["/my-payroll", "My Payroll", ReceiptText, ["payroll.own.read"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
   ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],
-  ["/performance", "My Performance", Award, ["performance.own.read"]],
+  ["/performance", "My Performance", Award, ["performance.own.read", "performance.review.finalise"]],
   ["/my-performance", "Earlier Ratings", Award, ["performance.own.read"]],
   ["/my-dscs", "My DSCs", KeyRound, ["dsc.own.manage"]],
 ];

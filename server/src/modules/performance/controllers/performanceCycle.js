@@ -12,6 +12,7 @@ import { notifyPerformanceEvent } from "../services/performanceNotifications.js"
 import { loadPerformanceFacts } from "../services/performanceFacts.js";
 import { buildPerformanceReport, performanceReportCsv } from "../services/performanceReport.js";
 import { sendCsv } from "../../../shared/utils/csv.js";
+import { findUsersWithPermission } from "../../users/services/permissionService.js";
 import {
   CRITERIA,
   OPEN_STATUSES,
@@ -22,6 +23,7 @@ import {
   assertCanSelfAssess,
   assertPeriod,
   averageRating,
+  finaliseState,
   normaliseGoals,
   normalisePlan,
   normaliseRatings,
@@ -38,6 +40,24 @@ const perfScope = (req) =>
 
 const has = (req, code) => (req.permissions || []).includes(code);
 const isHr = (req) => has(req, "performance.hr.manage");
+const canFinalise = (req) => has(req, "performance.review.finalise");
+
+// Lookups tests can replace.
+export const perfDeps = {
+  hrHolders: () => findUsersWithPermission("performance.hr.manage"),
+  finaliserHolders: () => findUsersWithPermission("performance.review.finalise"),
+};
+
+const employeeUserOf = async (review) => {
+  const populated = review.employee?.user;
+  if (populated) return populated._id ?? populated;
+  return (await Employee.findById(review.employee?._id ?? review.employee).select("user").lean())?.user ?? null;
+};
+
+// Whether the review waits for a finaliser (no HR user other than the
+// evaluator and the employee); hrHolderIds can be passed in for lists.
+const finalisingFor = async (review, hrHolderIds) =>
+  finaliseState({ review, hrHolderIds: hrHolderIds ?? (await perfDeps.hrHolders()), employeeUserId: await employeeUserOf(review) });
 
 const inTeam = async (req, employeeId) => {
   if (!req.employee) return false;
@@ -90,7 +110,8 @@ const loadVisible = async (req) => {
   const review = await PerformanceCycleReview.findById(req.params.id);
   if (!review) throw fail(404, "Review not found.");
   const { employeeIds } = await perfScope(req);
-  if (!inScope(employeeIds, review.employee)) throw fail(404, "Review not found.");
+  // A finaliser sees reviews waiting for HR, whatever their scope.
+  if (!inScope(employeeIds, review.employee) && !(canFinalise(req) && review.status === "HR Review")) throw fail(404, "Review not found.");
   return review;
 };
 
@@ -106,10 +127,24 @@ const transition = async (review, from, set, history) => {
 };
 
 // =====================================
-// LIST ?status= &period= &employee= &view=mine|team
+// LIST ?status= &period= &employee= &view=mine|team|finalise
+// (finalise: reviews waiting for a finaliser; performance.review.finalise)
 // =====================================
 
+const listToFinalise = async (req, res) => {
+  if (!canFinalise(req)) throw fail(403, "Only someone with performance.review.finalise can see this list.");
+  const holders = await perfDeps.hrHolders();
+  const reviews = await populateReview(PerformanceCycleReview.find({ status: "HR Review" })).sort({ periodFrom: -1, createdAt: -1 }).limit(500);
+  const waiting = [];
+  for (const review of reviews) {
+    const state = await finalisingFor(review, holders);
+    if (state.needsFinaliser && !isOwn(req, review)) waiting.push({ ...shown(req, review), finalising: state });
+  }
+  res.json({ count: waiting.length, criteria: CRITERIA, reviews: waiting });
+};
+
 export const listReviews = wrap(async (req, res) => {
+  if (req.query?.view === "finalise") return listToFinalise(req, res);
   const status = oneOf(req.query?.status, REVIEW_STATUSES, { label: "Status" });
   const employee = objectId(req.query?.employee, { label: "Employee" });
   const period = text(req.query?.period, { label: "Period", max: 7 });
@@ -145,7 +180,9 @@ export const getReview = wrap(async (req, res) => {
   // What the records say for the period, beside the ratings ("No data" = null).
   const subject = await Employee.findById(review.employee._id).select("company locationId joiningDate employment.lastWorkingDate").lean();
   const facts = subject ? await loadPerformanceFacts(subject, { from: review.periodFrom, to: review.periodTo }) : null;
-  res.json({ criteria: CRITERIA, review: shown(req, review), previous, facts });
+  // Waiting for a finaliser (no other HR user can complete it)?
+  const finalising = review.status === "HR Review" ? await finalisingFor(review) : null;
+  res.json({ criteria: CRITERIA, review: shown(req, review), previous, facts, finalising });
 });
 
 // =====================================
@@ -320,7 +357,12 @@ export const saveEvaluation = wrap(async (req, res) => {
     { returnDocument: "after", runValidators: true }
   );
   if (!updated) throw fail(409, "The review changed in the meantime; reload it.");
-  if (submit) await notifyPerformanceEvent("evaluated", updated, { actorUser: req.user });
+  if (submit) {
+    // When no other HR user can complete it, finalisers are told too.
+    const state = await finalisingFor(updated);
+    const finaliserUserIds = state.needsFinaliser ? await perfDeps.finaliserHolders() : [];
+    await notifyPerformanceEvent("evaluated", updated, { actorUser: req.user, finaliserUserIds });
+  }
   res.json({ message: submit ? "Evaluation submitted for HR review." : "Evaluation saved.", review: shown(req, updated) });
 });
 
@@ -331,7 +373,8 @@ export const saveEvaluation = wrap(async (req, res) => {
 
 export const hrReview = wrap(async (req, res) => {
   const review = await loadVisible(req);
-  assertCanHrReview({ review, user: req.user, employee: req.employee, isHr: isHr(req) });
+  const { otherHrAvailable } = await finalisingFor(review);
+  const { viaFinaliser } = assertCanHrReview({ review, user: req.user, employee: req.employee, isHr: isHr(req), canFinalise: canFinalise(req), otherHrAvailable });
   const decision = oneOf(req.body?.decision, ["complete", "return"], { label: "Decision", required: true });
   const comments = text(req.body?.comments, { label: "Comments", max: 3000 }) || "";
   if (decision === "return" && !comments) throw fail(400, "Say what the evaluator should change.");
@@ -344,11 +387,12 @@ export const hrReview = wrap(async (req, res) => {
     "hrReview.comments": comments,
     "hrReview.by": req.user._id,
     "hrReview.at": new Date(),
+    "hrReview.viaFinaliser": viaFinaliser,
   };
   if (decision === "complete") set.finalRating = finalRating;
   else set["managerEvaluation.submittedAt"] = null;
 
-  const updated = await transition(review, "HR Review", set, entry(req, decision === "complete" ? "completed" : "returned", "HR Review", to, { note: comments }));
+  const updated = await transition(review, "HR Review", set, entry(req, decision === "complete" ? "completed" : "returned", "HR Review", to, { note: comments, viaFinaliser }));
   await notifyPerformanceEvent(decision === "complete" ? "completed" : "returned", updated, { actorUser: req.user, note: comments });
   res.json({ message: decision === "complete" ? "Review completed." : "Evaluation returned to the evaluator.", review: shown(req, updated) });
 });

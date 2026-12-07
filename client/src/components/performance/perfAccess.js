@@ -22,6 +22,7 @@ export const HISTORY_LABELS = {
   evaluation_saved: "Evaluation saved",
   evaluated: "Evaluation submitted",
   completed: "Completed by HR",
+  completed_finaliser: "Completed by a finaliser",
   returned: "Returned to the evaluator",
   cancelled: "Cancelled",
   plan_updated: "Improvement plan updated",
@@ -37,6 +38,8 @@ export const perfPermissions = (user) => {
     canReadTeam: codes.has("performance.team.read"),
     canEvaluate: codes.has("performance.team.submit") || isHr,
     isHr,
+    // performance.review.finalise: completes reviews no other HR user can.
+    canFinalise: codes.has("performance.review.finalise"),
     canReport: codes.has("performance.team.read") || isHr,
     userId: String(user?.id || user?._id || ""),
   };
@@ -47,14 +50,20 @@ const idOf = (value) => String(value?._id || value || "");
 export const isOwnReview = (review, perms) => idOf(review?.employee?.user) === perms.userId;
 
 // What the viewer may do with one review.
-export const reviewActions = (review, perms) => {
+//   finalising: { needsFinaliser } from GET /performance/reviews/:id, or the
+//   "To finalise" list (null when not known).
+export const reviewActions = (review, perms, finalising = review?.finalising || null) => {
   const own = isOwnReview(review, perms);
   const status = review?.status;
   return {
     own,
     selfAssess: own && perms.canSelfAssess && status === "Self Assessment",
     evaluate: !own && perms.canEvaluate && ["Self Assessment", "Manager Evaluation"].includes(status),
-    hrReview: !own && perms.isHr && status === "HR Review" && idOf(review?.managerEvaluation?.by) !== perms.userId,
+    hrReview:
+      !own &&
+      status === "HR Review" &&
+      idOf(review?.managerEvaluation?.by) !== perms.userId &&
+      (perms.isHr || (perms.canFinalise && finalising?.needsFinaliser === true)),
     cancel: !own && perms.canEvaluate && OPEN_STATUSES.includes(status),
     plan: !own && perms.canEvaluate && review?.improvementPlan?.required === true,
   };

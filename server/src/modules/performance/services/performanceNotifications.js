@@ -1,7 +1,8 @@
 // Performance review notifications through the bell.
 //   opened         -> the employee (self-assessment due)
 //   self_submitted -> the employee's manager (HR inbox when none)
-//   evaluated      -> the HR inbox
+//   evaluated      -> the HR inbox; when no other HR user can complete
+//                     it, also each finaliser (performance.review.finalise)
 //   returned       -> whoever evaluated
 //   completed      -> the employee and whoever evaluated
 //   cancelled      -> the employee
@@ -15,7 +16,8 @@ const nameOf = (employee) =>
   [employee?.personal?.firstName, employee?.personal?.lastName].filter(Boolean).join(" ") || employee?.user?.name || employee?.employeeId || "An employee";
 
 // Pure.
-//   people: { employeeUserId, employeeName, managerUserId, evaluatorUserId }
+//   people: { employeeUserId, employeeName, managerUserId, evaluatorUserId,
+//             finaliserUserIds }
 export const buildPerformanceNotifications = ({ event, review, people, actorUserId = null, note = "" }) => {
   const base = { link: `/performance?review=${idOf(review)}`, performanceReview: review._id, data: { employeeName: people.employeeName || "" } };
   const period = review.periodKey;
@@ -31,6 +33,17 @@ export const buildPerformanceNotifications = ({ event, review, people, actorUser
     out = people.managerUserId ? toUser(people.managerUserId, fields) : toHr(fields);
   } else if (event === "evaluated") {
     out = toHr({ type: "PERF_EVALUATED", title: "Performance review for HR", message: `The evaluation of ${people.employeeName} for ${period} is ready for HR review.` });
+    // Finalisers other than the evaluator and the employee.
+    for (const userId of people.finaliserUserIds || []) {
+      if (idOf(userId) === idOf(people.evaluatorUserId) || idOf(userId) === idOf(people.employeeUserId)) continue;
+      out.push(
+        ...toUser(userId, {
+          type: "PERF_FINALISE_NEEDED",
+          title: "Review waiting for a finaliser",
+          message: `No HR user other than the evaluator can complete the review of ${people.employeeName} for ${period}. You can finalise it.`,
+        })
+      );
+    }
   } else if (event === "returned") {
     out = toUser(people.evaluatorUserId, { type: "PERF_RETURNED", title: "Evaluation returned", message: `HR returned the evaluation of ${people.employeeName} for ${period}.${withNote}` });
   } else if (event === "completed") {
@@ -49,7 +62,7 @@ export const buildPerformanceNotifications = ({ event, review, people, actorUser
   });
 };
 
-export const notifyPerformanceEvent = async (event, review, { actorUser = null, note = "" } = {}) => {
+export const notifyPerformanceEvent = async (event, review, { actorUser = null, note = "", finaliserUserIds = [] } = {}) => {
   try {
     const employee = await Employee.findById(idOf(review.employee))
       .select("employeeId personal.firstName personal.lastName user manager")
@@ -65,6 +78,7 @@ export const notifyPerformanceEvent = async (event, review, { actorUser = null, 
         employeeName: nameOf(employee),
         managerUserId: idOf(manager?.user),
         evaluatorUserId: idOf(review.managerEvaluation?.by),
+        finaliserUserIds,
       },
       actorUserId: actorUser?._id,
       note,

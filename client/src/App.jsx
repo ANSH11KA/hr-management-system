@@ -77,7 +77,7 @@ export default function App() {
               <Route element={<ProtectedRoute permission="dsc.own.manage" />}>
                 <Route path="/my-dscs" element={<MyDscs />} />
               </Route>
-              <Route element={<ProtectedRoute permissions={["performance.own.read", "performance.team.read", "performance.hr.manage"]} />}>
+              <Route element={<ProtectedRoute permissions={["performance.own.read", "performance.team.read", "performance.hr.manage", "performance.review.finalise"]} />}>
                 <Route path="/performance" element={<Performance />} />
               </Route>
               {/* Earlier single ratings, read-only (HR's monthly rating remains) */}

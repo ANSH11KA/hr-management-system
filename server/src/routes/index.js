@@ -692,7 +692,8 @@ r.get("/performance/me", protect, perfOwn, requireEmployeeProfile, performance.g
 
 // Review cycle (performance/services/performanceRules.js): scope own /
 // team (performance.team.read) / organisation (performance.hr.manage).
-const perfRead = requireAnyPermission("performance.own.read", "performance.team.read", "performance.hr.manage");
+// A finaliser (performance.review.finalise) sees only reviews waiting for HR.
+const perfRead = requireAnyPermission("performance.own.read", "performance.team.read", "performance.hr.manage", "performance.review.finalise");
 const perfOpen = requireAnyPermission("performance.team.submit", "performance.hr.manage");
 r.get("/performance/report", protect, requireAnyPermission("performance.team.read", "performance.hr.manage"), perfCycle.performanceReport);
 r.get("/performance/reviews", protect, perfRead, perfCycle.listReviews);
@@ -701,7 +702,7 @@ r.post("/performance/reviews/bulk", protect, perfOpen, perfCycle.openReviewsInBu
 r.get("/performance/reviews/:id", protect, perfRead, perfCycle.getReview);
 r.patch("/performance/reviews/:id/self", protect, requirePermission("performance.self.submit"), requireEmployeeProfile, perfCycle.saveSelfAssessment);
 r.patch("/performance/reviews/:id/evaluation", protect, perfOpen, perfCycle.saveEvaluation);
-r.patch("/performance/reviews/:id/hr", protect, requireAnyPermission("performance.hr.manage"), perfCycle.hrReview);
+r.patch("/performance/reviews/:id/hr", protect, requireAnyPermission("performance.hr.manage", "performance.review.finalise"), perfCycle.hrReview);
 r.patch("/performance/reviews/:id/cancel", protect, perfOpen, perfCycle.cancelReview);
 r.patch("/performance/reviews/:id/plan", protect, perfOpen, perfCycle.updatePlan);
 // =====================================

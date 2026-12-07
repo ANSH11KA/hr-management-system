@@ -95,3 +95,32 @@ export const hasPermission = async (userId, permissionCode, options = {}) => {
 
   return permissions.includes(permissionCode);
 };
+
+// Active users who hold a permission, after denials: ids as strings.
+// Candidates come from the roles that include it (Role documents, and
+// legacy roles with no document whose defaults include it) and direct
+// grants; each is then confirmed with getUserPermissionCodes.
+export const findUsersWithPermission = async (permissionCode, { limit = 200 } = {}) => {
+  const permission = await Permission.findOne({ code: permissionCode, isActive: true }).select("_id").lean();
+  const roles = permission ? await Role.find({ permissions: permission._id }).select("_id code isActive").lean() : [];
+  const legacyWithDefaults = Object.entries(DEFAULT_ROLE_PERMISSIONS)
+    .filter(([code, codes]) => codes.includes(permissionCode) && !roles.some((role) => role.code === code))
+    .map(([code]) => code);
+  const activeRoles = roles.filter((role) => role.isActive !== false);
+
+  const or = [];
+  if (activeRoles.length) or.push({ roles: { $in: activeRoles.map((role) => role._id) } }, { role: { $in: activeRoles.map((role) => role.code) } });
+  if (legacyWithDefaults.length) or.push({ role: { $in: legacyWithDefaults } });
+  if (permission) or.push({ directPermissions: permission._id });
+  if (!or.length) return [];
+
+  const candidates = await User.find({ isActive: { $ne: false }, $or: or })
+    .select("role roles directPermissions deniedPermissions")
+    .limit(limit)
+    .lean();
+  const holders = [];
+  for (const user of candidates) {
+    if ((await getUserPermissionCodes(user._id, { user })).includes(permissionCode)) holders.push(String(user._id));
+  }
+  return holders;
+};

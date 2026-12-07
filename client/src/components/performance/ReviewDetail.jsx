@@ -372,8 +372,8 @@ export default function ReviewDetail({ id, perms, onChanged }) {
   }
   if (state.error) return <p className="p-6 text-sm text-red-600">{state.error}</p>;
 
-  const { review, criteria = [], previous, facts } = state.data;
-  const actions = reviewActions(review, perms);
+  const { review, criteria = [], previous, facts, finalising } = state.data;
+  const actions = reviewActions(review, perms, finalising);
   const self = review.selfAssessment || {};
   const evaluation = review.managerEvaluation || {};
   const plan = review.improvementPlan || {};
@@ -395,6 +395,12 @@ export default function ReviewDetail({ id, perms, onChanged }) {
       <Stepper status={review.status} />
       {message && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
       {review.status === "Cancelled" && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">Cancelled: {review.cancelReason}</p>}
+      {finalising?.needsFinaliser && (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          <span className="font-semibold">Waiting for a finaliser.</span> {finalising.message}
+          {actions.hrReview && !perms.isHr && " You hold this permission, so you can complete it below."}
+        </p>
+      )}
 
       <FactsPanel facts={facts} />
 
@@ -445,7 +451,7 @@ export default function ReviewDetail({ id, perms, onChanged }) {
 
       {actions.hrReview && <HrForm key={formKey} review={review} onSaved={saved} />}
       {review.hrReview?.decision && (
-        <Section title="HR review" note={`${review.hrReview.decision === "completed" ? "Completed" : "Returned"} by ${review.hrReview.by?.name || "HR"}, ${when(review.hrReview.at)}`}>
+        <Section title="HR review" note={`${review.hrReview.decision === "completed" ? "Completed" : "Returned"} by ${review.hrReview.by?.name || "HR"}${review.hrReview.viaFinaliser ? " (as finaliser)" : ""}, ${when(review.hrReview.at)}`}>
           <Text label="Comments" value={review.hrReview.comments} />
         </Section>
       )}
@@ -496,7 +502,7 @@ export default function ReviewDetail({ id, perms, onChanged }) {
         <ol className="space-y-1 text-sm">
           {(review.history || []).map((entry) => (
             <li key={entry._id} className="text-slate-600">
-              <span className="font-semibold text-slate-700">{HISTORY_LABELS[entry.action] || entry.action}</span>
+              <span className="font-semibold text-slate-700">{HISTORY_LABELS[entry.action === "completed" && entry.viaFinaliser ? "completed_finaliser" : entry.action] || entry.action}</span>
               {entry.by?.name ? ` by ${entry.by.name}` : ""}
               {entry.viaFallback ? " (HR, in place of the manager)" : ""} · {when(entry.at)}
               {entry.note ? <span className="block text-xs text-slate-500">{entry.note}</span> : null}

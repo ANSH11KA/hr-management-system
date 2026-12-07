@@ -38,6 +38,8 @@ const historySchema = new mongoose.Schema(
     by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     byEmployee: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
     viaFallback: { type: Boolean, default: false },
+    // HR's step done by a finaliser (performance.review.finalise).
+    viaFinaliser: { type: Boolean, default: false },
     note: { type: String, trim: true, maxlength: 2000, default: "" },
     at: { type: Date, default: Date.now },
   },
@@ -91,6 +93,7 @@ const performanceCycleReviewSchema = new mongoose.Schema(
       comments: { type: String, trim: true, maxlength: 3000, default: "" },
       by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
       at: { type: Date, default: null },
+      viaFinaliser: { type: Boolean, default: false },
     },
 
     // The overall rating once completed: HR's, else the evaluator's.

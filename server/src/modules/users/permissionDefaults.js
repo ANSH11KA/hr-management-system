@@ -101,6 +101,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View team performance", "performance.team.read", "performance", "team_read"],
   ["Submit team performance", "performance.team.submit", "performance", "team_submit"],
   ["Manage HR performance", "performance.hr.manage", "performance", "hr_manage"],
+  ["Finalise performance reviews no other HR user can complete", "performance.review.finalise", "performance", "review_finalise"],
 
   // Organization setup
   ["Manage company profile", "organization.company.manage", "organization", "company_manage"],
@@ -128,7 +129,8 @@ export const PERMISSION_CODES = Object.freeze(PERMISSION_DEFINITIONS.map((defini
 // portal changes; kept separate so the maker cannot also approve by default.
 // dsc.secret.read: reveals DSC token passwords, e-KYC PINs and download
 // keys; granted per user (src/scripts/grantPermission.js).
-export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve", "dsc.secret.read"]);
+// Granted to named people only (scripts/grantPermission.js).
+export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve", "dsc.secret.read", "performance.review.finalise"]);
 
 // HR gets everything else. HR users are employees too: they check in and
 // out, take lunch, see their own attendance and ask for corrections to it,

@@ -5,6 +5,8 @@ import mongoose from "mongoose";
 
 import {
   CRITERION_KEYS,
+  FINALISER_NEEDED_MESSAGE,
+  finaliseState,
   assertCanCancel,
   assertCanEvaluate,
   assertCanHrReview,
@@ -149,6 +151,13 @@ describe("notifications", () => {
     assert.match(buildPerformanceNotifications({ event: "returned", review, people, note: "Add examples" })[0].message, /Add examples/);
     assert.equal(buildPerformanceNotifications({ event: "opened", review, people })[0].link, `/performance?review=${review._id}`);
   });
+
+  test("an evaluation no other HR user can complete also goes to finalisers, not the evaluator", () => {
+    const finaliser = id();
+    const out = buildPerformanceNotifications({ event: "evaluated", review, people: { ...people, finaliserUserIds: [finaliser, people.evaluatorUserId] } });
+    assert.deepEqual(out.map((n) => n.type), ["PERF_EVALUATED", "PERF_FINALISE_NEEDED"]);
+    assert.equal(out[1].recipient, String(finaliser));
+  });
 });
 
 // --------------------------------------------------
@@ -188,6 +197,7 @@ describe("controller", () => {
   const empId = id();
   const mgrEmpId = id();
   const hrUser = { _id: id() };
+  const otherHrUser = { _id: id() };
   const mgrUser = { _id: id() };
   const empUser = { _id: id() };
   let stored;
@@ -209,6 +219,9 @@ describe("controller", () => {
   beforeEach(() => {
     updates = [];
     mock.method(Notification, "insertMany", async () => []);
+    // Two HR users by default (one of them hrUser), no finalisers.
+    mock.method(cycle.perfDeps, "hrHolders", async () => [String(hrUser._id), String(otherHrUser._id)]);
+    mock.method(cycle.perfDeps, "finaliserHolders", async () => []);
     mock.method(Employee, "findById", (value) => chain({ _id: value, employmentStatus: "active", user: empUser._id, manager: null }));
     // empId reports to the manager.
     mock.method(Employee, "find", (filter) => chain(String(filter?.manager?.$in?.[0]) === String(mgrEmpId) ? [{ _id: empId }] : []));
@@ -310,6 +323,55 @@ describe("controller", () => {
     assert.equal(done.status, 200);
     assert.equal(stored.status, "Completed");
     assert.equal(stored.finalRating, 5);
+  });
+
+  test("finalise state: waiting for a finaliser only when no HR user other than the evaluator and employee", () => {
+    const review = { status: "HR Review", managerEvaluation: { by: hrUser._id } };
+    assert.equal(finaliseState({ review, hrHolderIds: [String(hrUser._id), String(otherHrUser._id)] }).needsFinaliser, false);
+    const alone = finaliseState({ review, hrHolderIds: [String(hrUser._id)] });
+    assert.equal(alone.needsFinaliser, true);
+    assert.equal(alone.message, FINALISER_NEEDED_MESSAGE);
+    // The other HR user is the employee: still waiting.
+    assert.equal(finaliseState({ review, hrHolderIds: [String(hrUser._id), String(empUser._id)], employeeUserId: empUser._id }).needsFinaliser, true);
+    assert.equal(finaliseState({ review: { ...review, status: "Completed" }, hrHolderIds: [] }).needsFinaliser, false);
+  });
+
+  test("the only HR user evaluated: the review waits for a finaliser, who completes it", async () => {
+    mock.method(cycle.perfDeps, "hrHolders", async () => [String(hrUser._id)]);
+    const finaliser = { _id: id() };
+    const asFinaliser = (extra) => ({ user: finaliser, employee: { _id: id() }, permissions: ["performance.review.finalise"], ...extra });
+
+    stored = reviewDoc({ status: "HR Review", managerEvaluation: { by: hrUser._id, overallRating: 4 } });
+    const byEvaluator = await runHandler(cycle.hrReview, { ...as.hr(), params: { id: String(stored._id) }, body: { decision: "complete", finalRating: 4 } });
+    assert.equal(byEvaluator.status, 403);
+    assert.match(byEvaluator.body.message, /performance\.review\.finalise/);
+
+    // The finaliser sees it although it's outside their scope, with the message.
+    stored.populate = async () => stored;
+    stored.toObject = () => ({ ...stored });
+    mock.method(Employee, "findById", () => chain(null));
+    const seen = await runHandler(cycle.getReview, { ...asFinaliser(), params: { id: String(stored._id) } });
+    assert.equal(seen.status, 200, seen.body?.message);
+    assert.equal(seen.body.finalising.needsFinaliser, true);
+
+    const done = await runHandler(cycle.hrReview, { ...asFinaliser(), params: { id: String(stored._id) }, body: { decision: "complete", finalRating: 4 } });
+    assert.equal(done.status, 200);
+    assert.equal(stored.status, "Completed");
+    assert.equal(updates.at(-1).update.$set["hrReview.viaFinaliser"], true);
+    assert.equal(updates.at(-1).update.$push.history.viaFinaliser, true);
+  });
+
+  test("a finaliser can't step in while another HR user can complete it, nor on their own review", async () => {
+    const finaliser = { _id: id() };
+    stored = reviewDoc({ status: "HR Review", managerEvaluation: { by: hrUser._id, overallRating: 4 } });
+    const early = await runHandler(cycle.hrReview, { user: finaliser, employee: { _id: id() }, permissions: ["performance.review.finalise"], params: { id: String(stored._id) }, body: { decision: "complete", finalRating: 4 } });
+    assert.equal(early.status, 403);
+    assert.match(early.body.message, /Another HR user/);
+
+    mock.method(cycle.perfDeps, "hrHolders", async () => [String(hrUser._id)]);
+    const own = await runHandler(cycle.hrReview, { user: empUser, employee: { _id: empId }, permissions: ["performance.review.finalise"], params: { id: String(stored._id) }, body: { decision: "complete", finalRating: 4 } });
+    assert.equal(own.status, 403);
+    assert.equal(stored.status, "HR Review");
   });
 
   test("the employee sees their own review without the evaluation; nobody else's", async () => {
