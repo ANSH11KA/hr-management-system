@@ -14,10 +14,10 @@ import PayrollEntry from "../models/PayrollEntry.js";
 import PayrollCarryOver from "../models/PayrollCarryOver.js";
 import { objectId } from "../../../shared/validation/inputs.js";
 import { prorateRounded, sum } from "./money.js";
+import { monthLabel } from "./payrollSettingsRules.js";
 import { runInputs, afterLock } from "./runService.js";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const monthLabel = (month) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+export { monthLabel };
 const SOURCE_LABELS = { regularisation: "regularised", manual_entry: "entered by HR", leave_approval: "leave approved", leave_override: "leave decision changed", leave_reevaluation: "leave re-evaluated" };
 
 const dayList = (dates) => {

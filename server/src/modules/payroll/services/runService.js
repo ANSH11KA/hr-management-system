@@ -246,7 +246,15 @@ export const calculateRun = async (id, user) => {
     const use = (rule) => rule && usedRules.set(String(rule._id), rule);
     use(rules.PF);
     use(rules.ESI);
+    const company = await Company.findById(run.company).select("name legalName address pan").lean();
+    const address = company?.address || {};
     const snapshot = {
+      company: {
+        name: company?.name || "",
+        legalName: company?.legalName || company?.name || "",
+        address: [address.addressLine1, address.addressLine2, address.city, [address.state, address.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+        pan: company?.pan || "",
+      },
       settings,
       rules: [],
       components: components.map((c) => ({ code: c.code, name: c.name, type: c.type, taxable: c.taxable, pfWage: c.pfWage, esiWage: c.esiWage })),

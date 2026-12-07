@@ -50,6 +50,8 @@ const payrollRunSchema = new mongoose.Schema(
     // Set while a calculation runs, so two can't run at once.
     calculatingSince: { type: Date, default: null },
     snapshot: {
+      // Company details for the payslip header, as they were.
+      company: { type: mongoose.Schema.Types.Mixed, default: null },
       settings: { type: mongoose.Schema.Types.Mixed, default: null },
       rules: { type: [ruleSnapshot], default: [] },
       components: { type: mongoose.Schema.Types.Mixed, default: null },

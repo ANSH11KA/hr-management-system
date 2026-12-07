@@ -141,6 +141,7 @@ describe("calculating", () => {
     });
     mock.method(PayrollRun, "updateOne", async () => ({}));
     mock.method(PayrollSettings, "findOne", () => chain(null));
+    mock.method(Company, "findById", () => chain({ _id: company, name: "Acme", legalName: "Acme Pvt Ltd", address: { addressLine1: "1 MG Road", city: "Bengaluru", state: "Karnataka", postalCode: "560001" } }));
     mock.method(StatutoryRule, "find", () => chain(seedRules));
     mock.method(SalaryComponent, "find", () => chain(DEFAULT_COMPONENTS.map((c) => ({ ...c, _id: oid() }))));
     mock.method(Employee, "find", () => chain([asha, nobody, stateless]));
@@ -181,6 +182,7 @@ describe("calculating", () => {
     await runs.calculateRun(String(oid()), user);
     const snap = writes.run.$set.snapshot;
     assert.deepEqual(snap.settings, { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
+    assert.deepEqual(snap.company, { name: "Acme", legalName: "Acme Pvt Ltd", address: "1 MG Road, Bengaluru, Karnataka 560001", pan: "" });
     assert.deepEqual(snap.rules.map((r) => `${r.kind}${r.state ? ` ${r.state}` : ""} v${r.version} ${r.status}`).sort(), ["ESI v1 not_verified", "LWF Karnataka v1 not_verified", "PF v1 not_verified", "PT Karnataka v1 not_verified"]);
     assert.equal(String(snap.rules.find((r) => r.kind === "PT").rule), String(ruleIds.PTkarnataka));
     assert.ok(snap.components.some((c) => c.code === "BASIC" && c.pfWage === true));

@@ -27,6 +27,7 @@ import * as statutoryRules from "../modules/payroll/controllers/statutoryRules.j
 import * as salaryStructures from "../modules/payroll/controllers/salaryStructures.js";
 import * as payrollRuns from "../modules/payroll/controllers/payrollRuns.js";
 import * as payrollTds from "../modules/payroll/controllers/payrollTds.js";
+import * as payslips from "../modules/payroll/controllers/payslips.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
@@ -571,6 +572,13 @@ r.get("/payroll/tds", protect, requirePermission("payroll.manage"), payrollTds.l
 r.post("/payroll/tds/import", protect, requirePermission("payroll.manage"), payrollTds.importCsv);
 r.put("/payroll/tds/:employeeId", protect, requirePermission("payroll.manage"), payrollTds.set);
 r.post("/payroll/tds/:employeeId/use-estimate", protect, requirePermission("payroll.manage"), payrollTds.useEstimate);
+
+// Payslips: own (locked runs only); any employee's for payroll viewers
+const viewAnyPayslip = requireAnyPermission("salary.read", "payroll.manage", "payroll.approve");
+r.get("/payslips/me", protect, requirePermission("payslip.own.read"), requireEmployeeProfile, payslips.mine);
+r.get("/payslips/me/:entryId/pdf", protect, requirePermission("payslip.own.read"), requireEmployeeProfile, payslips.myPdf);
+r.get("/payroll/employees/:employeeId/payslips", protect, viewAnyPayslip, payslips.forEmployee);
+r.get("/payroll/payslips/:entryId/pdf", protect, viewAnyPayslip, payslips.anyPdf);
 
 // Own salary and salary history
 r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);
