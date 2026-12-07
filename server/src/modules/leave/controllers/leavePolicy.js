@@ -15,6 +15,7 @@ import {
 } from "../services/leavePolicyService.js";
 import { buildLeaveReport, leaveReportCsv } from "../services/leaveReport.js";
 import { sendCsv } from "../../../shared/utils/csv.js";
+import { getApprovalChainSettings, saveApprovalChain } from "../services/approvalChainService.js";
 
 // Leave types (GET: everyone signed in; PUT: HR)
 export const types = wrap(async (req, res) => res.json(await listLeaveTypes()));
@@ -36,6 +37,10 @@ export const report = wrap(async (req, res) => {
 
 // Policy administration (HR)
 export const settings = wrap(async (req, res) => res.json(await getPolicySetting()));
+
+// Leave approval chain (leave.policy.manage).
+export const approvalChain = wrap(async (req, res) => res.json(await getApprovalChainSettings()));
+export const saveChain = wrap(async (req, res) => res.json(await saveApprovalChain(req.body, req.user)));
 export const backfillPreview = wrap(async (req, res) => res.json(await previewBackfill(req.body)));
 export const backfillApply = wrap(async (req, res) => res.json(await applyBackfill(req.body, req.user)));
 export const reevaluationPreview = wrap(async (req, res) => res.json(await previewReevaluation()));

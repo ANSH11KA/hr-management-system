@@ -568,6 +568,10 @@ r.post("/leave-balances/:employeeId/adjust", protect, requirePermission("leave.b
 
 // Policy start date and backfill, re-evaluation, LOP feed, audit
 r.get("/leave-policy/settings", protect, manageLeavePolicy, leavePolicy.settings);
+// Approval chain: levels a new leave request passes through (empty = the
+// manager, or HR when there is none)
+r.get("/leave-policy/approval-chain", protect, manageLeavePolicy, leavePolicy.approvalChain);
+r.put("/leave-policy/approval-chain", protect, manageLeavePolicy, leavePolicy.saveChain);
 r.post("/leave-policy/backfill/preview", protect, manageLeavePolicy, leavePolicy.backfillPreview);
 r.post("/leave-policy/backfill/apply", protect, manageLeavePolicy, leavePolicy.backfillApply);
 r.get("/leave-policy/reevaluation", protect, manageLeavePolicy, leavePolicy.reevaluationPreview);
