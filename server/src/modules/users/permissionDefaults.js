@@ -80,8 +80,13 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
 
   // Payroll
   ["View own payroll", "payroll.own.read", "payroll", "own_read"],
-  ["View organization payroll", "payroll.org.read", "payroll", "org_read"],
-  ["Manage payroll", "payroll.manage", "payroll", "manage"],
+  ["Prepare and run payroll", "payroll.manage", "payroll", "manage"],
+  ["Approve payroll runs", "payroll.approve", "payroll", "approve"],
+  ["View own payslips", "payslip.own.read", "payroll", "payslip_own_read"],
+  // Salary amounts: own permissions, never in general employee lists
+  // (payroll.org.read became salary.read on Day 6).
+  ["View salaries", "salary.read", "salary", "read"],
+  ["Manage salaries", "salary.manage", "salary", "manage"],
 
   // Notifications
   ["View HR notifications", "notification.read", "notifications", "read"],
@@ -132,7 +137,17 @@ export const PERMISSION_CODES = Object.freeze(PERMISSION_DEFINITIONS.map((defini
 // dsc.secret.read: reveals DSC token passwords, e-KYC PINs and download
 // keys; granted per user (src/scripts/grantPermission.js).
 // Granted to named people only (scripts/grantPermission.js).
-export const NOT_GRANTED_BY_DEFAULT = Object.freeze(["organization.company.approve", "dsc.secret.read", "performance.review.finalise"]);
+// Payroll and salaries: nobody by default, HR included; granted after
+// deploy (docs/DAY6_PLAN.md).
+export const NOT_GRANTED_BY_DEFAULT = Object.freeze([
+  "organization.company.approve",
+  "dsc.secret.read",
+  "performance.review.finalise",
+  "payroll.manage",
+  "payroll.approve",
+  "salary.read",
+  "salary.manage",
+]);
 
 // HR gets everything else. HR users are employees too: they check in and
 // out, take lunch, see their own attendance and ask for corrections to it,
@@ -197,6 +212,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "performance.team.read",
     "performance.team.submit",
     "dsc.own.manage",
+    "payslip.own.read",
   ]),
 
   employee: Object.freeze([
@@ -225,6 +241,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "notification.own.read",
     "policy.read",
     "payroll.own.read",
+    "payslip.own.read",
     "performance.own.read",
     "performance.self.submit",
     "dsc.own.manage",

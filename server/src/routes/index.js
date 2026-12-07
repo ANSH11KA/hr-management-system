@@ -21,6 +21,7 @@ import * as taskAssignment from "../modules/tasks/controllers/taskAssignment.js"
 import * as taskDetail from "../modules/tasks/controllers/taskDetail.js";
 import * as darReview from "../modules/daily-reports/controllers/darReview.js";
 import * as payroll from "../modules/payroll/controllers/payroll.js";
+import * as payrollSettings from "../modules/payroll/controllers/payrollSettings.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
@@ -50,7 +51,6 @@ const r = Router();
 
 const admin = authorize("hr");
 const hrOnly = authorize("hr");
-const employeeOnly = authorize("employee");
 const managerOnly = authorize("manager");
 const managerOrEmployee = authorize("manager", "employee");
 const adminOrManager = authorize("hr", "manager");
@@ -500,48 +500,23 @@ r.get("/leave-reports/summary", protect, readLeaves, requireManagerProfile, leav
 
 // =====================================
 // PAYROLL MANAGEMENT
+// Salary amounts need salary.read / salary.manage; payroll runs
+// payroll.manage / payroll.approve. Nobody holds them by default (granted
+// with grantPermission.js). Everyone: their own salary and payslips.
 // =====================================
 
-// HR: View all employee salary structures
-r.get(
-  "/payroll",
-  protect,
-  admin,
-  payroll.listSalaryStructures
-);
+// Salary structures (older records): salary.read to view, salary.manage to change
+r.get("/payroll", protect, requirePermission("salary.read"), payroll.listSalaryStructures);
+r.get("/payroll/employees/:employeeId", protect, requirePermission("salary.read"), payroll.getEmployeeSalaryHistory);
+r.post("/payroll/salary-structures", protect, requirePermission("salary.manage"), payroll.createSalaryStructure);
+r.put("/payroll/salary-structures/:id", protect, requirePermission("salary.manage"), payroll.updateSalaryStructure);
 
-// HR: View one employee's salary history
-r.get(
-  "/payroll/employees/:employeeId",
-  protect,
-  admin,
-  payroll.getEmployeeSalaryHistory
-);
+// Company payroll settings: proration basis, rounding, pay day
+r.get("/payroll/settings/:companyId", protect, requirePermission("payroll.manage"), payrollSettings.getSettings);
+r.put("/payroll/settings/:companyId", protect, requirePermission("payroll.manage"), payrollSettings.updateSettings);
 
-// HR: Create a salary structure
-r.post(
-  "/payroll/salary-structures",
-  protect,
-  admin,
-  payroll.createSalaryStructure
-);
-
-// HR: Update the active salary structure
-r.put(
-  "/payroll/salary-structures/:id",
-  protect,
-  admin,
-  payroll.updateSalaryStructure
-);
-
-// Employee: View own salary and salary history
-r.get(
-  "/payroll/me",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  payroll.getMySalary
-);
+// Own salary and salary history
+r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);
 
 // =====================================
 // NOTIFICATIONS

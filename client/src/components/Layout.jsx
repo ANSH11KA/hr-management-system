@@ -37,7 +37,7 @@ const adminLinks = [
   ["/leave-policy", "Leave Policy", Settings2, ["leave.policy.manage"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.manage", "holiday.read"]],
   ["/shifts", "Shifts", Clock, ["shift.manage"]],
-  ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "payroll.org.read"]],
+  ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "salary.read"]],
   ["/announcements", "Announcements", Megaphone, ["announcement.manage"]],
   ["/policies", "Company Policies", FileText, ["policy.manage"]],
   ["/performance", "Performance Reviews", Award, ["performance.hr.manage", "performance.review.finalise"]],
