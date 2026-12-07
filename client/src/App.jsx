@@ -11,6 +11,7 @@ import SetPassword from "./pages/SetPassword";
 import Dashboard from "./pages/Dashboard";
 import Employees from "./pages/Employees";
 import Attendance from "./pages/Attendance";
+import AttendanceReport from "./pages/AttendanceReport";
 import Reports from "./pages/Reports";
 import Leaves from "./pages/Leaves";
 import LeaveBalances from "./pages/LeaveBalances";
@@ -59,6 +60,9 @@ export default function App() {
             <Route element={<Layout />}>
               <Route path="/" element={<Dashboard />} />
               <Route path="/attendance" element={<Attendance />} />
+              <Route element={<ProtectedRoute permissions={["attendance.org.read", "attendance.team.read"]} />}>
+                <Route path="/attendance/report" element={<AttendanceReport />} />
+              </Route>
               <Route path="/reports" element={<Reports />} />
               <Route path="/leaves" element={<Leaves />} />
               <Route path="/leave-balances" element={<LeaveBalances />} />

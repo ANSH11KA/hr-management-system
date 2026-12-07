@@ -9,7 +9,8 @@ import {
  ArrowLeftRight,
  Scale,
  Settings2,
- KeyRound
+ KeyRound,
+ FileSpreadsheet
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -28,6 +29,7 @@ const adminLinks = [
   ["/organization/transfers", "Employee Transfers", ArrowLeftRight, ["organization.transfer.manage"]],
   ["/tasks", "All Tasks", ClipboardList, ["task.read"]],
   ["/attendance", "Attendance", Clock, ["attendance.org.read"]],
+  ["/attendance/report", "Attendance Report", FileSpreadsheet, ["attendance.org.read"]],
   ["/reports", "Daily Reports", FileText, ["dar.review"]],
   ["/leaves", "Leave Requests", CalendarDays, ["leave.org.read", "leave.review"]],
   ["/leave-balances", "Leave Balances", Scale, ["leave.org.read"]],
@@ -44,6 +46,7 @@ const managerLinks = [
   ["/", "Dashboard", LayoutDashboard, ["dashboard.read"]],
   ["/tasks", "Team Tasks", ClipboardList, ["task_assignment.read"]],
   ["/attendance", "Team Attendance", Clock, ["attendance.team.read"]],
+  ["/attendance/report", "Team Attendance Report", FileSpreadsheet, ["attendance.team.read"]],
   ["/reports", "Review Daily Reports", ClipboardCheck, ["dar.team.read", "dar.review"]],
   ["/leaves", "Team Leave Requests", CalendarDays, ["leave.team.read", "leave.review"]],
   ["/leave-balances", "Leave Balances", Scale, ["leave.team.read", "leave.own.read"]],
@@ -318,7 +321,9 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
           {links.map(([to, label, Icon]) => (
-            <NavLink key={to} to={to} end={to === "/"} onClick={() => setOpen(false)}
+            // Exact match when another link sits under this one
+            // (/attendance and /attendance/report).
+            <NavLink key={to} to={to} end={to === "/" || links.some(([other]) => other.startsWith(`${to}/`))} onClick={() => setOpen(false)}
               className={({ isActive }) => `group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${isActive ? "bg-indigo-600 text-white" : "text-slate-400 hover:bg-white/10 hover:text-white"}`}>
               <Icon size={18} />
               <span className="flex-1">{label}</span>

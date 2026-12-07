@@ -7,7 +7,8 @@ import {
   listAllService,
 } from "../services/attendanceService.js";
 import { loadShiftForEmployee, publicShift } from "../services/shiftRules.js";
-import { buildMonthlyReport } from "../services/attendanceReport.js";
+import { buildMonthlyReport, monthlyReportCsv } from "../services/attendanceReport.js";
+import { sendCsv } from "../../../shared/utils/csv.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
 // =====================================
@@ -120,9 +121,12 @@ export const myHistory = wrap(async (req, res) => {
 // direct and indirect reports (attendance.team.read).
 // =====================================
 
+// ?format=csv downloads it (attendance-YYYY-MM.csv).
 export const monthlyReport = wrap(async (req, res) => {
   const scope = (req.permissions || []).includes("attendance.org.read") ? "org" : "team";
-  res.json(await buildMonthlyReport(req.query, { scope, managerEmployeeId: req.employee?._id || null }));
+  const report = await buildMonthlyReport(req.query, { scope, managerEmployeeId: req.employee?._id || null });
+  if (req.query.format === "csv") return sendCsv(res, `attendance-${report.month}.csv`, monthlyReportCsv(report));
+  res.json(report);
 });
 
 export const listAll = wrap(async (req, res) => {

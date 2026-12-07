@@ -20,6 +20,7 @@ import LeaveRequest from "../../leave/models/LeaveRequest.js";
 import { getSubordinateIds } from "../../leave/services/leaveService.js";
 import { addDays, monthBounds } from "../../../shared/utils/rules.js";
 import { todayStr } from "../../../shared/utils/time.js";
+import { toCsv } from "../../../shared/utils/csv.js";
 import { leaveDaysByDate } from "./attendanceDays.js";
 import { loadEmployeeCalendars } from "./workCalendar.js";
 
@@ -232,4 +233,27 @@ export const buildMonthlyReport = async (query = {}, { scope, managerEmployeeId 
   for (let date = start; date <= end; date = addDays(date, 1)) dates.push(date);
 
   return { month, from: start, to: end, today, dates, rows, totals: sumTotals(rows) };
+};
+
+// The report as CSV: employee, one column per day (its date's day of the
+// month), then the totals; a last row with the column totals. Pure.
+export const monthlyReportCsv = (report) => {
+  const headers = [
+    "Employee ID",
+    "Name",
+    "Department",
+    "Designation",
+    ...report.dates.map((date) => date.slice(8)),
+    ...TOTAL_COLUMNS.map(([, label]) => label),
+  ];
+  const rows = report.rows.map((row) => [
+    row.employee.employeeId,
+    row.employee.name,
+    row.employee.department,
+    row.employee.designation,
+    ...report.dates.map((date) => row.days[date] || ""),
+    ...TOTAL_COLUMNS.map(([key]) => row.totals[key]),
+  ]);
+  rows.push(["", "Total", "", "", ...report.dates.map(() => ""), ...TOTAL_COLUMNS.map(([key]) => report.totals[key])]);
+  return toCsv(headers, rows);
 };

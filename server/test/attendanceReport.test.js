@@ -3,7 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { TOTAL_COLUMNS, summarizeEmployeeMonth, sumTotals } from "../src/modules/attendance/services/attendanceReport.js";
+import { TOTAL_COLUMNS, monthlyReportCsv, summarizeEmployeeMonth, sumTotals } from "../src/modules/attendance/services/attendanceReport.js";
 import { leaveDaysByDate } from "../src/modules/attendance/services/attendanceDays.js";
 import { makeCalendar } from "../src/modules/attendance/services/workCalendar.js";
 
@@ -110,5 +110,24 @@ describe("sumTotals", () => {
     assert.equal(totals.halfDay, 1);
     assert.equal(totals.workingDays, 14);
     assert.equal(totals.workedHours, 13);
+  });
+});
+
+describe("monthlyReportCsv", () => {
+  test("employee, a column per day, totals, then a total row", () => {
+    const a = month({ records: [record("2026-12-01")] });
+    const report = {
+      month: "2026-12",
+      dates: ["2026-12-01", "2026-12-02"],
+      rows: [{ employee: { employeeId: "E1", name: "Asha, R", department: "Ops", designation: "" }, ...a }],
+      totals: sumTotals([a]),
+    };
+    const lines = monthlyReportCsv(report).replace("﻿", "").trim().split("\r\n");
+    assert.equal(lines.length, 3);
+    const header = lines[0].split(",");
+    assert.deepEqual(header.slice(0, 6), ["Employee ID", "Name", "Department", "Designation", "01", "02"]);
+    assert.equal(header.at(-1), "Worked hours");
+    assert.ok(lines[1].startsWith('E1,"Asha, R",Ops,,P,A,'));
+    assert.ok(lines[2].startsWith(",Total,,,,,"));
   });
 });
