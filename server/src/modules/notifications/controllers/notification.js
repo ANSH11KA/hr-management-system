@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import Notification from "../../../modules/notifications/models/Notification.js";
 import { getUserPermissionCodes } from "../../users/services/permissionService.js";
 import { wrap } from "../../../shared/utils/wrap.js";
+import { getPreferences, savePreferences } from "../services/notificationPreferences.js";
 
 // The notifications a user may see and mark read:
 //   everyone                 those addressed to them (recipient = their id)
@@ -103,3 +104,18 @@ export const markNotificationRead = wrap(
     });
   }
 );
+
+// =====================================
+// MY NOTIFICATION SETTINGS
+// GET /api/notifications/preferences
+// PUT /api/notifications/preferences { categories: { leave: { email: false } } }
+// In-app is always on; email per category (payslip email always on).
+// =====================================
+
+export const myPreferences = wrap(async (req, res) => {
+  res.json({ preferences: await getPreferences(req.user._id) });
+});
+
+export const updateMyPreferences = wrap(async (req, res) => {
+  res.json(await savePreferences(req.user._id, req.body?.categories));
+});

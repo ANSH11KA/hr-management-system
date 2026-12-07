@@ -10,21 +10,13 @@
 // is available, with a link to sign in: no amounts, no attachment.
 import User from "../../users/models/User.js";
 import { findUsersWithPermission } from "../../users/services/permissionService.js";
-import { categoryInfo, categoryOf } from "./notificationCategories.js";
+import { categoryOf, wantsEmail } from "./notificationCategories.js";
+import { preferencesFor } from "./notificationPreferences.js";
 import { createTransport } from "./emailTransport.js";
 import { registerChannel } from "./notify.js";
 
 // Where links point: the first CLIENT_URL origin.
 export const appOrigin = (env = process.env) => String(env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim().replace(/\/+$/, "");
-
-// Whether a user wants email for a category. Pure.
-//   prefs: { [category]: { email: boolean } } (missing = the default)
-export const wantsEmail = (category, prefs = {}) => {
-  const info = categoryInfo(category);
-  if (info.emailLocked) return true;
-  const set = prefs?.[category]?.email;
-  return typeof set === "boolean" ? set : info.emailDefault;
-};
 
 // The email for one notification. Pure.
 export const buildEmail = (notification, { origin }) => {
@@ -39,13 +31,13 @@ export const buildEmail = (notification, { origin }) => {
   return { subject: notification.title, text: `${notification.message}\n\nOpen in the HRMS: ${url}` };
 };
 
-// Lookups tests (and step 3's stored preferences) replace.
+// Lookups tests replace.
 export const emailDeps = {
   transport: null,
   hrInboxUserIds: () => findUsersWithPermission("notification.read"),
   users: (ids) => User.find({ _id: { $in: ids }, isActive: { $ne: false } }).select("email name").lean(),
-  // Map(userId -> prefs); empty means every category at its default.
-  preferences: async () => new Map(),
+  // Map(userId -> categories); a user without settings gets the defaults.
+  preferences: (ids) => preferencesFor(ids),
 };
 
 const transport = () => {

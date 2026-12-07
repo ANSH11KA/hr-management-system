@@ -5,6 +5,7 @@ import { useAuth } from "../hooks/useAuth";
 import StatusBadge from "../components/shared/StatusBadge";
 import EmployeeHistory from "../components/employees/EmployeeHistory";
 import TeamHistory from "../components/employees/TeamHistory";
+import NotificationSettings from "../components/notifications/NotificationSettings";
 
 const Item = ({ icon: Icon, label, value }) => (
   <div className="flex items-start gap-3 rounded-xl border border-slate-100 p-4">
@@ -33,7 +34,14 @@ export default function Profile() {
 
   if (loading) return <div className="card h-64 max-w-3xl animate-pulse bg-slate-100" />;
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{error}</p>;
-  if (!employee) return <p className="card p-6 text-slate-500">No employee record found for this account.</p>;
+  if (!employee) {
+    return (
+      <div className="max-w-3xl space-y-6">
+        <p className="card p-6 text-slate-500">No employee record found for this account.</p>
+        <NotificationSettings />
+      </div>
+    );
+  }
 
   const initials = user.name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase();
 
@@ -86,6 +94,8 @@ export default function Profile() {
           <TeamHistory />
         </section>
       )}
+
+      <NotificationSettings />
     </div>
   );
 }

@@ -43,3 +43,12 @@ const BY_PREFIX = [
 ];
 
 export const categoryOf = (type) => BY_PREFIX.find(([prefix]) => String(type || "").startsWith(prefix))?.[1] || "general";
+
+// Whether a user wants email for a category. Pure.
+//   prefs: { [category]: { email: boolean } } (missing = the default)
+export const wantsEmail = (category, prefs = {}) => {
+  const info = categoryInfo(category);
+  if (info.emailLocked) return true;
+  const set = prefs?.[category]?.email;
+  return typeof set === "boolean" ? set : info.emailDefault;
+};

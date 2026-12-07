@@ -554,6 +554,10 @@ r.get(
   notification.getNotifications
 );
 
+// My notification settings (email per category)
+r.get("/notifications/preferences", protect, requirePermission("notification.own.read"), notification.myPreferences);
+r.put("/notifications/preferences", protect, requirePermission("notification.own.read"), notification.updateMyPreferences);
+
 // Mark one of them as read
 r.patch(
   "/notifications/:id/read",

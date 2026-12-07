@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 
 import { logTransport, maskEmail, smtpTransport, transportChoice } from "../src/modules/notifications/services/emailTransport.js";
-import { buildEmail, emailDeps, sendEmails, wantsEmail } from "../src/modules/notifications/services/emailChannel.js";
+import { buildEmail, emailDeps, sendEmails } from "../src/modules/notifications/services/emailChannel.js";
+import { wantsEmail } from "../src/modules/notifications/services/notificationCategories.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const PROD = { EMAIL_TRANSPORT: "smtp", NODE_ENV: "production", MONGO_URI: "mongodb+srv://u:p@cluster.example.net/hrms?retryWrites=true", SMTP_HOST: "smtp.example.com", EMAIL_FROM: "hr@example.com" };

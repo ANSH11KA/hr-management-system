@@ -140,10 +140,10 @@ describe("inbox filter and routes", () => {
     assert.throws(() => inboxFilter({}), (error) => error.statusCode === 401);
   });
 
-  test("both notification routes require a signed-in user and take no user id from the request", () => {
+  test("every notification route requires a signed-in user and takes no user id from the request", () => {
     const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-    const notificationRoutes = [...routes.matchAll(/r\.(get|patch)\(\s*"(\/notifications[^"]*)",([^;]*?)\);/g)];
-    assert.deepEqual(notificationRoutes.map((match) => `${match[1]} ${match[2]}`), ["get /notifications", "patch /notifications/:id/read"]);
+    const notificationRoutes = [...routes.matchAll(/r\.(get|patch|put)\(\s*"(\/notifications[^"]*)",([^;]*?)\);/g)];
+    assert.deepEqual(notificationRoutes.map((match) => `${match[1]} ${match[2]}`), ["get /notifications", "get /notifications/preferences", "put /notifications/preferences", "patch /notifications/:id/read"]);
     for (const match of notificationRoutes) assert.match(match[3], /^\s*protect,/);
     const controller = fs.readFileSync(new URL("../src/modules/notifications/controllers/notification.js", import.meta.url), "utf8");
     assert.doesNotMatch(controller, /req\.(body|query)\.(recipient|user)/);
