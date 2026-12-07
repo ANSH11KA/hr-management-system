@@ -1506,6 +1506,129 @@ await check("DAR", "monthly report for HR covers the organisation", async () => 
   return { pass: r.status === 200 && r.data?.period === "month" && ids.includes(emp2.id) && ids.includes(mgr.id), detail: `${msg(r)} rows=${ids.length}` };
 });
 
+// ---------- Performance reviews ----------
+// emp2 and helperEmp report to mgr; far reports to mgr2.
+const PERIOD = addDays(`${TODAY.slice(0, 7)}-01`, -1).slice(0, 7); // last month
+const allRatings = (rating) =>
+  ["taskCompletion", "quality", "productivity", "punctuality", "teamwork", "communication", "responsibility", "goalAchievement"].map((criterion) => ({ criterion, rating }));
+let perf;
+await check("Performance", "a manager opens a review for the team; the employee is notified; twice, one's own or the future refused", async () => {
+  const r = await call("POST", "/performance/reviews", mgr.token, { employeeId: emp2.id, periodKey: PERIOD });
+  perf = r.data?.review?._id;
+  const twice = await call("POST", "/performance/reviews", mgr.token, { employeeId: emp2.id, periodKey: PERIOD });
+  const own = await call("POST", "/performance/reviews", mgr.token, { employeeId: mgr.id, periodKey: PERIOD });
+  const future = await call("POST", "/performance/reviews", mgr.token, { employeeId: emp2.id, periodKey: addDays(TODAY, 40).slice(0, 7) });
+  const other = await call("POST", "/performance/reviews", mgr.token, { employeeId: far.id, periodKey: PERIOD });
+  return {
+    pass: r.status === 201 && r.data?.review?.status === "Self Assessment" && twice.status === 409 && own.status === 403 && future.status === 400 && other.status === 403 && (await notified(emp2.token, "PERF_REVIEW_OPENED", "performanceReview", perf)),
+    detail: `${msg(r)} twice=${twice.status} own=${own.status} future=${future.status} other=${other.status}`,
+  };
+});
+await check("Performance", "visibility: the employee and the manager see it, the outsider doesn't", async () => {
+  const mine = await call("GET", `/performance/reviews/${perf}`, emp2.token);
+  const team = await call("GET", "/performance/reviews?view=team", mgr.token);
+  const out = await call("GET", `/performance/reviews/${perf}`, outsider.token);
+  return {
+    pass: mine.status === 200 && (team.data?.reviews || []).some((x) => x._id === perf) && out.status === 404 && mine.data?.facts?.dar !== undefined,
+    detail: `${mine.status} team=${team.status} out=${out.status}`,
+  };
+});
+await check("Performance", "facts show no data as null, never as zero", async () => {
+  const r = await call("GET", `/performance/reviews/${perf}`, mgr.token);
+  const f = r.data?.facts;
+  const ok = (group, rate) => (group?.noData ? group[rate] === null : group?.[rate] === null || typeof group?.[rate] === "number");
+  return { pass: r.status === 200 && ok(f?.tasks, "onTimeRate") && ok(f?.attendance, "punctualityRate") && ok(f?.dar, "submissionRate"), detail: JSON.stringify({ t: f?.tasks?.onTimeRate, a: f?.attendance?.punctualityRate, d: f?.dar?.submissionRate }) };
+});
+await check("Performance", "the manager can't evaluate before the self-assessment without a reason", async () => {
+  const r = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr.token, { ratings: allRatings(4), overallRating: 4 });
+  return { pass: r.status === 409, detail: msg(r) };
+});
+await check("Performance", "self-assessment: a draft, then submit needs all eight; the manager notified", async () => {
+  const draft = await call("PATCH", `/performance/reviews/${perf}/self`, emp2.token, { ratings: [{ criterion: "quality", rating: 4 }], achievements: "Shipped billing" });
+  const early = await call("PATCH", `/performance/reviews/${perf}/self`, emp2.token, { submit: true });
+  const r = await call("PATCH", `/performance/reviews/${perf}/self`, emp2.token, { ratings: allRatings(4), submit: true });
+  return {
+    pass: draft.status === 200 && early.status === 400 && r.data?.review?.status === "Manager Evaluation" && (await notified(mgr.token, "PERF_SELF_SUBMITTED", "performanceReview", perf)),
+    detail: `${draft.status} ${early.status} ${msg(r)}`,
+  };
+});
+await check("Performance", "nobody evaluates their own review; another team's manager can't", async () => {
+  const own = await call("PATCH", `/performance/reviews/${perf}/evaluation`, emp2.token, { ratings: allRatings(5), overallRating: 5 });
+  const other = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr2.token, { ratings: allRatings(5), overallRating: 5 });
+  return { pass: own.status === 403 && [403, 404].includes(other.status), detail: `${own.status} / ${other.status}` };
+});
+await check("Performance", "evaluation: overall rating required; submitted with goals and a plan; HR inbox notified; hidden from the employee", async () => {
+  const bare = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr.token, { ratings: allRatings(3), submit: true });
+  const r = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr.token, {
+    ratings: allRatings(3),
+    overallRating: 4,
+    comments: "Solid month",
+    goals: [{ title: `Lead the release ${RUN}`, targetDate: addDays(TODAY, 30) }],
+    improvementPlan: { areas: "Estimates", actions: "Weekly check-ins" },
+    submit: true,
+  });
+  const mine = await call("GET", `/performance/reviews/${perf}`, emp2.token);
+  return {
+    pass: bare.status === 400 && r.data?.review?.status === "HR Review" && r.data?.review?.managerEvaluation?.averageRating === 3 && mine.data?.review?.managerEvaluation?.hidden === true && (await notified(hr, "PERF_EVALUATED", "performanceReview", perf)),
+    detail: `${bare.status} ${msg(r)} hidden=${mine.data?.review?.managerEvaluation?.hidden}`,
+  };
+});
+await check("Performance", "HR returns with comments (the manager notified); the manager resubmits; HR completes", async () => {
+  const byMgr = await call("PATCH", `/performance/reviews/${perf}/hr`, mgr.token, { decision: "complete" });
+  const bare = await call("PATCH", `/performance/reviews/${perf}/hr`, hr, { decision: "return" });
+  const back = await call("PATCH", `/performance/reviews/${perf}/hr`, hr, { decision: "return", comments: "Add examples" });
+  const returned = await notified(mgr.token, "PERF_RETURNED", "performanceReview", perf);
+  const again = await call("PATCH", `/performance/reviews/${perf}/evaluation`, mgr.token, { comments: "Solid month: billing, invoices", submit: true });
+  const done = await call("PATCH", `/performance/reviews/${perf}/hr`, hr, { decision: "complete", finalRating: 4 });
+  return {
+    pass: byMgr.status === 403 && bare.status === 400 && back.data?.review?.status === "Manager Evaluation" && returned && again.data?.review?.status === "HR Review" && done.data?.review?.status === "Completed" && done.data?.review?.finalRating === 4,
+    detail: `${byMgr.status} ${bare.status} ${back.status} returned=${returned} ${again.status} ${msg(done)}`,
+  };
+});
+await check("Performance", "completed: the employee sees the evaluation and is notified; the history has every step", async () => {
+  const r = await call("GET", `/performance/reviews/${perf}`, emp2.token);
+  const steps = (r.data?.review?.history || []).map((h) => h.action).join(",");
+  return {
+    pass: r.data?.review?.managerEvaluation?.overallRating === 4 && r.data?.review?.finalRating === 4 && steps === "opened,self_saved,self_submitted,evaluated,returned,evaluated,completed" && (await notified(emp2.token, "PERF_COMPLETED", "performanceReview", perf)),
+    detail: steps,
+  };
+});
+await check("Performance", "HR evaluates in place of a manager; that HR user can't then complete it", async () => {
+  const open = await call("POST", "/performance/reviews", hr, { employeeId: far.id, periodKey: PERIOD });
+  const id = open.data?.review?._id;
+  const ev = await call("PATCH", `/performance/reviews/${id}/evaluation`, hr, { skipSelf: true, skipNote: "Smoke: no self-assessment", ratings: allRatings(4), overallRating: 4, submit: true });
+  const done = await call("PATCH", `/performance/reviews/${id}/hr`, hr, { decision: "complete" });
+  const cancel = await call("PATCH", `/performance/reviews/${id}/cancel`, hr, { reason: "Smoke clean-up" });
+  return {
+    pass: open.status === 201 && ev.data?.review?.managerEvaluation?.viaFallback === true && done.status === 403 && cancel.status === 200,
+    detail: `${open.status} ${msg(ev)} done=${done.status} cancel=${cancel.status}`,
+  };
+});
+await check("Performance", "a cancel needs a reason; the employee is notified", async () => {
+  const open = await call("POST", "/performance/reviews", mgr.token, { employeeId: helperEmp.id, periodKey: PERIOD });
+  const id = open.data?.review?._id;
+  const bare = await call("PATCH", `/performance/reviews/${id}/cancel`, mgr.token, {});
+  const r = await call("PATCH", `/performance/reviews/${id}/cancel`, mgr.token, { reason: "Opened by mistake" });
+  return { pass: bare.status === 400 && r.data?.review?.status === "Cancelled" && (await notified(helperEmp.token, "PERF_CANCELLED", "performanceReview", id)), detail: `${bare.status} ${msg(r)}` };
+});
+await check("Performance", "team report and CSV: the team's rows without the manager's; an employee can't", async () => {
+  const r = await call("GET", `/performance/report?period=${PERIOD}`, mgr.token);
+  const row = (r.data?.rows || []).find((x) => x.employee._id === emp2.id);
+  const self = (r.data?.rows || []).some((x) => x.employee._id === mgr.id);
+  const csv = await callRaw(`/performance/report?period=${PERIOD}&format=csv`, mgr.token);
+  const emp = await call("GET", `/performance/report?period=${PERIOD}`, emp2.token);
+  return {
+    pass: r.status === 200 && row?.status === "Completed" && row?.finalRating === 4 && !self && csv.type.includes("text/csv") && csv.text.includes("On-time rate") && emp.status === 403,
+    detail: `${msg(r)} row=${row?.status} self=${self} csv=${csv.status} emp=${emp.status}`,
+  };
+});
+await check("Performance", "earlier ratings: daily entry retired (410), history still readable", async () => {
+  const daily = await call("POST", "/performance/manager/daily", mgr.token, { employeeId: emp2.id, date: TODAY, rating: 8, reasoning: "Good day of work" });
+  const mine = await call("GET", "/performance/me", emp2.token);
+  const team = await call("GET", "/performance/manager/team-reviews", mgr.token);
+  return { pass: daily.status === 410 && mine.status === 200 && team.status === 200, detail: `${daily.status} ${mine.status} ${team.status}` };
+});
+
 // ---------- Report ----------
 const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
