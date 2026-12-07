@@ -669,14 +669,14 @@ r.patch(
 // PERFORMANCE MANAGEMENT
 // =====================================
 
-// Legacy single ratings (daily by the manager, monthly by HR): readable;
-// entries stay until the review cycle's client replaces them.
+// Legacy single ratings (daily by the manager, monthly by HR) stay
+// readable. Daily entry is retired (410); HR's monthly rating remains.
 const perfOwn = requirePermission("performance.own.read");
 const perfTeamRead = requirePermission("performance.team.read");
 const perfTeamSubmit = requirePermission("performance.team.submit");
 const perfHr = requirePermission("performance.hr.manage");
 r.get("/performance/manager/team", protect, perfTeamSubmit, requireEmployeeProfile, performance.getManagerTeam);
-r.post("/performance/manager/daily", protect, perfTeamSubmit, requireEmployeeProfile, performance.submitManagerDailyReview);
+r.post("/performance/manager/daily", protect, perfTeamSubmit, performance.dailyReviewRetired);
 r.get("/performance/manager/team-reviews", protect, perfTeamRead, requireEmployeeProfile, performance.getManagerTeamReviews);
 r.get("/performance/hr/employees", protect, perfHr, performance.getHREmployees);
 r.post("/performance/hr/monthly", protect, perfHr, performance.submitHRMonthlyReview);

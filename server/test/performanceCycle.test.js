@@ -335,3 +335,14 @@ describe("controller", () => {
     assert.equal(stored.status, "Cancelled");
   });
 });
+
+describe("earlier daily ratings", () => {
+  test("daily rating entry is retired (410); the routes use permissions", async () => {
+    const { dailyReviewRetired } = await import("../src/modules/performance/controllers/performance.js");
+    const out = await runHandler(dailyReviewRetired, {});
+    assert.equal(out.status, 410);
+    const fs = await import("node:fs");
+    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    assert.match(routes, /r\.post\("\/performance\/manager\/daily", protect, perfTeamSubmit, performance\.dailyReviewRetired\)/);
+  });
+});

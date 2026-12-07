@@ -37,6 +37,7 @@ const fromCompany = (company) => ({
   optionalHolidaysPerYear: Number.isInteger(company.optionalHolidaysPerYear) ? company.optionalHolidaysPerYear : 2,
   helpRequestAlwaysReview: company.helpRequestAlwaysReview === true,
   darDeadlineTime: company.darDeadlineTime || "11:00",
+  performanceCycle: company.performanceCycle || "monthly",
   // [{ key, label, active }]; a new row has no key until saved.
   bankAccountPurposes: purposesOf(company),
   exitClearanceItems: clearanceItemsOf(company),
@@ -61,6 +62,10 @@ const clearanceItemsOf = (company) =>
 const HELP_REVIEW_OPTIONS = [
   { value: "cross-team", label: "Only when the helper is in another team" },
   { value: "always", label: "Always" },
+];
+const CYCLE_OPTIONS = [
+  { value: "monthly", label: "Monthly" },
+  { value: "quarterly", label: "Quarterly" },
 ];
 // DAR deadline the next day, every half hour (a stored other time stays selectable).
 const DAR_TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
@@ -251,6 +256,19 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             }}
             value={values.darDeadlineTime}
             error={errors.darDeadlineTime}
+            onChange={setField}
+          />
+          <FormField
+            field={{
+              name: "performanceCycle",
+              label: "Performance review cycle",
+              kind: "select",
+              required: true,
+              options: CYCLE_OPTIONS,
+              hint: "How often reviews are opened. Reviews already opened keep their period.",
+            }}
+            value={values.performanceCycle}
+            error={errors.performanceCycle}
             onChange={setField}
           />
           <FormField

@@ -505,3 +505,8 @@ export const getMyPerformance = wrap(async (req, res) => {
     totalDailyReviews: dailyReviews.length,
   });
 });
+
+// Daily rating entry is retired: performance is reviewed per cycle
+// (performanceCycle.js). Earlier daily ratings stay readable.
+export const dailyReviewRetired = (req, res) =>
+  res.status(410).json({ message: "Daily ratings are no longer entered. Use Performance Reviews instead." });
