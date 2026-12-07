@@ -559,6 +559,10 @@ r.post("/leave-policy/reevaluation/apply", protect, manageLeavePolicy, leavePoli
 r.get("/leave-policy/lop", protect, manageLeavePolicy, leavePolicy.lop);
 r.get("/leave-policy/audit", protect, manageLeavePolicy, leavePolicy.audit);
 
+// Leave taken in a range, by employee, type and department (same scope as
+// balances); ?format=csv downloads it
+r.get("/leave-reports/summary", protect, readLeaves, requireManagerProfile, leavePolicy.report);
+
 // =====================================
 // PAYROLL MANAGEMENT
 // =====================================

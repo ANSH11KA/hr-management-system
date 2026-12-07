@@ -15,6 +15,7 @@ import AttendanceReport from "./pages/AttendanceReport";
 import Reports from "./pages/Reports";
 import Leaves from "./pages/Leaves";
 import LeaveBalances from "./pages/LeaveBalances";
+import LeaveReport from "./pages/LeaveReport";
 import LeavePolicyAdmin from "./pages/LeavePolicyAdmin";
 import Holidays from "./pages/Holidays";
 import Shifts from "./pages/Shifts";
@@ -62,6 +63,9 @@ export default function App() {
               <Route path="/attendance" element={<Attendance />} />
               <Route element={<ProtectedRoute permissions={["attendance.org.read", "attendance.team.read"]} />}>
                 <Route path="/attendance/report" element={<AttendanceReport />} />
+              </Route>
+              <Route element={<ProtectedRoute permissions={["leave.org.read", "leave.team.read"]} />}>
+                <Route path="/leave-report" element={<LeaveReport />} />
               </Route>
               <Route path="/reports" element={<Reports />} />
               <Route path="/leaves" element={<Leaves />} />
