@@ -336,6 +336,7 @@ const SETTINGS_FIELDS = [
   "optionalHolidaysPerYear",
   "exitClearanceItems",
   "helpRequestAlwaysReview",
+  "darDeadlineTime",
 ];
 
 const isIndia = (country) => /^(india|in|ind)$/i.test(String(country || "").trim());
@@ -405,6 +406,12 @@ export const normaliseSettings = (body = {}) => {
   if (body.helpRequestAlwaysReview !== undefined) {
     if (typeof body.helpRequestAlwaysReview !== "boolean") errors.helpRequestAlwaysReview = "Choose yes or no.";
     else values.helpRequestAlwaysReview = body.helpRequestAlwaysReview;
+  }
+
+  // DAR deadline time the next day: only when sent.
+  if (body.darDeadlineTime !== undefined) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.darDeadlineTime))) errors.darDeadlineTime = "Enter a time as HH:MM, e.g. 11:00.";
+    else values.darDeadlineTime = body.darDeadlineTime;
   }
 
   return { errors, values };

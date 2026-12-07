@@ -5,10 +5,26 @@ import DailyReport from "../../../modules/daily-reports/models/DailyReport.js";
 import Employee from "../../../modules/employees/models/Employee.js";
 import Task from "../../../modules/tasks/models/Task.js";
 import TaskAssignment from "../../../modules/tasks/models/TaskAssignment.js";
-import { getSubordinateIds as getTeamIds } from "../../../modules/employees/services/teamScope.js";
+
+import Company from "../../../modules/organization/models/Company.js";
+import { assertInScope, assertNotOwnRecord, inScope, scopedEmployeeIds } from "../../../modules/employees/services/teamScope.js";
+import {
+  DAR_STATUSES,
+  DEFAULT_DEADLINE_TIME,
+  assertCanEdit,
+  assertDayHours,
+  assertReportDate,
+  assertSubmittable,
+  computeHours,
+  reportTexts,
+  submissionFields,
+} from "../../../modules/daily-reports/services/darRules.js";
+import { MAX_STATUS_DAYS, datesBetween, loadDayStatuses } from "../../../modules/daily-reports/services/darStatusService.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
-import { todayStr, isValidDateStr } from "../../../shared/utils/time.js";
+import { todayStr } from "../../../shared/utils/time.js";
+import { addDays } from "../../../shared/utils/rules.js";
+import { bool, dateStr, objectId, oneOf, text } from "../../../shared/validation/inputs.js";
 
 // =====================================
 // CONSTANTS
@@ -51,13 +67,6 @@ const getReviewDeadline = () => {
     Date.now() + validHours * 60 * 60 * 1000
   );
 };
-
-// =====================================
-// MANAGER HIERARCHY
-// =====================================
-
-// Whatever their status: DAR history stays visible after someone leaves.
-const getSubordinateIds = managerId => getTeamIds(managerId, { includeInactive: true });
 
 // =====================================
 // DATE PARSER
@@ -313,9 +322,10 @@ const prepareTasks = async (
     // ---------------------------------
 
     if (assignmentId) {
+      // Their own task, or one they help on.
       taskAssignment = await TaskAssignment.findOne({
         _id: assignmentId,
-        assignedTo: employee._id,
+        $or: [{ assignedTo: employee._id }, { "helpers.employee": employee._id }],
       });
 
       if (!taskAssignment) {
@@ -625,345 +635,241 @@ const populateReport = async report => {
 };
 
 // =====================================
-// CREATE AND SUBMIT DAR
+// SCOPE, SETTINGS AND HISTORY
+// =====================================
+
+// own (dar.own.read), team (dar.team.read: self and reports, also past
+// ones) or organisation (dar.org.read).
+const darScope = (req) =>
+  scopedEmployeeIds({ permissions: req.permissions, employee: req.employee, org: "dar.org.read", team: "dar.team.read", includeInactive: true });
+
+const deadlineTimeFor = async (employee) => {
+  if (!employee?.company) return DEFAULT_DEADLINE_TIME;
+  const company = await Company.findById(employee.company).select("darDeadlineTime").lean();
+  return company?.darDeadlineTime || DEFAULT_DEADLINE_TIME;
+};
+
+const historyEntry = (req, action, fromStatus, toStatus, note = "") => ({
+  action,
+  fromStatus,
+  toStatus,
+  by: req.user._id,
+  byEmployee: req.employee?._id || null,
+  note,
+  at: new Date(),
+});
+
+const badRequestOf = (message) => Object.assign(new Error(message), { statusCode: 400 });
+
+// Prepared lines, or a 400.
+const linesFrom = async (raw, employee, oldLines = []) => {
+  const result = await prepareTasks(raw, employee, oldLines);
+  if (result.error) throw badRequestOf(result.error);
+  return result.tasks;
+};
+
+// Fills each line's hours (given, or from its start and end times) and
+// returns the report total (at most 24).
+const applyHours = (lines) => {
+  const { lines: hours, total } = computeHours(lines);
+  lines.forEach((line, index) => {
+    line.hoursSpent = hours[index];
+  });
+  assertDayHours(total);
+  return total;
+};
+
+const noLines = (raw) => raw === undefined || raw === null || (Array.isArray(raw) && raw.length === 0);
+
+// =====================================
+// CREATE: save a draft (draft: true) or submit
+// POST /reports { reportDate, tasks, workDescription, completedWork,
+//                 pendingWork, challenges, nextDayPlan, draft }
 // =====================================
 
 export const createReport = wrap(async (req, res) => {
-  const { reportDate, tasks } = req.body || {};
+  if (!req.employee) return res.status(403).json({ message: "Employee profile not found." });
+  const reportDate = dateStr(req.body?.reportDate, { label: "Report date", required: true });
+  assertReportDate(reportDate, todayStr());
+  const draft = bool(req.body?.draft, { label: "Draft" }) === true;
+  const texts = reportTexts(req.body);
 
-  if (
-    !isValidDateStr(reportDate) ||
-    reportDate > todayStr()
-  ) {
-    return res.status(400).json({
-      message:
-        "Report date must be valid and cannot be in the future.",
-    });
-  }
+  const lines = draft && noLines(req.body?.tasks) ? [] : await linesFrom(req.body?.tasks, req.employee);
+  if (!draft) assertSubmittable(lines);
+  const totalHours = applyHours(lines);
+  const status = draft ? "Draft" : "Submitted";
 
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Employee profile not found.",
-    });
-  }
-
-  const result = await prepareTasks(
-    tasks,
-    req.employee
-  );
-
-  if (result.error) {
-    return res.status(400).json({
-      message: result.error,
-    });
-  }
+  const doc = {
+    employee: req.employee._id,
+    reportDate,
+    tasks: lines,
+    ...texts,
+    totalHours,
+    overallStatus: status,
+    history: [historyEntry(req, draft ? "draft_saved" : "submitted", null, status)],
+  };
+  if (!draft) Object.assign(doc, submissionFields({ report: { reportDate }, now: new Date(), deadlineTime: await deadlineTimeFor(req.employee) }));
 
   try {
-    const report = await DailyReport.create({
-      employee: req.employee._id,
-      reportDate,
-      tasks: result.tasks,
-      overallStatus: "Submitted",
-      submittedAt: new Date(),
-    });
-
+    const report = await DailyReport.create(doc);
     await populateReport(report);
-
     return res.status(201).json({
-      message: "DAR submitted successfully.",
+      message: draft ? "Draft saved." : report.isLate ? "DAR submitted after the deadline (marked late)." : "DAR submitted successfully.",
       report,
     });
   } catch (error) {
     if (error.code === 11000) {
-      return res.status(409).json({
-        message:
-          "You have already submitted a DAR for this date.",
-      });
+      return res.status(409).json({ message: "You already have a DAR for this date. Open it to continue." });
     }
-
     throw error;
   }
 });
 
 // =====================================
-// UPDATE DAR
+// UPDATE: a draft, or a report sent back for revision (any later day).
+// draft: true keeps it unsubmitted; otherwise it is (re)submitted.
+// Fields not sent are kept; tasks not sent keeps the lines.
 // =====================================
 
 export const updateReport = wrap(async (req, res) => {
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Employee profile not found.",
-    });
+  if (!req.employee) return res.status(403).json({ message: "Employee profile not found." });
+  objectId(req.params.id, { label: "Report", required: true });
+  const report = await DailyReport.findById(req.params.id);
+  if (!report) return res.status(404).json({ message: "Report not found." });
+  assertCanEdit({ report, employee: req.employee });
+
+  const draft = bool(req.body?.draft, { label: "Draft" }) === true;
+  const texts = reportTexts(req.body);
+  const lines =
+    req.body?.tasks === undefined
+      ? report.tasks
+      : draft && noLines(req.body.tasks)
+        ? []
+        : await linesFrom(req.body.tasks, req.employee, report.tasks);
+  if (!draft) assertSubmittable(lines);
+
+  const from = report.overallStatus;
+  if (req.body?.tasks !== undefined) report.tasks = lines;
+  Object.assign(report, texts);
+  report.totalHours = applyHours(report.tasks);
+
+  if (draft) {
+    report.history.push(historyEntry(req, "draft_saved", from, from));
+  } else {
+    const resubmit = from === "Revision Required";
+    // Lines kept as they were go back to review too.
+    if (req.body?.tasks === undefined && resubmit) {
+      for (const line of report.tasks) {
+        if (line.review && line.review.status !== "Approved") line.review.status = "Pending";
+      }
+    }
+    Object.assign(report, submissionFields({ report, now: new Date(), deadlineTime: await deadlineTimeFor(req.employee) }));
+    report.overallStatus = "Submitted";
+    report.history.push(historyEntry(req, resubmit ? "resubmitted" : "submitted", from, "Submitted"));
   }
-
-  if (
-    !mongoose.isValidObjectId(req.params.id)
-  ) {
-    return res.status(400).json({
-      message: "Invalid report ID.",
-    });
-  }
-
-  const report = await DailyReport.findOne({
-    _id: req.params.id,
-    employee: req.employee._id,
-  });
-
-  if (!report) {
-    return res.status(404).json({
-      message: "Report not found.",
-    });
-  }
-
-  if (report.reportDate !== todayStr()) {
-    return res.status(403).json({
-      message: "Only today's DAR can be edited.",
-    });
-  }
-
-  if (
-    !["Draft", "Revision Required"].includes(
-      report.overallStatus
-    )
-  ) {
-    return res.status(403).json({
-      message: "This DAR cannot currently be edited.",
-    });
-  }
-
-  const result = await prepareTasks(
-    req.body?.tasks,
-    req.employee,
-    report.tasks
-  );
-
-  if (result.error) {
-    return res.status(400).json({
-      message: result.error,
-    });
-  }
-
-  report.tasks = result.tasks;
-  report.overallStatus = "Submitted";
-  report.submittedAt = new Date();
 
   await report.save();
   await populateReport(report);
-
   return res.json({
-    message: "DAR updated and submitted successfully.",
+    message: draft ? "Draft saved." : from === "Revision Required" ? "DAR resubmitted." : "DAR submitted successfully.",
     report,
   });
 });
 
 // =====================================
-// EMPLOYEE'S OWN DAR HISTORY
+// EMPLOYEE'S OWN DAR HISTORY (?from=&to=)
 // =====================================
 
 export const myReports = wrap(async (req, res) => {
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Employee profile not found.",
-    });
-  }
+  if (!req.employee) return res.status(403).json({ message: "Employee profile not found." });
+  const from = dateStr(req.query?.from, { label: "From" });
+  const to = dateStr(req.query?.to, { label: "To" });
+  const filter = { employee: req.employee._id };
+  if (from || to) filter.reportDate = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
 
-  const reports = await DailyReport.find({
-    employee: req.employee._id,
-  })
-    .populate("tasks.task")
-    .populate("tasks.taskAssignment")
-    .populate(
-      "tasks.blockers.assignedTo",
-      "employeeId department designation"
-    )
-    .populate(
-      "tasks.review.reviewedBy",
-      "employeeId"
-    )
-    .populate(
-      "tasks.review.reviewHistory.performedBy",
-      "employeeId"
-    )
-    .sort({
-      reportDate: -1,
-    });
-
+  const reports = await DailyReport.find(filter).populate(reportPopulateOptions.slice(1)).sort({ reportDate: -1 }).limit(500);
   return res.json(reports);
 });
 
 // =====================================
-// LIST DAR REPORTS
+// MY DAR STATUS per day (?from=&to=, at most MAX_STATUS_DAYS; default the
+// last 7 days): expected or not, submitted, late, missing.
+// =====================================
+
+export const myDarStatus = wrap(async (req, res) => {
+  if (!req.employee) return res.status(403).json({ message: "Employee profile not found." });
+  const today = todayStr();
+  const to = dateStr(req.query?.to, { label: "To" }) || today;
+  const from = dateStr(req.query?.from, { label: "From" }) || addDays(to, -6);
+  if (from > to) throw badRequestOf("Start date cannot be after end date.");
+  if (datesBetween(from, to).length > MAX_STATUS_DAYS) throw badRequestOf(`At most ${MAX_STATUS_DAYS} days at a time.`);
+
+  const days = (await loadDayStatuses([req.employee], { from, to })).get(String(req.employee._id)) || [];
+  const expected = days.filter((day) => day.expected && day.date < today);
+  return res.json({
+    from,
+    to,
+    days,
+    summary: {
+      expected: expected.length,
+      submitted: expected.filter((day) => day.report && day.report.overallStatus !== "Draft").length,
+      late: days.filter((day) => day.report?.isLate).length,
+      missing: days.filter((day) => day.status === "missing").length,
+      hours: Math.round(days.reduce((sum, day) => sum + (day.report?.totalHours || 0), 0) * 100) / 100,
+    },
+  });
+});
+
+// =====================================
+// LIST DAR REPORTS in scope
+// ?employee= &department= &from= &to= &status= &late=true
+// Others' drafts are never listed.
 // =====================================
 
 export const listReports = wrap(async (req, res) => {
-  const {
-    employee,
-    department,
-    from,
-    to,
-  } = req.query;
+  const employee = objectId(req.query?.employee, { label: "Employee" });
+  const department = text(req.query?.department, { label: "Department", max: 100 });
+  const from = dateStr(req.query?.from, { label: "From" });
+  const to = dateStr(req.query?.to, { label: "To" });
+  const status = oneOf(req.query?.status, DAR_STATUSES, { label: "Status" });
+  if (from && to && from > to) throw badRequestOf("Start date cannot be after end date.");
 
-  if (
-    [employee, department, from, to].some(
-      value =>
-        value !== undefined &&
-        !isStr(value)
-    )
-  ) {
-    return res.status(400).json({
-      message: "Invalid filter values.",
-    });
-  }
-
-  if (
-    (from && !isValidDateStr(from)) ||
-    (to && !isValidDateStr(to))
-  ) {
-    return res.status(400).json({
-      message: "Dates must be in YYYY-MM-DD format.",
-    });
-  }
-
-  if (from && to && from > to) {
-    return res.status(400).json({
-      message: "Start date cannot be after end date.",
-    });
-  }
-
-  if (
-    employee &&
-    !mongoose.isValidObjectId(employee)
-  ) {
-    return res.status(400).json({
-      message: "Invalid employee ID.",
-    });
-  }
-
-  if (
-    department &&
-    department.trim().length > 100
-  ) {
-    return res.status(400).json({
-      message: "Invalid department filter.",
-    });
-  }
+  const { employeeIds } = await darScope(req);
+  if (employee) assertInScope(employeeIds, employee, "You cannot access reports outside your reporting hierarchy.");
 
   const filter = {};
+  if (from || to) filter.reportDate = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+  if (status) filter.overallStatus = status;
+  if (req.query?.late === "true") filter.isLate = true;
 
-  if (from || to) {
-    filter.reportDate = {
-      ...(from && { $gte: from }),
-      ...(to && { $lte: to }),
-    };
-  }
-
-  // ---------------------------------
-  // ROLE AND EMPLOYEE FILTERS
-  // ---------------------------------
-
-  if (req.user.role === "manager") {
-    if (!req.employee) {
-      return res.status(403).json({
-        message: "Manager employee profile not found.",
-      });
-    }
-
-    const allowedEmployeeIds = await getSubordinateIds(
-      req.employee._id
-    );
-
-    if (employee) {
-      const allowed = allowedEmployeeIds.some(
-        id => id.toString() === employee
-      );
-
-      if (!allowed) {
-        return res.status(403).json({
-          message:
-            "You cannot access reports outside your reporting hierarchy.",
-        });
-      }
-
-      filter.employee =
-        new mongoose.Types.ObjectId(employee);
-    } else {
-      filter.employee = {
-        $in: allowedEmployeeIds,
-      };
-    }
-  } else if (req.user.role === "hr") {
-    if (employee) {
-      filter.employee =
-        new mongoose.Types.ObjectId(employee);
-    }
-  } else {
-    return res.status(403).json({
-      message: "Access denied.",
-    });
-  }
-
-  // ---------------------------------
-  // DEPARTMENT FILTER
-  // ---------------------------------
-
+  let ids = employee ? [new mongoose.Types.ObjectId(employee)] : employeeIds;
   if (department) {
-    const departmentIds = await Employee.find({
-      department: department.trim(),
-    }).distinct("_id");
-
-    if (filter.employee) {
-      if (filter.employee.$in) {
-        const currentIds = filter.employee.$in;
-
-        filter.employee = {
-          $in: departmentIds.filter(id =>
-            currentIds.some(
-              currentId =>
-                currentId.toString() === id.toString()
-            )
-          ),
-        };
-      } else {
-        const matches = departmentIds.some(
-          id =>
-            id.toString() ===
-            filter.employee.toString()
-        );
-
-        if (!matches) {
-          return res.json([]);
-        }
-      }
-    } else {
-      filter.employee = {
-        $in: departmentIds,
-      };
-    }
+    const inDepartment = await Employee.find({ department }).distinct("_id");
+    ids = ids === null ? inDepartment : ids.filter((id) => inDepartment.some((d) => String(d) === String(id)));
   }
+  if (ids !== null) filter.employee = { $in: ids };
+  filter.$or = [{ overallStatus: { $ne: "Draft" } }, ...(req.employee ? [{ employee: req.employee._id }] : [])];
 
   const reports = await DailyReport.find(filter)
-    .populate(employeePopulate)
-    .populate("tasks.task")
-    .populate("tasks.taskAssignment")
-    .populate(
-      "tasks.blockers.assignedTo",
-      "employeeId department designation"
-    )
-    .populate(
-      "tasks.review.reviewedBy",
-      "employeeId"
-    )
-    .populate(
-      "tasks.review.reviewHistory.performedBy",
-      "employeeId"
-    )
-    .sort({
-      reportDate: -1,
-      createdAt: -1,
-    })
-    .limit(200);
-
+    .populate(reportPopulateOptions)
+    .sort({ reportDate: -1, createdAt: -1 })
+    .limit(500);
   return res.json(reports);
+});
+
+// =====================================
+// ONE REPORT (in scope; a draft only for its owner)
+// =====================================
+
+export const getReport = wrap(async (req, res) => {
+  objectId(req.params.id, { label: "Report", required: true });
+  const report = await DailyReport.findById(req.params.id);
+  const own = report && req.employee && String(report.employee) === String(req.employee._id);
+  if (!report || (!own && report.overallStatus === "Draft")) return res.status(404).json({ message: "Report not found." });
+  const { employeeIds } = await darScope(req);
+  if (!inScope(employeeIds, report.employee)) return res.status(404).json({ message: "Report not found." });
+  await report.populate([...reportPopulateOptions, { path: "history.by", select: "name" }]);
+  return res.json({ report });
 });
 
 // =====================================
@@ -971,12 +877,6 @@ export const listReports = wrap(async (req, res) => {
 // =====================================
 
 export const reviewTask = wrap(async (req, res) => {
-  if (req.user.role !== "manager") {
-    return res.status(403).json({
-      message: "Only managers can review DAR tasks.",
-    });
-  }
-
   if (!req.employee) {
     return res.status(403).json({
       message: "Manager employee profile not found.",
@@ -1037,22 +937,13 @@ export const reviewTask = wrap(async (req, res) => {
     });
   }
 
-  const subordinateIds = await getSubordinateIds(
-    req.employee._id
-  );
-
-  const belongsToTeam = subordinateIds.some(
-    employeeId =>
-      employeeId.toString() ===
-      report.employee.toString()
-  );
-
-  if (!belongsToTeam) {
-    return res.status(403).json({
-      message:
-        "You cannot review reports outside your reporting hierarchy.",
-    });
+  // In scope (team or organisation), never one's own.
+  const { level, employeeIds } = await darScope(req);
+  if (level === "own") {
+    return res.status(403).json({ message: "You cannot review reports outside your reporting hierarchy." });
   }
+  assertInScope(employeeIds, report.employee, "You cannot review reports outside your reporting hierarchy.");
+  assertNotOwnRecord(req.employee, report.employee);
 
   const taskEntry = report.tasks.id(taskEntryId);
 
@@ -1125,13 +1016,6 @@ export const reviewTask = wrap(async (req, res) => {
 
 export const reopenTaskReview = wrap(
   async (req, res) => {
-    if (req.user.role !== "hr") {
-      return res.status(403).json({
-        message:
-          "Only HR/Admin can reopen a DAR review.",
-      });
-    }
-
     const {
       id,
       taskEntryId,

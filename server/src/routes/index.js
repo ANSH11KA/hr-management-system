@@ -375,58 +375,21 @@ r.patch("/help-requests/:id/cancel", protect, askHelp, requireEmployeeProfile, t
 // DAILY ACTIVITY REPORTS (DAR)
 // =====================================
 
-// Submit DAR (Employee)
-r.post(
-  "/reports",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  rep.createReport
-);
+// Scope: own (dar.own.read), team (dar.team.read), organisation
+// (dar.org.read). Drafts are seen only by their owner. A draft or a report
+// sent back for revision can be edited and (re)submitted on a later day.
+// Reviews: in scope, never one's own (darRules, controller).
+const readDar = requireAnyPermission("dar.own.read", "dar.team.read", "dar.org.read");
+r.post("/reports", protect, requirePermission("dar.create"), requireEmployeeProfile, rep.createReport);
+r.put("/reports/:id", protect, requirePermission("dar.update"), requireEmployeeProfile, rep.updateReport);
+r.get("/reports/me", protect, requirePermission("dar.own.read"), requireEmployeeProfile, rep.myReports);
+r.get("/reports/me/status", protect, requirePermission("dar.own.read"), requireEmployeeProfile, rep.myDarStatus);
+r.get("/reports", protect, readDar, rep.listReports);
+r.get("/reports/:id", protect, readDar, rep.getReport);
 
-// Update own DAR (Employee)
-r.put(
-  "/reports/:id",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  rep.updateReport
-);
-
-// Own DAR history
-r.get(
-  "/reports/me",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  rep.myReports
-);
-
-// List DAR reports (Admin / Manager)
-r.get(
-  "/reports",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  rep.listReports
-);
-
-// Manager reviews individual DAR task
-r.patch(
-  "/reports/:id/tasks/:taskEntryId/review",
-  protect,
-  managerOnly,
-  requireEmployeeProfile,
-  rep.reviewTask
-);
-
-// Admin reopens overdue task review
-r.patch(
-  "/reports/:id/tasks/:taskEntryId/reopen",
-  protect,
-  admin,
-  rep.reopenTaskReview
-);
+// Older per-line review (kept until the whole-report decision replaces it)
+r.patch("/reports/:id/tasks/:taskEntryId/review", protect, requirePermission("dar.review"), requireAnyPermission("dar.team.read", "dar.org.read"), requireEmployeeProfile, rep.reviewTask);
+r.patch("/reports/:id/tasks/:taskEntryId/reopen", protect, requirePermission("dar.review"), requirePermission("dar.org.read"), rep.reopenTaskReview);
 
 // =====================================
 // LEAVE MANAGEMENT (permissions; default roles keep the access the role
