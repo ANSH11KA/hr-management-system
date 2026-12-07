@@ -20,7 +20,20 @@ const STATUSES = [
 // GET ALL DIRECT AND INDIRECT REPORTS
 // =====================================
 
-import { getSubordinateIds } from "../../employees/services/teamScope.js";
+import { getSubordinateIds, scopeLevel, scopedEmployeeIds } from "../../employees/services/teamScope.js";
+import {
+  ASSIGNABLE_STATUSES,
+  TASK_SCOPE,
+  assertCanDeactivateTask,
+  assertCanReviewTask,
+  checkAssignee,
+  isSelfAssignment,
+  visibleTasksFilter,
+} from "../services/taskAssignmentRules.js";
+
+// The employees whose tasks the user can see (req.permissions is set by
+// the route).
+const taskScope = (req) => scopedEmployeeIds({ permissions: req.permissions, employee: req.employee, ...TASK_SCOPE });
 
 // =====================================
 // CREATE TASK ASSIGNMENT
@@ -79,82 +92,37 @@ export const createAssignment = wrap(async (req, res) => {
     });
   }
 
-  const isSelfAssigned = req.user.role === "employee";
+  // No assignee (or one's own profile): a self-assigned task. Anyone else
+  // must be in the assigner's scope (taskAssignmentRules.checkAssignee).
   let employee;
+  let isSelfAssigned;
 
-  // Employee can create tasks only for their own profile.
-  // Ignore any assignedTo value sent by the frontend.
-  if (isSelfAssigned) {
+  if (isSelfAssignment(assignedTo, req.employee?._id)) {
     if (!req.employee) {
       return res.status(403).json({
         message: "Employee profile not found. Please contact HR.",
       });
     }
 
-    employee = req.employee;
-
-    if (
-      !["active", "probation"].includes(employee.employmentStatus)
-    ) {
+    if (!ASSIGNABLE_STATUSES.includes(req.employee.employmentStatus)) {
       return res.status(403).json({
         message: "Only active or probation employees can create tasks",
       });
     }
-  }
 
-  // Admin and Manager can select an employee.
-  else if (
-    req.user.role === "hr" ||
-    req.user.role === "manager"
-  ) {
-    if (
-      !assignedTo ||
-      !mongoose.Types.ObjectId.isValid(assignedTo)
-    ) {
+    employee = req.employee;
+    isSelfAssigned = true;
+  } else {
+    if (!mongoose.Types.ObjectId.isValid(assignedTo)) {
       return res.status(400).json({
         message: "A valid employee must be selected",
       });
     }
 
     employee = await Employee.findById(assignedTo);
-
-    if (
-      !employee ||
-      !["active", "probation"].includes(employee.employmentStatus)
-    ) {
-      return res.status(404).json({
-        message: "Active employee not found",
-      });
-    }
-
-    // Manager can assign only to their reporting hierarchy.
-    if (req.user.role === "manager") {
-      if (!req.employee) {
-        return res.status(403).json({
-          message: "Manager employee profile not found",
-        });
-      }
-
-      const subordinateIds = await getSubordinateIds(
-        req.employee._id
-      );
-
-      const isSubordinate = subordinateIds.some(
-        (id) => String(id) === String(employee._id)
-      );
-
-      if (!isSubordinate) {
-        return res.status(403).json({
-          message: "You can assign tasks only to your team members",
-        });
-      }
-    }
-  }
-
-  else {
-    return res.status(403).json({
-      message: "You are not authorized to create tasks",
-    });
+    const level = scopeLevel(req.permissions, TASK_SCOPE);
+    const reportIds = level === "team" && req.employee ? await getSubordinateIds(req.employee._id) : [];
+    ({ isSelfAssigned } = checkAssignee({ level, me: req.employee?._id, target: employee, reportIds }));
   }
 
   const assignment = await TaskAssignment.create({
@@ -194,48 +162,12 @@ export const createAssignment = wrap(async (req, res) => {
 // =====================================
 
 export const listAssignments = wrap(async (req, res) => {
+  const { employeeIds } = await taskScope(req);
+
   const filter = {
     isActive: true,
+    ...visibleTasksFilter({ employeeIds, employee: req.employee }),
   };
-
-  if (req.user.role === "employee") {
-    if (!req.employee) {
-      return res.status(403).json({
-        message: "Employee profile not found",
-      });
-    }
-
-    filter.$or = [
-      {
-        assignedTo: req.employee._id,
-      },
-      {
-        "helpers.employee": req.employee._id,
-      },
-    ];
-  }
-
-  else if (req.user.role === "manager") {
-    if (!req.employee) {
-      return res.status(403).json({
-        message: "Manager employee profile not found",
-      });
-    }
-
-    const subordinateIds = await getSubordinateIds(
-      req.employee._id
-    );
-
-    filter.assignedTo = {
-      $in: subordinateIds,
-    };
-  }
-
-  else if (req.user.role !== "hr") {
-    return res.status(403).json({
-      message: "You are not authorized to view task assignments",
-    });
-  }
 
   // Optional status filter
   if (req.query.status) {
@@ -781,12 +713,6 @@ export const saveManagerRemark = wrap(async (req, res) => {
     });
   }
 
-  if (!["hr", "manager"].includes(req.user.role)) {
-    return res.status(403).json({
-      message: "You are not authorized to add manager remarks",
-    });
-  }
-
   if (
     typeof req.body.managerRemark !== "string" ||
     req.body.managerRemark.trim().length > 1000
@@ -807,27 +733,8 @@ export const saveManagerRemark = wrap(async (req, res) => {
     });
   }
 
-  if (req.user.role === "manager") {
-    if (!req.employee) {
-      return res.status(403).json({
-        message: "Manager employee profile not found",
-      });
-    }
-
-    const subordinateIds = await getSubordinateIds(
-      req.employee._id
-    );
-
-    const isSubordinate = subordinateIds.some(
-      (id) => String(id) === String(assignment.assignedTo)
-    );
-
-    if (!isSubordinate) {
-      return res.status(403).json({
-        message: "You can add remarks only to tasks assigned to your team members",
-      });
-    }
-  }
+  const { employeeIds } = await taskScope(req);
+  assertCanReviewTask({ employeeIds, employee: req.employee, assignment });
 
   const step = assignment.breakdown.id(req.params.stepId);
 
@@ -872,27 +779,8 @@ export const deactivateAssignment = wrap(async (req, res) => {
     });
   }
 
-  if (req.user.role === "manager") {
-    if (!req.employee) {
-      return res.status(403).json({
-        message: "Manager employee profile not found",
-      });
-    }
-
-    const subordinateIds = await getSubordinateIds(
-      req.employee._id
-    );
-
-    const isSubordinate = subordinateIds.some(
-      (id) => String(id) === String(assignment.assignedTo)
-    );
-
-    if (!isSubordinate) {
-      return res.status(403).json({
-        message: "You can deactivate tasks only for your team members",
-      });
-    }
-  }
+  const { employeeIds } = await taskScope(req);
+  assertCanDeactivateTask({ employeeIds, employee: req.employee, user: req.user, assignment });
 
   assignment.isActive = false;
   await assignment.save();

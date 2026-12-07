@@ -119,7 +119,7 @@ describe("catalogue", () => {
 
   test("no route in scope still checks roles", () => {
     const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
-    const statements = routes.match(/r\.(get|post|put|patch|delete)\(\s*"\/(employees|attendance|holidays|shifts)[^;]*;/g);
+    const statements = routes.match(/r\.(get|post|put|patch|delete)\(\s*"\/(employees|attendance|holidays|shifts|tasks|task-assignments)[^;]*;/g);
     assert.ok(statements.length >= 30);
     for (const statement of statements) {
       assert.doesNotMatch(statement, /\b(admin|hrOnly|adminOrManager|managerOrEmployee|employeeOnly|managerOnly)\b/, statement);

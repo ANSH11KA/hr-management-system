@@ -17,10 +17,12 @@ export const createTask = async ({
   });
 };
 
-export const listTasks = async ({ role, employee }) => {
+// task.manage sees every active template; anyone else those for their
+// department and designation (and needs an employee profile).
+export const listTasks = async ({ canManage, employee }) => {
   const filter = { isActive: true };
 
-  if (role === "employee" || role === "manager") {
+  if (!canManage) {
     if (!employee) {
       return null;
     }

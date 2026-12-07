@@ -296,99 +296,36 @@ r.get("/shifts/:id/candidates", protect, manageShifts, shift.candidates);
 // TASK TEMPLATES
 // =====================================
 
-// Create predefined task template (Admin)
-r.post(
-  "/tasks",
-  protect,
-  admin,
-  task.createTask
-);
-
-// List predefined task templates (Manager / Employee)
-r.get(
-  "/tasks",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  task.listTasks
-);
-
-// Update predefined task template (Admin)
-r.put(
-  "/tasks/:id",
-  protect,
-  admin,
-  task.updateTask
-);
-
-// Deactivate predefined task template (Admin)
-r.patch(
-  "/tasks/:id/deactivate",
-  protect,
-  admin,
-  task.deactivateTask
-);
+// Templates: task.manage creates and edits them and sees them all; task.read
+// sees those for the user's department and designation.
+const manageTaskTemplates = requirePermission("task.manage");
+r.post("/tasks", protect, manageTaskTemplates, task.createTask);
+r.get("/tasks", protect, requireAnyPermission("task.read", "task.manage"), task.listTasks);
+r.put("/tasks/:id", protect, manageTaskTemplates, task.updateTask);
+r.patch("/tasks/:id/deactivate", protect, manageTaskTemplates, task.deactivateTask);
 
 // =====================================
 // EMPLOYEE TASK ASSIGNMENTS
 // =====================================
+// Scope (taskAssignmentRules): task_assignment.org.read everyone,
+// task_assignment.team.read own and the reporting tree, otherwise own
+// (and tasks the user helps on). Create: self-assign, or assign to
+// someone in scope.
+const readTasks = requireAnyPermission("task_assignment.read", "task_assignment.team.read", "task_assignment.org.read");
+const reviewTasks = requireAnyPermission("task_assignment.review");
+const progressTasks = requirePermission("task_assignment.progress");
 
-// Assign task to employee (Admin / Manager)
-// Create or assign task (Admin / Manager / Employee)
-r.post(
-  "/task-assignments",
-  protect,
-  authorize("hr", "manager", "employee"),
-  requireManagerProfile,
-  taskAssignment.createAssignment
-);
+r.post("/task-assignments", protect, requireAnyPermission("task_assignment.create"), taskAssignment.createAssignment);
+r.get("/task-assignments", protect, readTasks, taskAssignment.listAssignments);
 
-// List assigned tasks
-// Admin: All assignments
-// Manager: Direct and indirect reports
-// Employee: Own assignments
-r.get(
-  "/task-assignments",
-  protect,
-  requireManagerProfile,
-  taskAssignment.listAssignments
-);
+// Progress and breakdown: the assignee or a helper
+r.patch("/task-assignments/:id/progress", protect, progressTasks, requireEmployeeProfile, taskAssignment.updateProgress);
+r.put("/task-assignments/:id/breakdown", protect, progressTasks, requireEmployeeProfile, taskAssignment.saveBreakdown);
 
-// Update own task progress (Employee)
-r.patch(
-  "/task-assignments/:id/progress",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  taskAssignment.updateProgress
-);
-
-// Save breakdown steps (Employee)
-r.put(
-  "/task-assignments/:id/breakdown",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  taskAssignment.saveBreakdown
-);
-
-// Save remark on a breakdown step (HR / Manager)
-r.patch(
-  "/task-assignments/:id/breakdown/:stepId/manager-remark",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  taskAssignment.saveManagerRemark
-);
-
-// Deactivate assignment (Admin / Manager)
-r.patch(
-  "/task-assignments/:id/deactivate",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  taskAssignment.deactivateAssignment
-);
+// Review remark on a breakdown step, and deactivation (in scope; never on
+// one's own task, except deactivating one the user created)
+r.patch("/task-assignments/:id/breakdown/:stepId/manager-remark", protect, reviewTasks, taskAssignment.saveManagerRemark);
+r.patch("/task-assignments/:id/deactivate", protect, reviewTasks, taskAssignment.deactivateAssignment);
 
 // =====================================
 // TEAM HELP REQUEST ROUTES
