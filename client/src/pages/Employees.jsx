@@ -855,7 +855,7 @@ function Field({
 function LockedOrgNote() {
   return (
     <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-      Department, designation and the managers change through a{" "}
+      Company, location, department, designation and the managers change through a{" "}
       <Link to="/organization/transfers" className="font-semibold underline">
         transfer or promotion
       </Link>

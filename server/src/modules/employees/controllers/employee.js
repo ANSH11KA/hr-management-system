@@ -811,9 +811,9 @@ export const updateEmployee = wrap(async (req, res) => {
   // BASIC EMPLOYEE INFORMATION
   // ------------------------------------------------
 
-  // Not here: department, designation, the managers, the structured
-  // department / designation / job level, and employmentStatus (see
-  // lockedFieldChanges above).
+  // Not here: company, business unit, location, department, designation,
+  // job level, the managers and employmentStatus (see lockedFieldChanges
+  // above).
   const allowed = [
     "phone",
     "joiningDate",
@@ -822,38 +822,10 @@ export const updateEmployee = wrap(async (req, res) => {
     "workLocation",
     "probationMonths",
     "salary",
-
-    // Structured organization references
-    "company",
-    "businessUnitId",
-    "departmentId",
-    "subDepartmentId",
-    "designationId",
-    "jobLevelId",
-    "locationId",
-
-    // Additional reporting relationships
-    "functionalManager",
-    "projectManagers",
-    "siteManager",
   ];
 
-  const structuredOrganizationFields = new Set([
-  "company",
-  "businessUnitId",
-  "departmentId",
-  "subDepartmentId",
-  "designationId",
-  "jobLevelId",
-  "locationId",
-  "functionalManager",
-  "projectManagers",
-  "siteManager",
-]);
   for (const key of allowed) {
     if (body[key] === undefined) continue;
-
-if (structuredOrganizationFields.has(key)) continue;
 
     if (key === "salary") {
       employee.salary =
@@ -875,26 +847,14 @@ if (structuredOrganizationFields.has(key)) continue;
   const organizationValidation =
     await validateEmployeeOrganization(
       {
-        company:
-          body.company !== undefined
-            ? body.company
-            : employee.company,
-
-        businessUnitId:
-          body.businessUnitId !== undefined
-            ? body.businessUnitId
-            : employee.businessUnitId,
-
         // Locked: always the current values.
+        company: employee.company,
+        businessUnitId: employee.businessUnitId,
         departmentId: employee.departmentId,
         subDepartmentId: employee.subDepartmentId,
         designationId: employee.designationId,
         jobLevelId: employee.jobLevelId,
-
-        locationId:
-          body.locationId !== undefined
-            ? body.locationId
-            : employee.locationId,
+        locationId: employee.locationId,
 
         functionalManager: employee.functionalManager,
         projectManagers: employee.projectManagers,

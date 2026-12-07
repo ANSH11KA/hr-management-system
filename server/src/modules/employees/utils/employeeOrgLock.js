@@ -7,6 +7,9 @@
 // current value is fine; only a different value is refused.
 
 export const LOCKED_FIELDS = {
+  company: "Company",
+  businessUnitId: "Business unit",
+  locationId: "Location",
   department: "Department",
   departmentId: "Department",
   subDepartmentId: "Sub-department",

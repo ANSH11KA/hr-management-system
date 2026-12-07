@@ -72,6 +72,12 @@ describe("employee PUT: locked organization fields", () => {
     ]);
     assert.match(lockedFieldsMessage(["Department", "Job level"]), /^Department, Job level can't be changed here.*Correct a mistake/);
   });
+
+  test("company, business unit and location are locked too", () => {
+    const placed = { ...employee, company: id(10), businessUnitId: null, locationId: id(11) };
+    assert.deepEqual(lockedFieldChanges({ company: id(10), businessUnitId: "", locationId: { _id: id(11) } }, placed), []);
+    assert.deepEqual(lockedFieldChanges({ company: id(12), businessUnitId: id(13), locationId: "" }, placed), ["Company", "Business unit", "Location"]);
+  });
 });
 
 describe("promotions and corrections", () => {
