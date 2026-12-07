@@ -85,6 +85,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
 
   // Notifications
   ["View HR notifications", "notification.read", "notifications", "read"],
+  ["View own notifications and their settings", "notification.own.read", "notifications", "own_read"],
   ["Mark notifications read", "notification.update", "notifications", "update"],
 
   // Announcements
@@ -188,6 +189,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "leave.team.read",
     "leave.review",
     "announcement.read",
+    "notification.own.read",
     "policy.read",
     "performance.own.read",
     "performance.self.submit",
@@ -219,6 +221,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "leave.own.read",
     "leave.cancel",
     "announcement.read",
+    "notification.own.read",
     "policy.read",
     "payroll.own.read",
     "performance.own.read",

@@ -8,7 +8,7 @@
 // request that caused it.
 
 import Employee from "../../employees/models/Employee.js";
-import Notification from "../../notifications/models/Notification.js";
+import { notify } from "../../notifications/services/notify.js";
 
 const idOf = (value) => (value ? String(value._id || value) : null);
 
@@ -95,7 +95,7 @@ export const notifyTaskEvent = async (event, task, options = {}) => {
     };
     const actorName = options.actorEmployee ? nameOf(options.actorEmployee) : options.actorUser?.name || "Someone";
     const notifications = buildTaskNotifications({ event, task, people, actorUserId: options.actorUser?._id, actorName, extra: options });
-    if (notifications.length) await Notification.insertMany(notifications);
+    if (notifications.length) await notify(notifications);
   } catch (error) {
     console.error(`Task notification (${event}) failed:`, error);
   }

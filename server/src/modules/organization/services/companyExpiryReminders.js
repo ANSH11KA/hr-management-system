@@ -7,7 +7,7 @@ import { EXPIRY_REMINDER_DAYS } from "../utils/companyProfileConstants.js";
 import { daysUntil, dueReminderThreshold, formatDisplayDate } from "../utils/companyExpiry.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { REGISTRATION_LABELS } from "./companyProfileService.js";
-import Notification from "../../notifications/models/Notification.js";
+import { notify } from "../../notifications/services/notify.js";
 import Permission from "../../users/models/Permission.js";
 import Role from "../../users/models/Role.js";
 import User from "../../users/models/User.js";
@@ -161,7 +161,7 @@ export const notifyCompanyManagers = async (reminders) => {
     return 0;
   }
   const notifications = buildExpiryNotifications(reminders, recipients);
-  await Notification.insertMany(notifications);
+  await notify(notifications);
   return notifications.length;
 };
 

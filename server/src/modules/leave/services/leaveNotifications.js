@@ -13,6 +13,7 @@
 import Employee from "../../employees/models/Employee.js";
 import User from "../../users/models/User.js";
 import Notification from "../../notifications/models/Notification.js";
+import { notify } from "../../notifications/services/notify.js";
 import { dateKeyOf, roundDays } from "./leaveRules.js";
 import { getLeaveTypes } from "./leaveTypeService.js";
 import { typeCodeOf } from "./leaveTypeRules.js";
@@ -110,7 +111,7 @@ export const notifyLeaveEvent = async (event, leave, options = {}) => {
       approverUserId: approver?._id || null,
       ...options,
     });
-    if (notifications.length) await Notification.insertMany(notifications);
+    if (notifications.length) await notify(notifications);
   } catch (error) {
     console.error(`Leave notification (${event}) failed:`, error);
   }
@@ -155,7 +156,7 @@ export const notifyCompOffMismatches = async (lowered, employeesById) => {
       .lean();
     const sent = new Set(existing.map((item) => `${item.attendance}|${item.data?.compOffWorth}`));
     const notifications = buildCompOffMismatchNotifications(lowered, employeesById, sent);
-    if (notifications.length) await Notification.insertMany(notifications, { ordered: false });
+    if (notifications.length) await notify(notifications, { ordered: false });
     return notifications.length;
   } catch (error) {
     console.error("Comp-off mismatch notification failed:", error);

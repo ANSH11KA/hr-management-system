@@ -5,7 +5,7 @@ import CompanyDsc from "../models/CompanyDsc.js";
 import Company from "../models/Company.js";
 import Employee from "../../employees/models/Employee.js";
 import User from "../../users/models/User.js";
-import Notification from "../../notifications/models/Notification.js";
+import { notify } from "../../notifications/services/notify.js";
 import { DSC_PORTALS, DSC_SECRET_FIELDS, DSC_TYPES, MAX_CUSTOM_DSC_PORTALS } from "../utils/companyProfileConstants.js";
 import { decryptDscSecret, encryptDscSecret } from "../../../shared/utils/dscSecret.js";
 import { checkAs } from "../../../shared/validation/fieldRules.js";
@@ -531,7 +531,7 @@ const applyCustody = async ({ dscId, companyId = null, action, actor, employeeId
       employeeUserId: party?.user || null,
       actorUserId: actor.userId,
     });
-    if (notifications.length) await Notification.insertMany(notifications);
+    if (notifications.length) await notify(notifications);
   } catch (error) {
     console.error(`DSC notification (${action}) failed:`, error);
   }

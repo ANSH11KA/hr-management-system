@@ -550,6 +550,7 @@ r.get(
 r.get(
   "/notifications",
   protect,
+  requirePermission("notification.own.read"),
   notification.getNotifications
 );
 
@@ -557,6 +558,7 @@ r.get(
 r.patch(
   "/notifications/:id/read",
   protect,
+  requirePermission("notification.own.read"),
   notification.markNotificationRead
 );
 

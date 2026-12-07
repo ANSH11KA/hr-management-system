@@ -5,7 +5,7 @@ import Attendance from "../models/Attendance.js";
 import Employee from "../../employees/models/Employee.js";
 import { getSubordinateIds as getTeamIds } from "../../employees/services/teamScope.js";
 import LeaveRequest from "../../leave/models/LeaveRequest.js";
-import Notification from "../../notifications/models/Notification.js";
+import { notifyOnce } from "../../notifications/services/notify.js";
 
 import {
   todayStr,
@@ -288,14 +288,13 @@ export const checkInService = async (employee) => {
     let notificationCreated = false;
 
     try {
-      await Notification.findOneAndUpdate(
+      await notifyOnce(
         {
           recipientRole: "hr",
           type: "LATE_ARRIVAL",
           attendance: record._id,
         },
         {
-          $setOnInsert: {
             recipientRole: "hr",
             type: "LATE_ARRIVAL",
 
@@ -322,12 +321,6 @@ export const checkInService = async (employee) => {
             },
 
             isRead: false,
-          },
-        },
-        {
-          upsert: true,
-          returnDocument: "after",
-          setDefaultsOnInsert: true,
         }
       );
 

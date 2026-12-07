@@ -1,5 +1,6 @@
 
 import mongoose from "mongoose";
+import { CATEGORY_KEYS, categoryOf } from "../services/notificationCategories.js";
 
 // Types:
 //   LATE_ARRIVAL    shared by all HR users (recipient null); employee and
@@ -109,6 +110,14 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES],
       required: true,
+      index: true,
+    },
+
+    // Preference category (services/notificationCategories.js); set from the
+    // type when not given. Older records have none: categoryOf(type).
+    category: {
+      type: String,
+      enum: CATEGORY_KEYS,
       index: true,
     },
 
@@ -234,6 +243,10 @@ const notificationSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+notificationSchema.pre("validate", function () {
+  if (!this.category) this.category = categoryOf(this.type);
+});
 
 // Prevent duplicate HR notifications for the same late attendance.
 // Partial, so other types (no attendance) are not treated as duplicates.

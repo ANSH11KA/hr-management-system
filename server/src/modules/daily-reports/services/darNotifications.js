@@ -5,7 +5,7 @@
 // Never to whoever did it. Delivery never fails the request.
 
 import Employee from "../../employees/models/Employee.js";
-import Notification from "../../notifications/models/Notification.js";
+import { notify } from "../../notifications/services/notify.js";
 
 const idOf = (value) => (value ? String(value._id || value) : null);
 
@@ -57,7 +57,7 @@ export const notifyDarEvent = async (event, report, { actorUser = null, remarks 
       actorUserId: actorUser?._id,
       remarks,
     });
-    if (notifications.length) await Notification.insertMany(notifications);
+    if (notifications.length) await notify(notifications);
   } catch (error) {
     console.error(`DAR notification (${event}) failed:`, error);
   }

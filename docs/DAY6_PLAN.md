@@ -113,3 +113,49 @@ proration, LOP, mid-month joiner, PF and ESI ceilings, PT slabs,
 rounding, approval and locking rules, payslip access, policy
 acknowledgement, announcement targeting, notification delivery and
 preferences. Extend smoke:dev for each part.
+
+## Decisions (agreed before the build)
+
+1. Libraries: pdfkit (payslip PDFs) and nodemailer (SMTP).
+2. Older records stay readable: old policy categories stay as they are
+   (new and edited policies use the new list), "Inactive" policies show
+   as Archived, the old salary structures are read-only. Nothing is
+   migrated automatically.
+3. The salary assignment is the single source of CTC.
+   Employee.annualCtc is kept in step with it; Employee.salary is
+   retired. A script (dry run first, hrms_dev only for now) proposes an
+   initial assignment per employee from annualCtc / salary / the old
+   structure, for HR to review and confirm; nothing is created without
+   confirmation.
+4. Access after deploy: payroll.manage, payroll.approve, salary.read and
+   salary.manage are held by nobody by default, so HR loses today's
+   salary screens until granted. After deploying, run init:permissions
+   on production (dry run first), then grant each person explicitly:
+
+       npm run prod -- src/scripts/grantPermission.js <email> payroll.manage
+       npm run prod -- src/scripts/grantPermission.js <email> payroll.approve
+       npm run prod -- src/scripts/grantPermission.js <email> salary.read
+       npm run prod -- src/scripts/grantPermission.js <email> salary.manage
+
+   payroll.org.read is folded into salary.read.
+5. Approving with "Not verified" statutory rules is allowed only when
+   PAYROLL_ALLOW_UNVERIFIED_RULES is set (only in .env.development.local),
+   with a visible warning; it is ignored when NODE_ENV=production.
+6. Locked month: corrections are not refused. Regularisation, HR manual
+   entry and leave changes dated in a locked month still go through
+   their normal approval. The locked run and its payslips never change;
+   the pay difference (arrears or recovery) goes into the next run as an
+   adjustment line naming the date and reason, and HR sees a list of
+   pending carry-overs. Anything that would bypass approval is refused.
+7. PT and LWF use the state of the employee's work location. With no
+   state there, the employee is flagged in the run instead of guessed.
+8. Email can be switched off per category, except payslip-available,
+   which is always on and contains no amounts and no attachment, only a
+   link to sign in.
+
+Also:
+- Payslip PDFs are generated on demand from the run's snapshot, not
+  stored as files.
+- Salary amounts are masked in logs and never written to the audit log
+  in clear: the log records "changed", who and when.
+- One payroll run per company per month: starting another is refused.
