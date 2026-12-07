@@ -301,3 +301,10 @@ export const policyDocument = async (id, { manager, employee, version }) => {
   return { filePath, downloadName: path.basename(attachment.fileName || "policy.pdf").replace(/["\\]/g, "_") };
 };
 
+// The current published version (0 if none or not found), to tell whether
+// an update published something.
+export const versionOf = async (id) => {
+  if (!objectId(id, { label: "Policy" })) return 0;
+  const policy = await Policy.findById(id).select("status version publishedAt").lean();
+  return policy ? currentVersionOf(policy) : 0;
+};

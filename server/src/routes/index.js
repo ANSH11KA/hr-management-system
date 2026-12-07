@@ -691,6 +691,11 @@ r.post("/policies/:id/publish", protect, managePolicies, policy.publishPolicy);
 r.post("/policies/:id/versions", protect, managePolicies, policyUpload, policy.publishNewVersion);
 r.patch("/policies/:id/archive", protect, managePolicies, policy.archivePolicy);
 
+// Acknowledging the current version (the employee) and who has / hasn't
+// (HR, ?format=csv)
+r.post("/policies/:id/acknowledge", protect, requirePermission("policy.read"), requireEmployeeProfile, policy.acknowledgePolicy);
+r.get("/policies/:id/acknowledgements", protect, managePolicies, policy.acknowledgementReport);
+
 // =====================================
 // PERFORMANCE MANAGEMENT
 // =====================================
