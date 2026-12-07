@@ -7,6 +7,7 @@ import {
   listAllService,
 } from "../services/attendanceService.js";
 import { loadShiftForEmployee, publicShift } from "../services/shiftRules.js";
+import { buildMonthlyReport } from "../services/attendanceReport.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
 // =====================================
@@ -111,6 +112,18 @@ export const myHistory = wrap(async (req, res) => {
 // ADMIN / MANAGER ORGANISATION ATTENDANCE
 // GET /api/attendance
 // =====================================
+
+// =====================================
+// MONTHLY REPORT
+// GET /api/attendance/reports/monthly?month=YYYY-MM&company=&department=
+// Scope as for /attendance: everyone (attendance.org.read) or the user's
+// direct and indirect reports (attendance.team.read).
+// =====================================
+
+export const monthlyReport = wrap(async (req, res) => {
+  const scope = (req.permissions || []).includes("attendance.org.read") ? "org" : "team";
+  res.json(await buildMonthlyReport(req.query, { scope, managerEmployeeId: req.employee?._id || null }));
+});
 
 export const listAll = wrap(async (req, res) => {
   // Scope from permissions (set by requireAnyPermission): everyone with

@@ -204,6 +204,15 @@ r.get(
   att.listAll
 );
 
+// Monthly report (muster roll and totals), same scope as above
+r.get(
+  "/attendance/reports/monthly",
+  protect,
+  requireAnyPermission("attendance.org.read", "attendance.team.read"),
+  requireManagerProfile,
+  att.monthlyReport
+);
+
 // Start lunch break
 r.post(
   "/attendance/lunch-out",
