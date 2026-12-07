@@ -1376,6 +1376,136 @@ await check("Help", "listing scope: the outsider sees only their own; HR sees al
   };
 });
 
+// ---------- Daily activity reports ----------
+// emp2 and helperEmp report to mgr; mgr has no manager (HR reviews mgr).
+const PAST = addDays(TODAY, -3);
+const line = (title, extra = {}) => ({ taskNameSnapshot: `${title} ${RUN}`, description: "Work done", ...extra });
+let draftDar;
+let pastDar;
+let mgrDar;
+await check("DAR", "a draft needs no lines; nobody else sees it", async () => {
+  const r = await call("POST", "/reports", emp2.token, { reportDate: TODAY, draft: true, workDescription: "Started on billing" });
+  draftDar = r.data?.report?._id;
+  const list = await call("GET", `/reports?employee=${emp2.id}`, mgr.token);
+  const one = await call("GET", `/reports/${draftDar}`, mgr.token);
+  const mine = await call("GET", `/reports/${draftDar}`, emp2.token);
+  return {
+    pass: r.status === 201 && r.data?.report?.overallStatus === "Draft" && !(list.data || []).some((x) => x._id === draftDar) && one.status === 404 && mine.status === 200,
+    detail: `${msg(r)} list=${list.status} one=${one.status}`,
+  };
+});
+await check("DAR", "submitting the draft: hours from start and end, history, the manager notified", async () => {
+  const r = await call("PUT", `/reports/${draftDar}`, emp2.token, {
+    tasks: [line("Billing", { startTime: `${TODAY}T09:00:00+05:30`, endTime: `${TODAY}T11:30:00+05:30` }), line("Calls", { hoursSpent: 1 })],
+    completedWork: "Rounding fixed",
+  });
+  const rep = r.data?.report;
+  const steps = (rep?.history || []).map((h) => h.action).join(",");
+  return {
+    pass: r.status === 200 && rep?.overallStatus === "Submitted" && rep?.totalHours === 3.5 && rep?.workCompleted === "Rounding fixed" && steps === "draft_saved,submitted" && (await notified(mgr.token, "DAR_SUBMITTED", "dailyReport", draftDar)),
+    detail: `${msg(r)} hours=${rep?.totalHours} history=${steps}`,
+  };
+});
+await check("DAR", "more than 24 hours, a future date and a second report for one day are refused", async () => {
+  const big = await call("POST", "/reports", emp2.token, { reportDate: addDays(TODAY, -1), tasks: [line("A", { hoursSpent: 20 }), line("B", { hoursSpent: 5 })] });
+  const future = await call("POST", "/reports", emp2.token, { reportDate: addDays(TODAY, 1), draft: true });
+  const twice = await call("POST", "/reports", emp2.token, { reportDate: TODAY, tasks: [line("Again")] });
+  return { pass: big.status === 400 && future.status === 400 && twice.status === 409, detail: `${big.status} ${future.status} ${twice.status}` };
+});
+await check("DAR", "linked tasks: one's own or one helps on; not someone else's", async () => {
+  const helper = await call("POST", "/reports", helperEmp.token, { reportDate: TODAY, tasks: [{ taskAssignment: helpTasks.team, description: "Helped" }] });
+  const other = await call("POST", "/reports", outsider.token, { reportDate: TODAY, tasks: [{ taskAssignment: helpTasks.team, description: "Not mine" }] });
+  return { pass: helper.status === 201 && other.status === 400, detail: `${msg(helper)} / ${other.status}` };
+});
+await check("DAR", "a past day submitted after its deadline is marked late", async () => {
+  const r = await call("POST", "/reports", emp2.token, { reportDate: PAST, tasks: [line("Old work", { hoursSpent: 6 })] });
+  pastDar = r.data?.report?._id;
+  return { pass: r.status === 201 && r.data?.report?.isLate === true && r.data?.report?.lateMinutes > 0, detail: msg(r) };
+});
+await check("DAR", "the employee can't review; another team's manager can't", async () => {
+  const own = await call("POST", `/reports/${pastDar}/review`, emp2.token, { decision: "approved" });
+  const other = await call("POST", `/reports/${pastDar}/review`, mgr2.token, { decision: "approved" });
+  return { pass: own.status === 403 && other.status === 403, detail: `${own.status} / ${other.status}` };
+});
+await check("DAR", "a revision needs remarks; sent back with a line remark, the employee notified", async () => {
+  const bare = await call("POST", `/reports/${pastDar}/review`, mgr.token, { decision: "revision" });
+  const rep = (await call("GET", `/reports/${pastDar}`, mgr.token)).data?.report;
+  const r = await call("POST", `/reports/${pastDar}/review`, mgr.token, {
+    decision: "revision",
+    remarks: "Split the six hours",
+    lineRemarks: [{ taskEntryId: rep?.tasks?.[0]?._id, remarks: "Which tickets?" }],
+  });
+  const out = r.data?.report;
+  return {
+    pass: bare.status === 400 && out?.overallStatus === "Revision Required" && out?.tasks?.[0]?.review?.remarks === "Which tickets?" && (await notified(emp2.token, "DAR_REVISION_REQUESTED", "dailyReport", pastDar)),
+    detail: `${bare.status} ${msg(r)}`,
+  };
+});
+await check("DAR", "resubmitted on a later day: the late flag stays, the manager notified", async () => {
+  const r = await call("PUT", `/reports/${pastDar}`, emp2.token, { tasks: [line("Ticket 101", { hoursSpent: 4 }), line("Ticket 102", { hoursSpent: 2 })] });
+  const steps = (r.data?.report?.history || []).map((h) => h.action).join(",");
+  return {
+    pass: r.status === 200 && r.data?.report?.overallStatus === "Submitted" && r.data?.report?.isLate === true && steps.endsWith("revision_requested,resubmitted") && (await notified(mgr.token, "DAR_RESUBMITTED", "dailyReport", pastDar)),
+    detail: `${msg(r)} ${steps}`,
+  };
+});
+await check("DAR", "files: the employee adds one; the manager downloads it, the outsider can't; only the uploader removes", async () => {
+  const up = await upload(`/reports/${pastDar}/attachments`, emp2.token, "tickets.pdf", "application/pdf", "%PDF-1.4 dar");
+  const fid = up.data?.attachment?._id;
+  const dl = await callRaw(`/reports/${pastDar}/attachments/${fid}`, mgr.token);
+  const out = await callRaw(`/reports/${pastDar}/attachments/${fid}`, outsider.token);
+  const byMgr = await call("DELETE", `/reports/${pastDar}/attachments/${fid}`, mgr.token);
+  return { pass: up.status === 201 && dl.status === 200 && out.status === 404 && byMgr.status === 403, detail: `${up.status} ${dl.status} ${out.status} ${msg(byMgr)}` };
+});
+await check("DAR", "approved: locked for edits and files; the employee notified", async () => {
+  const r = await call("POST", `/reports/${pastDar}/review`, mgr.token, { decision: "approved" });
+  const again = await call("POST", `/reports/${pastDar}/review`, mgr.token, { decision: "rejected", remarks: "Too late" });
+  const edit = await call("PUT", `/reports/${pastDar}`, emp2.token, { challenges: "x" });
+  const file = await upload(`/reports/${pastDar}/attachments`, emp2.token, "late.pdf", "application/pdf", "%PDF-1.4");
+  return {
+    pass: r.data?.report?.overallStatus === "Approved" && again.status === 409 && edit.status === 403 && file.status === 400 && (await notified(emp2.token, "DAR_APPROVED", "dailyReport", pastDar)),
+    detail: `${msg(r)} ${again.status} ${edit.status} ${file.status}`,
+  };
+});
+await check("DAR", "a manager writes their own DAR (HR inbox notified), can't review it; HR can", async () => {
+  const r = await call("POST", "/reports", mgr.token, { reportDate: TODAY, tasks: [line("Team planning", { hoursSpent: 2 })] });
+  mgrDar = r.data?.report?._id;
+  const own = await call("POST", `/reports/${mgrDar}/review`, mgr.token, { decision: "approved" });
+  const inbox = await notified(hr, "DAR_SUBMITTED", "dailyReport", mgrDar);
+  const byHr = await call("POST", `/reports/${mgrDar}/review`, hr, { decision: "approved" });
+  return { pass: r.status === 201 && own.status === 403 && inbox && byHr.status === 200, detail: `${msg(r)} own=${own.status} inbox=${inbox} hr=${byHr.status}` };
+});
+await check("DAR", "listing scope: the manager sees the team's, the outsider only their own", async () => {
+  const m = await call("GET", "/reports", mgr.token);
+  const o = await call("GET", "/reports", outsider.token);
+  const other = await call("GET", `/reports?employee=${emp2.id}`, outsider.token);
+  const late = await call("GET", "/reports?late=true", mgr.token);
+  return {
+    pass: (m.data || []).some((x) => x._id === pastDar) && !(o.data || []).some((x) => x._id === pastDar) && other.status === 403 && (late.data || []).every((x) => x.isLate === true),
+    detail: `${m.status} ${o.status} ${other.status} late=${(late.data || []).length}`,
+  };
+});
+await check("DAR", "my status: 7 days, the late day shows as approved", async () => {
+  const r = await call("GET", "/reports/me/status", emp2.token);
+  const day = (r.data?.days || []).find((d) => d.date === PAST);
+  return { pass: r.status === 200 && r.data?.days?.length === 7 && day?.status === "approved" && day?.report?.isLate === true, detail: `${msg(r)} ${day?.status}` };
+});
+await check("DAR", "weekly report for the team and its CSV; an employee can't ask for someone else", async () => {
+  const r = await call("GET", `/reports/summary?week=${PAST}`, mgr.token);
+  const row = (r.data?.rows || []).find((x) => x.employee._id === emp2.id);
+  const csv = await callRaw(`/reports/summary?week=${PAST}&format=csv`, mgr.token);
+  const other = await call("GET", `/reports/summary?week=${PAST}&employee=${mgr.id}`, emp2.token);
+  return {
+    pass: r.status === 200 && row?.submitted >= 1 && row?.late >= 1 && row?.days?.length === 7 && csv.type.includes("text/csv") && csv.text.includes("DARs due") && other.status === 403,
+    detail: `${msg(r)} submitted=${row?.submitted} csv=${csv.status} other=${other.status}`,
+  };
+});
+await check("DAR", "monthly report for HR covers the organisation", async () => {
+  const r = await call("GET", `/reports/summary?month=${PAST.slice(0, 7)}`, hr);
+  const ids = (r.data?.rows || []).map((x) => x.employee._id);
+  return { pass: r.status === 200 && r.data?.period === "month" && ids.includes(emp2.id) && ids.includes(mgr.id), detail: `${msg(r)} rows=${ids.length}` };
+});
+
 // ---------- Report ----------
 const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
