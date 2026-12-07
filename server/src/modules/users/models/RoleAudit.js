@@ -92,6 +92,24 @@ const roleAuditSchema = new mongoose.Schema(
             required: true,
             immutable: true,
         },
+        // Set when the role was created as a copy of another.
+        copiedFrom: {
+            type: String,
+            default: "",
+            immutable: true,
+        },
+        // Required when the change adds or removes a sensitive permission.
+        reason: {
+            type: String,
+            default: "",
+            maxlength: 500,
+            immutable: true,
+        },
+        sensitive: {
+            type: Boolean,
+            default: false,
+            immutable: true,
+        },
     },
     {
         collection: "roleaudits",
@@ -103,6 +121,11 @@ const roleAuditSchema = new mongoose.Schema(
 roleAuditSchema.index(
     { role: 1, performedAt: -1 },
     { name: "role_audit_by_role" }
+);
+
+roleAuditSchema.index(
+    { performedAt: -1 },
+    { name: "role_audit_newest_first" }
 );
 
 // ------------------------------------------------------------------
