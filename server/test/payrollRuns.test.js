@@ -23,6 +23,7 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import Location from "../src/modules/organization/models/Location.js";
 import Notification from "../src/modules/notifications/models/Notification.js";
 import Permission from "../src/modules/users/models/Permission.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const R = (rupees) => Math.round(rupees * 100);
@@ -123,8 +124,8 @@ describe("one run per company and month", () => {
 
 describe("calculating", () => {
   const company = oid();
-  const karnataka = { _id: oid(), name: "Bengaluru", state: "Karnataka" };
-  const emp = (extra) => ({ _id: oid(), employeeId: "E1", user: { _id: oid(), name: "A" }, company, locationId: karnataka._id, joiningDate: new Date("2020-01-01"), statutory: { pfApplicable: true, esiApplicable: false }, personal: { firstName: "Asha", gender: "female" }, bank: {}, employment: {}, ...extra });
+  const karnataka = { _id: oid(), name: "Bengaluru", address: { state: "Karnataka" } };
+  const emp = (extra) => ({ _id: oid(), employeeId: "E1", user: { _id: oid(), name: "A" }, company, locationId: karnataka._id, joiningDate: new Date("2020-01-01"), statutory: { pfApplicable: true, esicApplicable: false }, personal: { firstName: "Asha", gender: "female" }, bank: {}, employment: {}, ...extra });
   const asha = emp({});
   const nobody = emp({ employeeId: "E2", personal: { firstName: "No salary" } });
   const stateless = emp({ employeeId: "E3", locationId: null, personal: { firstName: "No state" } });
@@ -305,10 +306,30 @@ describe("approval and locking", () => {
   });
 
   test("routes: prepare with payroll.manage, approve with payroll.approve", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /r\.post\("\/payroll\/runs", protect, requirePermission\("payroll\.manage"\),/);
     assert.match(routes, /r\.post\("\/payroll\/runs\/:id\/calculate", protect, requirePermission\("payroll\.manage"\),/);
     assert.match(routes, /r\.post\("\/payroll\/runs\/:id\/approve", protect, requirePermission\("payroll\.approve"\),/);
     assert.match(routes, /const viewRuns = requireAnyPermission\("payroll\.manage", "payroll\.approve"\);/);
+  });
+});
+
+describe("ESI coverage comes from the employee record", () => {
+  test("Employee.statutory.esicApplicable (the onboarding field) turns ESI on; nothing else does", async () => {
+    const { statutoryFlagsOf } = await import("../src/modules/payroll/services/structureRules.js");
+    const { employeeSnapshotOf } = await import("../src/modules/payroll/services/runService.js");
+    assert.deepEqual(statutoryFlagsOf({ statutory: { pfApplicable: true, esicApplicable: true } }), { pfApplicable: true, esiApplicable: true });
+    assert.deepEqual(statutoryFlagsOf({ statutory: { esiApplicable: true } }), { pfApplicable: false, esiApplicable: false });
+    assert.equal(employeeSnapshotOf({ statutory: { esicApplicable: true }, bank: {} }, null).esiApplicable, true);
+  });
+});
+describe("The work state comes from the location's address", () => {
+  test("Location.address.state is the work state; a top-level state is ignored", async () => {
+    const { locationStateOf } = await import("../src/modules/payroll/services/structureRules.js");
+    const { employeeSnapshotOf } = await import("../src/modules/payroll/services/runService.js");
+    assert.equal(locationStateOf({ address: { state: " Karnataka " } }), "Karnataka");
+    assert.equal(locationStateOf({ state: "Karnataka" }), "");
+    assert.equal(locationStateOf(null), "");
+    assert.equal(employeeSnapshotOf({ statutory: {}, bank: {} }, { name: "Site", address: { state: "Goa" } }).state, "Goa");
   });
 });

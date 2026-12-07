@@ -10,6 +10,8 @@ import Notification from "../src/modules/notifications/models/Notification.js";
 import { CATEGORY_KEYS, categoryOf } from "../src/modules/notifications/services/notificationCategories.js";
 import { channels, notify, notifyOnce } from "../src/modules/notifications/services/notify.js";
 import { DEFAULT_ROLE_PERMISSIONS } from "../src/modules/users/permissionDefaults.js";
+import { routeSource } from "./helpers/routeSource.js";
+import { logger } from "../src/shared/utils/logger.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const item = (fields = {}) => ({ recipientRole: "user", recipient: oid(), type: "TASK_ASSIGNED", title: "Task", message: "A task", ...fields });
@@ -57,7 +59,7 @@ describe("notify()", () => {
 
   test("a failing channel never undoes or blocks the in-app copy", async () => {
     mock.method(Notification, "insertMany", async (items) => items);
-    mock.method(console, "error", () => {});
+    mock.method(logger, "error", () => {});
     channels.external.push(async () => {
       throw new Error("SMTP down");
     });
@@ -93,7 +95,7 @@ describe("every module goes through notify()", () => {
   });
 
   test("the bell routes need notification.own.read, which every default role has", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     for (const p of ["/notifications", "/notifications/:id/read"]) {
       assert.match(routes, new RegExp(`"${p.replace(/[/:]/g, (c) => `\\${c}`)}",\\s*protect,\\s*requirePermission\\("notification\\.own\\.read"\\)`));
     }

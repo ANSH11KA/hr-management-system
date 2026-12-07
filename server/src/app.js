@@ -12,6 +12,8 @@ import routes from "./routes/index.js";
 import { notFound, errorHandler } from "./middleware/error.js";
 import { dbProfileMiddleware } from "./shared/utils/dbProfiler.js";
 import { registerEmailChannel } from "./modules/notifications/services/emailChannel.js";
+import { logger } from "./shared/utils/logger.js";
+import { requestContext } from "./middleware/requestContext.js";
 
 // Notifications also go by email (log-only unless production SMTP is set).
 registerEmailChannel();
@@ -33,8 +35,10 @@ const allowedOrigins =
     ? fromEnv
     : [...fromEnv, "http://localhost:5173"];
 
-console.log("CORS allowed origins:", allowedOrigins);
+logger.info("CORS allowed origins", { origins: allowedOrigins });
 
+// Request id and one log line per request (first, so every response has it).
+app.use(requestContext());
 app.use(helmet());
 
 app.use(
@@ -44,12 +48,13 @@ app.use(
         return cb(null, true);
       }
 
-      console.warn("Blocked CORS origin:", origin);
+      logger.warn("Blocked CORS origin", { origin });
       return cb(new Error("Origin not allowed by CORS"));
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+    exposedHeaders: ["X-Request-Id"],
   })
 );
 
@@ -58,7 +63,7 @@ app.use(express.json({ limit: "100kb" }));
 // Rate limits: production values by default, relaxed only by env in
 // development (config/rateLimits.js).
 const limits = rateLimitSettings();
-if (limits.overridden.length) console.log("Rate limits overridden by env:", limits.overridden.join(", "));
+if (limits.overridden.length) logger.info("Rate limits overridden by env", { settings: limits.overridden });
 const limiter = ({ limit, skipSuccessfulRequests }, message) =>
   rateLimit({
     windowMs: limits.windowMs,
@@ -85,10 +90,10 @@ app.use(errorHandler);
 connectDB()
   .then(() => {
     app.listen(process.env.PORT || 5000, () => {
-      console.log("API running");
+      logger.info("API running", { port: Number(process.env.PORT || 5000), logLevel: logger.level() });
     });
   })
   .catch((err) => {
-    console.error("Database connection failed:", err.message);
+    logger.error("Database connection failed", { error: err });
     process.exit(1);
   });

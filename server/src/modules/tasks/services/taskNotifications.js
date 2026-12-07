@@ -9,6 +9,7 @@
 
 import Employee from "../../employees/models/Employee.js";
 import { notify } from "../../notifications/services/notify.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const idOf = (value) => (value ? String(value._id || value) : null);
 
@@ -97,6 +98,6 @@ export const notifyTaskEvent = async (event, task, options = {}) => {
     const notifications = buildTaskNotifications({ event, task, people, actorUserId: options.actorUser?._id, actorName, extra: options });
     if (notifications.length) await notify(notifications);
   } catch (error) {
-    console.error(`Task notification (${event}) failed:`, error);
+    logger.error(`Task notification (${event}) failed`, { error: error });
   }
 };

@@ -19,6 +19,7 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import Location from "../src/modules/organization/models/Location.js";
 import SalaryAssignment from "../src/modules/payroll/models/SalaryAssignment.js";
 import SalaryTemplate from "../src/modules/payroll/models/SalaryTemplate.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const R = (rupees) => Math.round(rupees * 100);
@@ -240,7 +241,7 @@ describe("salary stays out of the employee screens", () => {
   });
 
   test("old salary structures are read-only; salary routes need salary.read / salary.manage", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(fs.readFileSync(new URL("../src/modules/payroll/controllers/payroll.js", import.meta.url), "utf8"), /export const createSalaryStructure = readOnly;/);
     assert.match(routes, /r\.get\("\/payroll\/assignments", protect, requirePermission\("salary\.read"\),/);
     assert.match(routes, /r\.post\("\/payroll\/assignments", protect, requirePermission\("salary\.manage"\),/);

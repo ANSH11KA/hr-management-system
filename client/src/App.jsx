@@ -22,8 +22,12 @@ import Shifts from "./pages/Shifts";
 import Profile from "./pages/Profile";
 import Tasks from "./pages/Tasks";
 import EmployeePolicies from "./pages/EmployeePolicies";
-import Payroll from "./pages/Payroll";
+import Payroll from "./modules/payroll/PayrollPage";
 import MyPayroll from "./pages/MyPayroll";
+import MyPayslips from "./modules/payroll/MyPayslipsPage";
+import RolesPage from "./modules/access/RolesPage";
+import UserAccessPage from "./modules/access/UserAccessPage";
+import AccessAuditPage from "./modules/access/AccessAuditPage";
 import Announcements from "./pages/Announcements";
 import MyAnnouncements from "./pages/MyAnnouncements";
 import Policies from "./pages/Policies";
@@ -82,12 +86,23 @@ export default function App() {
                 <Route path="/performance" element={<Performance />} />
               </Route>
               {/* Earlier single ratings, read-only (HR's monthly rating remains) */}
-              {/* Payroll: salary.read / payroll.manage (nobody by default); own salary for everyone with payroll.own.read */}
-              <Route element={<ProtectedRoute permissions={["salary.read", "payroll.manage"]} />}>
+              {/* Payroll: payroll.manage / payroll.approve / salary.read / salary.manage (nobody by default); own salary for everyone with payroll.own.read */}
+              {/* Access control: roles (role.read to see, role.manage to change) */}
+              <Route element={<ProtectedRoute permission="role.read" />}>
+                <Route path="/access/roles" element={<RolesPage />} />
+                <Route path="/access/audit" element={<AccessAuditPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="user.access.manage" />}>
+                <Route path="/access/users" element={<UserAccessPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permissions={["salary.read", "salary.manage", "payroll.manage", "payroll.approve"]} />}>
                 <Route path="/payroll" element={<Payroll />} />
               </Route>
               <Route element={<ProtectedRoute permission="payroll.own.read" />}>
                 <Route path="/my-payroll" element={<MyPayroll />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="payslip.own.read" />}>
+                <Route path="/my-payslips" element={<MyPayslips />} />
               </Route>
               {/* Announcements: HR manages (announcement.manage); everyone reads theirs */}
               <Route element={<ProtectedRoute permission="announcement.manage" />}>

@@ -8,6 +8,7 @@ import { toCsv } from "../../../shared/utils/csv.js";
 import { objectId } from "../../../shared/validation/inputs.js";
 import { currentVersionOf } from "./policyRules.js";
 import { visibleTo } from "./policyService.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const ymd = (date) => (date ? new Date(new Date(date).getTime() + 5.5 * 3600000).toISOString().slice(0, 10) : "");
@@ -123,6 +124,6 @@ export const notifyPolicyPublished = async (policy, actorUser) => {
     const employees = await audienceEmployees(policy);
     await notify(buildPolicyNotifications(policy, employees, { actorUserId: actorUser?._id }));
   } catch (error) {
-    console.error("Policy notification failed:", error.message);
+    logger.error("Policy notification failed", { error: error });
   }
 };

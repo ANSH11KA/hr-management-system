@@ -10,7 +10,11 @@ import {
  Scale,
  Settings2,
  KeyRound,
- FileSpreadsheet
+ FileSpreadsheet,
+ IndianRupee,
+ ShieldCheck,
+ UserCog,
+ History
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -37,11 +41,14 @@ const adminLinks = [
   ["/leave-policy", "Leave Policy", Settings2, ["leave.policy.manage"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.manage", "holiday.read"]],
   ["/shifts", "Shifts", Clock, ["shift.manage"]],
-  ["/payroll", "Payroll Management", Wallet, ["payroll.manage", "salary.read"]],
+  ["/payroll", "Payroll", Wallet, ["payroll.manage", "payroll.approve", "salary.read", "salary.manage"]],
   ["/announcements", "Announcements", Megaphone, ["announcement.manage"]],
   ["/policies", "Company Policies", FileText, ["policy.manage"]],
   ["/performance", "Performance Reviews", Award, ["performance.hr.manage", "performance.review.finalise"]],
   ["/hr-performance", "Monthly Ratings", Award, ["performance.hr.manage"]],
+  ["/access/roles", "Roles", ShieldCheck, ["role.read"]],
+  ["/access/users", "User Access", UserCog, ["user.access.manage"]],
+  ["/access/audit", "Access Audit", History, ["role.read"]],
 ];
 
 const managerLinks = [
@@ -70,7 +77,8 @@ const empLinks = [
   ["/leaves", "My Leaves", CalendarDays, ["leave.own.read"]],
   ["/leave-balances", "My Leave Balance", Scale, ["leave.own.read"]],
   ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
-  ["/my-payroll", "My Payroll", ReceiptText, ["payroll.own.read"]],
+  ["/my-payroll", "My Salary", IndianRupee, ["payroll.own.read"]],
+  ["/my-payslips", "My Payslips", ReceiptText, ["payslip.own.read"]],
   ["/profile", "Profile", User, ["employee.profile.read"]],
   ["/my-announcements", "Announcements", Megaphone, ["announcement.read"]],
   ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],

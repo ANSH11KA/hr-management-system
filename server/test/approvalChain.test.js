@@ -21,6 +21,7 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import User from "../src/modules/users/models/User.js";
 import { buildLeaveNotifications } from "../src/modules/leave/services/leaveNotifications.js";
 import { LEAVE_NOTIFICATION_TYPES } from "../src/modules/notifications/models/Notification.js";
+import { logger } from "../src/shared/utils/logger.js";
 
 const FINANCE = "64b0000000000000000000f1";
 const ROLES = new Map([[FINANCE, "Finance head"]]);
@@ -169,7 +170,7 @@ describe("deciding a staged request (models stubbed)", () => {
     // Applicant without a login (so no permission lookups), with a functional manager.
     mock.method(Employee, "findById", () => query({ _id: APPLICANT, user: null, manager: MANAGER, functionalManager: FM }));
     mock.method(User, "findById", () => query({ roles: [] }));
-    mock.method(console, "error", () => {}); // the notification (no database) only logs
+    mock.method(logger, "error", () => {}); // the notification (no database) only logs
 
     const result = await decideLeave({ id: leave._id, status: "Approved", reviewNote: "Fine by me", userId: "u-fm", reviewerRole: "manager", managerEmployeeId: FM, reviewerEmployeeId: FM });
     assert.equal(result.status, "Pending");

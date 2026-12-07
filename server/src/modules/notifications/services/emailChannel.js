@@ -14,6 +14,7 @@ import { categoryOf, wantsEmail } from "./notificationCategories.js";
 import { preferencesFor } from "./notificationPreferences.js";
 import { createTransport } from "./emailTransport.js";
 import { registerChannel } from "./notify.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // Where links point: the first CLIENT_URL origin.
 export const appOrigin = (env = process.env) => String(env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim().replace(/\/+$/, "");
@@ -65,7 +66,7 @@ export const sendEmails = async (stored = [], { origin = appOrigin() } = {}) => 
         await transport().send({ to: user.email, ...email });
         sent += 1;
       } catch (error) {
-        console.error("Email notification failed:", error.message);
+        logger.error("Email notification failed", { error: error });
       }
     }
   }

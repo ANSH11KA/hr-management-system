@@ -5,17 +5,32 @@
 // direct permissions to what the user's roles give; a denial still wins).
 
 import { PERMISSION_CODES } from "../permissionDefaults.js";
+import { isSensitive } from "../permissionCatalogue.js";
 
 const USAGE =
-  "Usage: <email> <permission> | --revoke <email> <permission> | --list <permission>\n" +
-  "  e.g. npm run prod -- src/scripts/grantPermission.js someone@company.com dsc.secret.read";
+  "Usage: <email> <permission> [--reason \"why\"] | --revoke <email> <permission> [--reason \"why\"] | --list <permission>\n" +
+  "  --reason is required for sensitive permissions (payroll, salary, DSC secrets, approvals).\n" +
+  "  e.g. npm run prod -- src/scripts/grantPermission.js someone@company.com dsc.secret.read --reason \"Holds the DSC register\"";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// -> { mode: "grant" | "revoke", email, code } | { mode: "list", code } | { error }
+// -> { mode: "grant" | "revoke", email, code, reason } | { mode: "list", code } | { error }
 export const parseGrantArgs = (argv = []) => {
-  const flags = argv.filter((arg) => arg.startsWith("--"));
-  const rest = argv.filter((arg) => !arg.startsWith("--"));
+  // --reason "text" or --reason=text
+  let reason = "";
+  const args = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = String(argv[i]);
+    if (arg === "--reason") {
+      if (i + 1 >= argv.length) return { error: `--reason needs the reason after it.\n${USAGE}` };
+      reason = String(argv[i + 1]);
+      i += 1;
+    } else if (arg.startsWith("--reason=")) reason = arg.slice("--reason=".length);
+    else args.push(arg);
+  }
+  reason = reason.trim();
+  const flags = args.filter((arg) => arg.startsWith("--"));
+  const rest = args.filter((arg) => !arg.startsWith("--"));
   const unknown = flags.filter((flag) => !["--revoke", "--list"].includes(flag));
   if (unknown.length) return { error: `Unknown option ${unknown[0]}.\n${USAGE}` };
   if (flags.length > 1) return { error: `Use one of --revoke or --list.\n${USAGE}` };
@@ -31,7 +46,9 @@ export const parseGrantArgs = (argv = []) => {
   const email = rest[0].trim().toLowerCase();
   if (!EMAIL.test(email)) return { error: `"${rest[0]}" isn't an email address.\n${USAGE}` };
   if (checkCode(rest[1])) return { error: checkCode(rest[1]) };
-  return { mode: flags[0] === "--revoke" ? "revoke" : "grant", email, code: rest[1] };
+  if (isSensitive(rest[1]) && reason.length < 5) return { error: `${rest[1]} is a sensitive permission: give a reason with --reason "..." (at least 5 characters). It is kept in the access audit.` };
+  if (reason.length > 500) return { error: "The reason must not exceed 500 characters." };
+  return { mode: flags[0] === "--revoke" ? "revoke" : "grant", email, code: rest[1], reason };
 };
 
 const has = (ids = [], id) => ids.some((item) => String(item) === String(id));

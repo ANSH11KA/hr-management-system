@@ -1,12 +1,17 @@
 import { getUserPermissionCodes } from "../modules/users/services/permissionService.js";
 import { profileStep } from "../shared/utils/dbProfiler.js";
 
+// The middleware is named after its codes, e.g. "requirePermission(role.read)",
+// so the route table (test/routeTable.test.js) shows which permission
+// guards each route.
+const named = (name, fn) => Object.defineProperty(fn, "name", { value: name });
+
 // Check whether the authenticated user has a specific permission. Like
 // requireAnyPermission it sets req.permissions (the user's codes), so a
 // handler behind it alone still sees its scope (before, it saw none and
 // fell back to "own").
 export const requirePermission = (permissionCode) => {
-  return async (req, res, next) => {
+  return named(`requirePermission(${permissionCode})`, async (req, res, next) => {
     try {
       if (!req.user?._id) {
         return res.status(401).json({
@@ -37,7 +42,7 @@ export const requirePermission = (permissionCode) => {
     } catch (error) {
       next(error);
     }
-  };
+  });
 };
 
 // Allow the request when the user has at least one of the codes. Sets
@@ -47,7 +52,7 @@ export const requireAnyPermission = (...permissionCodes) => {
     throw new Error("requireAnyPermission needs permission codes.");
   }
 
-  return async (req, res, next) => {
+  return named(`requireAnyPermission(${permissionCodes.join(", ")})`, async (req, res, next) => {
     try {
       if (!req.user?._id) {
         return res.status(401).json({
@@ -71,5 +76,5 @@ export const requireAnyPermission = (...permissionCodes) => {
     } catch (error) {
       next(error);
     }
-  };
+  });
 };

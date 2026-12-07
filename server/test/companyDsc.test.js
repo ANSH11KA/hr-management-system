@@ -18,6 +18,7 @@ import {
 import { decryptDscSecret, dscSecretsConfigured, encryptDscSecret } from "../src/shared/utils/dscSecret.js";
 import { DEFAULT_ROLE_PERMISSIONS, NOT_GRANTED_BY_DEFAULT, PERMISSION_CODES } from "../src/modules/users/permissionDefaults.js";
 import { DSC_NOTIFICATION_TYPES } from "../src/modules/notifications/models/Notification.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const id = () => crypto.randomBytes(12).toString("hex");
 
@@ -259,7 +260,7 @@ describe("DSC permissions and routes", () => {
   });
 
   test("the reveal route requires dsc.secret.read; My DSCs routes use dsc.own.manage", () => {
-    const source = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const source = routeSource();
     const reveal = source.slice(source.indexOf('"/organization/companies/:id/dscs/:dscId/reveal"'), source.indexOf("companyProfile.revealDscSecret"));
     assert.match(reveal, /requirePermission\("dsc\.secret\.read"\)/);
     for (const route of ['r.get("/dscs/me"', 'r.post("/dscs/:dscId/accept"', 'r.post("/dscs/:dscId/decline"', 'r.post("/dscs/:dscId/return"']) {

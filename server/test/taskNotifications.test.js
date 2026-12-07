@@ -8,6 +8,7 @@ import { buildTaskNotifications, notifyTaskEvent } from "../src/modules/tasks/se
 import { TASK_NOTIFICATION_TYPES } from "../src/modules/notifications/models/Notification.js";
 import Notification from "../src/modules/notifications/models/Notification.js";
 import Employee from "../src/modules/employees/models/Employee.js";
+import { logger } from "../src/shared/utils/logger.js";
 
 const id = () => new mongoose.Types.ObjectId();
 const u = () => String(id());
@@ -86,7 +87,7 @@ describe("task notifications", () => {
     mock.method(Notification, "insertMany", async () => {
       throw new Error("down");
     });
-    const errors = mock.method(console, "error", () => {});
+    const errors = mock.method(logger, "error", () => {});
     await assert.doesNotReject(notifyTaskEvent("assigned", { _id: id(), title: "T", assignedTo: assigneeEmployee._id, assignedBy: id(), helpers: [] }, {}));
     assert.equal(errors.mock.callCount(), 1);
   });

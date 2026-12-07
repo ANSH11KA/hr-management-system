@@ -29,6 +29,7 @@ import { listRegularisationsForReview } from "../src/modules/attendance/services
 import { listHolidays } from "../src/modules/attendance/services/holidayService.js";
 import { getEmployee, history, listEmployees } from "../src/modules/employees/controllers/employee.js";
 import { buildLeaveReport } from "../src/modules/leave/services/leaveReport.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const MGR = oid(); // the manager's employee record
@@ -162,7 +163,7 @@ describe("a manager sees their team, not others", () => {
     await requirePermission("organization.transfer.manage")({ user: managerUser }, res, () => { passed = true; });
     assert.equal(passed, false);
     assert.equal(out.status, 403);
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     const transferRoutes = routes.match(/r\.\w+\(\s*"\/organization\/transfers[^)]*\)/g) || [];
     assert.ok(transferRoutes.length >= 7);
     for (const route of transferRoutes) assert.match(route, /manageTransfers/);

@@ -18,6 +18,7 @@ import StatutoryRule from "../models/StatutoryRule.js";
 import { objectId } from "../../../shared/validation/inputs.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { decrypt } from "../../employees/utils/employeeEncryption.js";
+import { statutoryFlagsOf, locationStateOf } from "./structureRules.js";
 import { employeeName } from "../../employees/services/audienceEmployees.js";
 import { lopRowsFor } from "../../leave/services/leavePolicyService.js";
 import { findUsersWithPermission } from "../../users/services/permissionService.js";
@@ -31,6 +32,7 @@ import { allowUnverifiedRules } from "./payrollEnv.js";
 import { assignmentOn } from "./assignmentService.js";
 import { payrollLock } from "./payrollLock.js";
 import { approvalCheck, assertApprover, assertRunMonth, assertTransition, normaliseOneOff, paymentDateFor, ruleLabel, ruleSnapshotOf, totalsOf } from "./runRules.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const fail = (statusCode, message, fields) => Object.assign(new Error(message), { statusCode, ...(fields ? { fields } : {}) });
 
@@ -159,18 +161,17 @@ const last4 = (encrypted) => {
   }
 };
 
-const employeeSnapshotOf = (employee, location) => ({
+export const employeeSnapshotOf = (employee, location) => ({
   employeeId: employee.employeeId || "",
   name: employeeName(employee),
   designation: employee.designation || "",
   department: employee.department || "",
   location: location?.name || "",
-  state: location?.state || "",
+  state: locationStateOf(location),
   gender: employee.personal?.gender || "",
   joiningDate: dateKey(employee.joiningDate),
   lastWorkingDate: dateKey(employee.employment?.lastWorkingDate),
-  pfApplicable: Boolean(employee.statutory?.pfApplicable),
-  esiApplicable: Boolean(employee.statutory?.esiApplicable),
+  ...statutoryFlagsOf(employee),
   uan: employee.statutory?.uan || "",
   pfNumber: employee.statutory?.pfNumber || "",
   esicNumber: employee.statutory?.esicNumber || "",
@@ -236,7 +237,7 @@ export const calculateRun = async (id, user) => {
     const [settings, rules, components] = [await settingsForCompany(run.company), await rulesForMonth(run.month), await componentsFor(run.company)];
     const employees = await employeesForMonth(run.company, run.month);
     const locations = new Map(
-      (await Location.find({ _id: { $in: employees.map((e) => e.locationId).filter(Boolean) } }).select("name state").lean()).map((l) => [String(l._id), l])
+      (await Location.find({ _id: { $in: employees.map((e) => e.locationId).filter(Boolean) } }).select("name address.state").lean()).map((l) => [String(l._id), l])
     );
     const lop = await runInputs.lop(employees, run.month);
     const [tdsBy, carryBy] = [await runInputs.tds(run.company, run.month), await runInputs.carryOvers(run.company, run.month)];
@@ -274,7 +275,7 @@ export const calculateRun = async (id, user) => {
         continue;
       }
       const location = employee.locationId ? locations.get(String(employee.locationId)) : null;
-      const state = location?.state || "";
+      const state = locationStateOf(location);
       if (state) {
         use(rules.PT.get(stateKey(state)));
         use(rules.LWF.get(stateKey(state)));
@@ -495,7 +496,7 @@ export const lockRun = async (id, user) => {
     try {
       await handler(updated, user);
     } catch (error) {
-      console.error("After-lock step failed:", error.message);
+      logger.error("After-lock step failed", { error: error });
     }
   }
   return updated;

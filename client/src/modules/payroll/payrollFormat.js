@@ -1,0 +1,71 @@
+// Formatting for the payroll pages. Amounts from the server are paise.
+
+const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export const money = (paise) => (paise === null || paise === undefined ? "—" : inr.format(Number(paise) / 100));
+
+// Paise -> a rupee string for an input ("1600.00" -> "1600").
+export const rupeesInput = (paise) => {
+  if (paise === null || paise === undefined || paise === "") return "";
+  const value = Number(paise) / 100;
+  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+};
+
+// Rupees typed in an input -> whole paise, or null when not a number.
+export const toPaise = (rupees) => {
+  const text = String(rupees ?? "").trim();
+  if (!/^-?\d+(\.\d{1,2})?$/.test(text)) return null;
+  const [whole, fraction = ""] = text.replace("-", "").split(".");
+  const paise = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  return text.startsWith("-") ? -paise : paise;
+};
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const monthLabel = (month) => (month ? `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}` : "");
+
+// "YYYY-MM" of the previous month in IST (the usual month to run).
+export const previousMonth = () => {
+  const now = new Date(Date.now() + 5.5 * 3600000);
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return d.toISOString().slice(0, 7);
+};
+
+export const currentMonth = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 7);
+
+export const dateTime = (value) =>
+  value ? new Date(value).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+
+export const RUN_STATUS = {
+  draft: { label: "Draft", tone: "bg-slate-100 text-slate-700" },
+  calculated: { label: "Calculated", tone: "bg-blue-50 text-blue-700" },
+  under_review: { label: "Under review", tone: "bg-amber-50 text-amber-700" },
+  approved: { label: "Approved", tone: "bg-green-50 text-green-700" },
+  locked: { label: "Locked", tone: "bg-indigo-50 text-indigo-700" },
+};
+
+export const CALCULATIONS = {
+  fixed: "Fixed amount",
+  percent_of_basic: "% of Basic",
+  percent_of_gross: "% of Gross",
+  remainder: "Remainder",
+  per_run: "Entered per run",
+  statutory: "Statutory rule",
+  lop: "Loss of pay",
+};
+
+export const ONE_OFF_KINDS = [
+  ["adjustment", "Adjustment (+ or −)"],
+  ["bonus", "Bonus / Incentive"],
+  ["reimbursement", "Reimbursement"],
+  ["other_deduction", "Other deduction"],
+];
+
+export const ASSIGNMENT_REASONS = {
+  joining: "Joining",
+  initial: "Initial (existing employee)",
+  revision: "Revision",
+  promotion: "Promotion",
+  correction: "Correction",
+};
+
+export const has = (user, ...codes) => Array.isArray(user?.permissions) && codes.some((code) => user.permissions.includes(code));

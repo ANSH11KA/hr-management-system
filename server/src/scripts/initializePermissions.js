@@ -1,5 +1,7 @@
-// Upserts the permission catalogue and the default roles, and links users
-// to their default role.
+// Upserts the permission catalogue (with the plain descriptions from
+// permissionCatalogue.js) and the three system roles (hr, manager,
+// employee), and links users to their default role. Custom roles are never
+// touched, so a re-run keeps HR's changes (test/permissionCatalogue.test.js).
 //   npm run init:permissions
 //   npm run init:permissions -- --dry-run   reads only: what would change
 import "../config/dns.js";
@@ -14,6 +16,7 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_DEFINITIONS,
 } from "../modules/users/permissionDefaults.js";
+import { PERMISSION_DESCRIPTIONS } from "../modules/users/permissionCatalogue.js";
 
 // Catalogue and default role permissions: modules/users/permissionDefaults.js.
 const permissionDefinitions = PERMISSION_DEFINITIONS;
@@ -24,14 +27,14 @@ const dryRun = process.argv.includes("--dry-run");
 // Reads only: what a real run would create or change.
 const preview = async () => {
   const existing = await Permission.find({ code: { $in: permissionDefinitions.map(([, code]) => code) } })
-    .select("code name module action isActive")
+    .select("code name module action description isActive")
     .lean();
   const byCode = new Map(existing.map((permission) => [permission.code, permission]));
   const missing = permissionDefinitions.filter(([, code]) => !byCode.has(code)).map(([, code]) => code);
   const changed = permissionDefinitions
     .filter(([name, code, module, action]) => {
       const current = byCode.get(code);
-      return current && (current.name !== name || current.module !== module || current.action !== action || current.isActive === false);
+      return current && (current.name !== name || current.module !== module || current.action !== action || (current.description || "") !== (PERMISSION_DESCRIPTIONS[code] || "") || current.isActive === false);
     })
     .map(([, code]) => code);
   console.log(`[dry run] Permissions: ${permissionDefinitions.length} in the catalogue; ${missing.length} would be created, ${changed.length} updated.`);
@@ -68,8 +71,7 @@ const initializePermissions = async () => {
     const permission = await Permission.findOneAndUpdate(
       { code },
       {
-        $set: { name, module, action, isActive: true },
-        $setOnInsert: { description: "" },
+        $set: { name, module, action, description: PERMISSION_DESCRIPTIONS[code] || "", isActive: true },
       },
       { upsert: true, returnDocument: "after", runValidators: true }
     );

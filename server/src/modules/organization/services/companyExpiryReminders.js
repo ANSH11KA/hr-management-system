@@ -12,6 +12,7 @@ import Permission from "../../users/models/Permission.js";
 import Role from "../../users/models/Role.js";
 import User from "../../users/models/User.js";
 import { hasPermission } from "../../users/services/permissionService.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // Daily expiry reminders (spec §7). Run once a day by
 // scripts/runExpiryReminders.js (Render Cron Job, see docs/COMPANY_PROFILE.md).
@@ -157,7 +158,7 @@ export const findCompanyManagerIds = async () => {
 export const notifyCompanyManagers = async (reminders) => {
   const recipients = await findCompanyManagerIds();
   if (recipients.length === 0) {
-    console.warn("[expiry reminders] No active user has organization.company.manage; nothing delivered.");
+    logger.warn("[expiry reminders] No active user has organization.company.manage; nothing delivered.");
     return 0;
   }
   const notifications = buildExpiryNotifications(reminders, recipients);

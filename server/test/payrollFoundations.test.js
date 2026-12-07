@@ -28,6 +28,7 @@ import * as settingsService from "../src/modules/payroll/services/payrollSetting
 import Company from "../src/modules/organization/models/Company.js";
 import PayrollSettings from "../src/modules/payroll/models/PayrollSettings.js";
 import { DEFAULT_ROLE_PERMISSIONS, NOT_GRANTED_BY_DEFAULT, PERMISSION_CODES } from "../src/modules/users/permissionDefaults.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const chain = (value) => {
@@ -159,7 +160,7 @@ describe("permissions", () => {
   });
 
   test("routes: salary data behind salary.*, settings behind payroll.manage, no role names", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const routes = routeSource().replace(/\r\n/g, "\n");
     const block = routes.slice(routes.indexOf("// PAYROLL MANAGEMENT"), routes.indexOf("// NOTIFICATIONS"));
     assert.doesNotMatch(block, /\badmin,|authorize\(|employeeOnly/);
     assert.match(block, /r\.get\("\/payroll", protect, requirePermission\("salary\.read"\)/);
