@@ -26,6 +26,7 @@ import Payroll from "./modules/payroll/PayrollPage";
 import MyPayroll from "./pages/MyPayroll";
 import MyPayslips from "./modules/payroll/MyPayslipsPage";
 import RolesPage from "./modules/access/RolesPage";
+import UserAccessPage from "./modules/access/UserAccessPage";
 import Announcements from "./pages/Announcements";
 import MyAnnouncements from "./pages/MyAnnouncements";
 import Policies from "./pages/Policies";
@@ -88,6 +89,9 @@ export default function App() {
               {/* Access control: roles (role.read to see, role.manage to change) */}
               <Route element={<ProtectedRoute permission="role.read" />}>
                 <Route path="/access/roles" element={<RolesPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="user.access.manage" />}>
+                <Route path="/access/users" element={<UserAccessPage />} />
               </Route>
               <Route element={<ProtectedRoute permissions={["salary.read", "salary.manage", "payroll.manage", "payroll.approve"]} />}>
                 <Route path="/payroll" element={<Payroll />} />

@@ -1280,10 +1280,12 @@ r.get("/dashboard/work", protect, requirePermission("dashboard.read"), workDashb
 // System roles are read-only here (init:permissions manages them).
 const readRoles = requirePermission("role.read");
 const manageRoles = requirePermission("role.manage");
-r.get("/access/catalogue", protect, readRoles, roleControllers.catalogue);
+// The catalogue and the role list are also needed to give access.
+const readRolesOrGiveAccess = requireAnyPermission("role.read", "user.access.manage");
+r.get("/access/catalogue", protect, readRolesOrGiveAccess, roleControllers.catalogue);
 // Role and user access changes together (read-only; both are append-only).
 r.get("/access/audit", protect, readRoles, accessAudit);
-r.get("/roles", protect, readRoles, roleControllers.listRoles);
+r.get("/roles", protect, readRolesOrGiveAccess, roleControllers.listRoles);
 r.get("/roles/:id", protect, readRoles, roleControllers.getRole);
 r.get("/roles/:id/impact", protect, readRoles, roleControllers.roleImpact);
 r.post("/roles", protect, manageRoles, roleControllers.createRole);

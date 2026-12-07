@@ -12,7 +12,8 @@ import {
  KeyRound,
  FileSpreadsheet,
  IndianRupee,
- ShieldCheck
+ ShieldCheck,
+ UserCog
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -45,6 +46,7 @@ const adminLinks = [
   ["/performance", "Performance Reviews", Award, ["performance.hr.manage", "performance.review.finalise"]],
   ["/hr-performance", "Monthly Ratings", Award, ["performance.hr.manage"]],
   ["/access/roles", "Roles", ShieldCheck, ["role.read"]],
+  ["/access/users", "User Access", UserCog, ["user.access.manage"]],
 ];
 
 const managerLinks = [
