@@ -9,6 +9,7 @@ import { bool, objectId, oneOf, text } from "../../../shared/validation/inputs.j
 import { todayStr } from "../../../shared/utils/time.js";
 import { getSubordinateIds, inScope, sameId, scopedEmployeeIds } from "../../employees/services/teamScope.js";
 import { notifyPerformanceEvent } from "../services/performanceNotifications.js";
+import { loadPerformanceFacts } from "../services/performanceFacts.js";
 import {
   CRITERIA,
   OPEN_STATUSES,
@@ -139,7 +140,10 @@ export const getReview = wrap(async (req, res) => {
   const previous = await PerformanceCycleReview.findOne({ employee: review.employee._id, periodKey: previousPeriodKey(review.periodKey), status: "Completed" })
     .select("periodKey goals finalRating improvementPlan")
     .lean();
-  res.json({ criteria: CRITERIA, review: shown(req, review), previous });
+  // What the records say for the period, beside the ratings ("No data" = null).
+  const subject = await Employee.findById(review.employee._id).select("company locationId joiningDate employment.lastWorkingDate").lean();
+  const facts = subject ? await loadPerformanceFacts(subject, { from: review.periodFrom, to: review.periodTo }) : null;
+  res.json({ criteria: CRITERIA, review: shown(req, review), previous, facts });
 });
 
 // =====================================

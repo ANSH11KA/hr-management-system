@@ -315,9 +315,12 @@ describe("controller", () => {
   test("the employee sees their own review without the evaluation; nobody else's", async () => {
     stored = reviewDoc({ status: "HR Review", managerEvaluation: { overallRating: 2, comments: "x", submittedAt: new Date() } });
     stored.populate = async () => stored;
+    // No employee profile to compute facts from: facts is null.
+    mock.method(Employee, "findById", () => chain(null));
     stored.toObject = () => ({ ...stored });
     const mine = await runHandler(cycle.getReview, { ...as.employee(), params: { id: String(stored._id) } });
     assert.equal(mine.status, 200);
+    assert.equal(mine.body.facts, null);
     assert.equal(mine.body.review.managerEvaluation.hidden, true);
     const other = await runHandler(cycle.getReview, { ...as.employee({ employee: { _id: id() } }), params: { id: String(stored._id) } });
     assert.equal(other.status, 404);
