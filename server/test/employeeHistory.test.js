@@ -14,7 +14,7 @@ import {
   validateCorrectionReason,
 } from "../src/modules/organization/services/transferRules.js";
 import { correctEmployeeAssignment } from "../src/modules/organization/services/employeeTransferService.js";
-import { buildEmployeeHistory } from "../src/modules/employees/services/employeeHistoryService.js";
+import { assertCanSeeHistory, buildEmployeeHistory, getEmployeeHistoryFor } from "../src/modules/employees/services/employeeHistoryService.js";
 import EmployeeTransfer from "../src/modules/organization/models/EmployeeTransfer.js";
 import Employee from "../src/modules/employees/models/Employee.js";
 
@@ -190,5 +190,41 @@ describe("employee PUT: employment status", () => {
     assert.deepEqual(lockedFieldChanges({ employmentStatus: "active" }, { employmentStatus: "inactive" }), ["Employment status"]);
     assert.match(lockedFieldsMessage(["Employment status"]), /^Employment status changes through the employment lifecycle/);
     assert.match(lockedFieldsMessage(["Department", "Employment status"]), /^Department can't be changed here\..* Employment status changes/);
+  });
+});
+
+describe("who sees an employee's history", () => {
+  afterEach(() => mock.restoreAll());
+  const ME = "64b0000000000000000000d1";
+  const REPORT = "64b0000000000000000000d2";
+  const OTHER = "64b0000000000000000000d3";
+  const query = (value) => {
+    const q = { select: () => q, lean: () => q, session: () => q, populate: () => q, then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) };
+    return q;
+  };
+  const stubModels = () => {
+    mock.method(Employee, "findById", (id) => query({ _id: id, manager: null, employment: { history: [] } }));
+    mock.method(EmployeeTransfer, "find", () => query([]));
+  };
+  const viewer = (fields) => ({ isHr: false, employeeId: ME, isReport: async (target) => String(target._id) === REPORT, ...fields });
+
+  test("the rule: HR, oneself, or a report", () => {
+    assert.doesNotThrow(() => assertCanSeeHistory({ isHr: true }));
+    assert.doesNotThrow(() => assertCanSeeHistory({ isSelf: true }));
+    assert.doesNotThrow(() => assertCanSeeHistory({ isReport: true }));
+    assert.throws(() => assertCanSeeHistory({}), (error) => error.statusCode === 403);
+  });
+
+  test("an employee sees their own; a manager their report's; not someone else's", async () => {
+    stubModels();
+    assert.deepEqual(await getEmployeeHistoryFor(ME, viewer()), { events: [] });
+    assert.deepEqual(await getEmployeeHistoryFor(REPORT, viewer()), { events: [] });
+    await assert.rejects(getEmployeeHistoryFor(OTHER, viewer()), /only your own history and your team's/);
+    await assert.rejects(getEmployeeHistoryFor(OTHER, viewer({ employeeId: null })), (error) => error.statusCode === 403);
+  });
+
+  test("HR sees anyone's, even without an employee record", async () => {
+    stubModels();
+    assert.deepEqual(await getEmployeeHistoryFor(OTHER, viewer({ isHr: true, employeeId: null })), { events: [] });
   });
 });

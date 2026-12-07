@@ -27,7 +27,7 @@ import {
 } from "../utils/onboardingRules.js";
 import { createInvite, unusablePasswordHash } from "../../users/services/inviteService.js";
 import { applyLifecycleAction, getLifecycle } from "../services/lifecycleService.js";
-import { getEmployeeHistory } from "../services/employeeHistoryService.js";
+import { getEmployeeHistoryFor } from "../services/employeeHistoryService.js";
 import { getEmployeeClearance, setClearanceItem, startEmployeeClearance } from "../services/exitClearanceService.js";
 import { lockedFieldChanges, lockedFieldsMessage } from "../utils/employeeOrgLock.js";
 import { correctEmployeeAssignment } from "../../organization/services/employeeTransferService.js";
@@ -1106,9 +1106,16 @@ export const setClearanceItemStatus = wrap(async (req, res) => {
 });
 
 // GET /employees/:id/history: transfers, promotions, corrections and
-// lifecycle actions, newest first (HR).
+// lifecycle actions, newest first. HR: anyone's; employees: their own;
+// managers: their direct and indirect reports'.
 export const history = wrap(async (req, res) => {
-  res.json(await getEmployeeHistory(req.params.id));
+  res.json(
+    await getEmployeeHistoryFor(req.params.id, {
+      isHr: Boolean(req.permissions?.includes("employee.update")),
+      employeeId: req.employee?._id || null,
+      isReport: (target) => belongsToManager(target, req.employee._id),
+    })
+  );
 });
 
 // POST /employees/:id/corrections { to, reason }: "Correct a mistake" (HR).

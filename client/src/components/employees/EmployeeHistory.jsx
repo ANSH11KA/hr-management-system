@@ -61,7 +61,8 @@ function Change({ field, from, to }) {
   );
 }
 
-export default function EmployeeHistory({ employeeId, reloadKey = 0 }) {
+// showTransfersLink: HR's view (the hint about where changes are made).
+export default function EmployeeHistory({ employeeId, reloadKey = 0, showTransfersLink = true }) {
   const [state, setState] = useState({ key: null, events: [], error: "" });
   const key = `${employeeId}|${reloadKey}`;
 
@@ -81,13 +82,15 @@ export default function EmployeeHistory({ employeeId, reloadKey = 0 }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-slate-500">
-        Changes of department, designation and managers go through{" "}
-        <Link to="/organization/transfers" className="font-semibold text-indigo-600 hover:text-indigo-800">
-          Transfers
-        </Link>{" "}
-        (a transfer, a promotion, or Correct a mistake).
-      </p>
+      {showTransfersLink && (
+        <p className="text-xs text-slate-500">
+          Changes of company, location, department, designation and managers go through{" "}
+          <Link to="/organization/transfers" className="font-semibold text-indigo-600 hover:text-indigo-800">
+            Transfers
+          </Link>{" "}
+          (a transfer, a promotion, or Correct a mistake).
+        </p>
+      )}
       {state.events.length === 0 ? (
         <p className="text-sm text-slate-500">No changes recorded yet.</p>
       ) : (

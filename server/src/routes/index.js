@@ -163,9 +163,15 @@ const manageLifecycle = requirePermission("employee.lifecycle.manage");
 r.get("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycle);
 r.post("/employees/:id/lifecycle", protect, manageLifecycle, emp.lifecycleAction);
 
-// History (transfers, promotions, corrections, lifecycle) and HR's
-// "Correct a mistake" in the organization assignment
-r.get("/employees/:id/history", protect, requirePermission("employee.update"), emp.history);
+// History (transfers, promotions, corrections, lifecycle): HR anyone's,
+// an employee their own, a manager their reports' (checked in the
+// service). And HR's "Correct a mistake" in the organization assignment.
+r.get(
+  "/employees/:id/history",
+  protect,
+  requireAnyPermission("employee.update", "employee.read", "employee.profile.read"),
+  emp.history
+);
 r.post("/employees/:id/corrections", protect, requirePermission("employee.correct"), emp.correct);
 
 // Exit clearance (HR with employee.clearance.manage; a reporting manager

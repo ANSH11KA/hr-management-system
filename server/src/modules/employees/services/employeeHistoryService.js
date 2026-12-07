@@ -71,7 +71,28 @@ const POPULATE = [
   ),
 ];
 
-// GET /employees/:id/history
+// Who sees an employee's history: HR (employee.update) everyone's, an
+// employee their own, a manager their direct and indirect reports'.
+// Throws 403. Pure.
+export const assertCanSeeHistory = ({ isHr = false, isSelf = false, isReport = false }) => {
+  if (isHr || isSelf || isReport) return;
+  throw httpError(403, "You can see only your own history and your team's.");
+};
+
+// GET /employees/:id/history, scoped for `viewer`:
+//   { isHr, employeeId (their own Employee _id or null), isReport(target) }
+export const getEmployeeHistoryFor = async (id, viewer) => {
+  if (!mongoose.isValidObjectId(id)) throw httpError(400, "Invalid employee ID.");
+  const isSelf = Boolean(viewer.employeeId) && String(viewer.employeeId) === String(id);
+  if (!viewer.isHr && !isSelf) {
+    const target = await Employee.findById(id).select("manager").lean();
+    if (!target) throw httpError(404, "Employee not found.");
+    assertCanSeeHistory({ isReport: Boolean(viewer.employeeId) && (await viewer.isReport(target)) });
+  }
+  return getEmployeeHistory(id);
+};
+
+// The full history (no access check).
 export const getEmployeeHistory = async (id) => {
   if (!mongoose.isValidObjectId(id)) throw httpError(400, "Invalid employee ID.");
   const employee = await Employee.findById(id).select("employment.history").populate("employment.history.by", "name").lean();
