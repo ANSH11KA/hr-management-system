@@ -19,6 +19,7 @@ import * as leavePolicy from "../modules/leave/controllers/leavePolicy.js";
 import * as task from "../modules/tasks/controllers/task.js";
 import * as taskAssignment from "../modules/tasks/controllers/taskAssignment.js";
 import * as taskDetail from "../modules/tasks/controllers/taskDetail.js";
+import * as darReview from "../modules/daily-reports/controllers/darReview.js";
 import * as payroll from "../modules/payroll/controllers/payroll.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
@@ -386,6 +387,17 @@ r.get("/reports/me", protect, requirePermission("dar.own.read"), requireEmployee
 r.get("/reports/me/status", protect, requirePermission("dar.own.read"), requireEmployeeProfile, rep.myDarStatus);
 r.get("/reports", protect, readDar, rep.listReports);
 r.get("/reports/:id", protect, readDar, rep.getReport);
+
+// One decision on the whole report, optional remarks per line (in team or
+// organisation scope, never one's own).
+r.post("/reports/:id/review", protect, requirePermission("dar.review"), requireAnyPermission("dar.team.read", "dar.org.read"), darReview.reviewReport);
+
+// Files: the owner adds them until the report is decided and removes their
+// own while it is editable; anyone who can see the report downloads them.
+const darAttachmentUpload = createUpload({ subdir: darReview.DAR_ATTACHMENT_DIR }).single("file");
+r.post("/reports/:id/attachments", protect, requirePermission("dar.update"), requireEmployeeProfile, darAttachmentUpload, darReview.uploadReportAttachment);
+r.get("/reports/:id/attachments/:attachmentId", protect, readDar, darReview.downloadReportAttachment);
+r.delete("/reports/:id/attachments/:attachmentId", protect, requirePermission("dar.update"), darReview.removeReportAttachment);
 
 // Older per-line review (kept until the whole-report decision replaces it)
 r.patch("/reports/:id/tasks/:taskEntryId/review", protect, requirePermission("dar.review"), requireAnyPermission("dar.team.read", "dar.org.read"), requireEmployeeProfile, rep.reviewTask);

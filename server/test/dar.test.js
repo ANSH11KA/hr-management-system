@@ -1,7 +1,7 @@
 // Daily Activity Reports, part 1: deadline and late flag, hours, drafts,
 // editing after the day, expected days, scope and no self-review
 // (darRules and the controller with stubbed models).
-import { afterEach, describe, mock, test } from "node:test";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
 
@@ -15,7 +15,16 @@ import {
   leaveDayMap,
   reportTexts,
   submissionFields,
+  assertCanAttachToReport,
+  assertCanRemoveFromReport,
+  assertCanReviewReport,
+  assertReviewRemarks,
+  lineRemarksMap,
+  reviewOutcome,
 } from "../src/modules/daily-reports/services/darRules.js";
+import { buildDarNotifications } from "../src/modules/daily-reports/services/darNotifications.js";
+import { reviewReport } from "../src/modules/daily-reports/controllers/darReview.js";
+import Notification, { DAR_NOTIFICATION_TYPES } from "../src/modules/notifications/models/Notification.js";
 import { makeCalendar } from "../src/modules/attendance/services/workCalendar.js";
 import { createReport, listReports, reviewTask, updateReport } from "../src/modules/reports/controllers/report.js";
 import DailyReport from "../src/modules/daily-reports/models/DailyReport.js";
@@ -137,6 +146,11 @@ describe("DAR rules", () => {
 });
 
 describe("DAR controller", () => {
+  // Notification delivery (darNotifications) stays off the database.
+  beforeEach(() => {
+    mock.method(Employee, "findById", () => chain(null));
+    mock.method(Notification, "insertMany", async () => []);
+  });
   afterEach(() => mock.restoreAll());
 
   const employee = { _id: id(), company: id(), department: "Engineering" };
@@ -250,5 +264,120 @@ describe("DAR controller", () => {
     });
     assert.equal(out.status, 403);
     assert.match(out.body.message, /your own/);
+  });
+});
+
+describe("DAR review rules", () => {
+  const owner = { _id: id() };
+  const reviewer = { _id: id() };
+  const report = { employee: owner._id, overallStatus: "Submitted", attachments: [] };
+
+  test("one decision on the whole report", () => {
+    assert.deepEqual(reviewOutcome("revision"), { status: "Revision Required", action: "revision_requested", lineStatus: "Revision Required" });
+    assert.equal(reviewOutcome("approved").status, "Approved");
+    assert.equal(reviewOutcome("rejected").status, "Rejected");
+    assert.throws(() => reviewOutcome("maybe"), (e) => e.statusCode === 400);
+  });
+
+  test("in scope, waiting for review, never one's own", () => {
+    assert.doesNotThrow(() => assertCanReviewReport({ report, employee: reviewer, level: "team", employeeIds: [reviewer._id, owner._id] }));
+    assert.doesNotThrow(() => assertCanReviewReport({ report, employee: null, level: "org", employeeIds: null }));
+    assert.throws(() => assertCanReviewReport({ report, employee: owner, level: "org", employeeIds: null }), /your own/);
+    assert.throws(() => assertCanReviewReport({ report, employee: reviewer, level: "team", employeeIds: [reviewer._id] }), /hierarchy/);
+    assert.throws(() => assertCanReviewReport({ report: { ...report, overallStatus: "Approved" }, employee: reviewer, level: "org", employeeIds: null }), (e) => e.statusCode === 409);
+    // An older report reviewed line by line can still be decided.
+    assert.doesNotThrow(() => assertCanReviewReport({ report: { ...report, overallStatus: "Under Review" }, employee: reviewer, level: "org", employeeIds: null }));
+  });
+
+  test("remarks are required unless approving; line remarks must match lines", () => {
+    assert.doesNotThrow(() => assertReviewRemarks("approved", ""));
+    assert.throws(() => assertReviewRemarks("revision", ""), /remarks/i);
+    const lines = [{ _id: id() }, { _id: id() }];
+    const map = lineRemarksMap([{ taskEntryId: String(lines[0]._id), remarks: " Add the ticket number " }, { taskEntryId: String(lines[1]._id), remarks: "" }], lines);
+    assert.deepEqual([...map.entries()], [[String(lines[0]._id), "Add the ticket number"]]);
+    assert.throws(() => lineRemarksMap([{ taskEntryId: String(id()), remarks: "x" }], lines), /isn't in this report/);
+  });
+
+  test("files: the owner adds until decided, removes their own while editable", () => {
+    assert.doesNotThrow(() => assertCanAttachToReport({ report, employee: owner }));
+    assert.throws(() => assertCanAttachToReport({ report, employee: reviewer }), (e) => e.statusCode === 403);
+    assert.throws(() => assertCanAttachToReport({ report: { ...report, overallStatus: "Approved" }, employee: owner }), (e) => e.statusCode === 400);
+    const full = { ...report, attachments: Array.from({ length: 10 }, () => ({})) };
+    assert.throws(() => assertCanAttachToReport({ report: full, employee: owner }), /At most 10/);
+    const file = { uploadedBy: owner._id };
+    const user = { _id: owner._id };
+    assert.doesNotThrow(() => assertCanRemoveFromReport({ report: { ...report, overallStatus: "Draft" }, attachment: file, user }));
+    assert.throws(() => assertCanRemoveFromReport({ report, attachment: file, user }), (e) => e.statusCode === 400);
+    assert.throws(() => assertCanRemoveFromReport({ report: { ...report, overallStatus: "Draft" }, attachment: file, user: { _id: id() } }), (e) => e.statusCode === 403);
+  });
+
+  test("notifications: submitted to the manager (or HR), decisions to the employee, never the actor", () => {
+    const people = { employeeUserId: String(id()), employeeName: "Asha", managerUserId: String(id()) };
+    const r = { _id: id(), reportDate: "2026-12-07", isLate: true };
+    const sub = buildDarNotifications({ event: "submitted", report: r, people, actorUserId: people.employeeUserId });
+    assert.deepEqual(sub.map((n) => n.recipient), [people.managerUserId]);
+    assert.match(sub[0].message, /late/);
+    const hr = buildDarNotifications({ event: "resubmitted", report: r, people: { ...people, managerUserId: null } });
+    assert.deepEqual(hr.map((n) => n.recipientRole), ["hr"]);
+    const rev = buildDarNotifications({ event: "revision", report: r, people, actorUserId: people.managerUserId, remarks: "Add hours" });
+    assert.deepEqual(rev.map((n) => n.recipient), [people.employeeUserId]);
+    assert.match(rev[0].message, /Add hours/);
+    for (const event of ["submitted", "resubmitted", "approved", "rejected", "revision"]) {
+      for (const n of buildDarNotifications({ event, report: r, people })) assert.ok(DAR_NOTIFICATION_TYPES.includes(n.type), n.type);
+    }
+  });
+});
+
+describe("DAR review controller", () => {
+  afterEach(() => mock.restoreAll());
+
+  const manager = { _id: id() };
+  const owner = { _id: id(), manager: manager._id };
+  const lineId = id();
+  const stored = () => ({
+    _id: id(),
+    employee: owner._id,
+    reportDate: "2026-12-07",
+    overallStatus: "Submitted",
+    tasks: [{ _id: lineId, taskNameSnapshot: "Billing", review: { status: "Pending", reviewHistory: [] } }],
+  });
+
+  test("the manager sends a report back for revision with a line remark; the employee is notified", async () => {
+    const report = stored();
+    const sent = [];
+    let update;
+    mock.method(DailyReport, "findById", async () => report);
+    mock.method(Employee, "find", () => chain([{ _id: owner._id }]));
+    mock.method(Employee, "findById", () => chain({ _id: owner._id, user: { _id: id(), name: "Asha" }, manager: null }));
+    mock.method(Notification, "insertMany", async (docs) => sent.push(...docs));
+    mock.method(DailyReport, "findOneAndUpdate", async (filter, u) => {
+      update = u;
+      return filter.overallStatus === report.overallStatus ? { ...report, ...u.$set } : null;
+    });
+    const out = await run(reviewReport, {
+      user: { _id: id() },
+      employee: manager,
+      permissions: DEFAULT_ROLE_PERMISSIONS.manager,
+      params: { id: String(report._id) },
+      body: { decision: "revision", remarks: "Hours look low", lineRemarks: [{ taskEntryId: String(lineId), remarks: "Which ticket?" }] },
+    });
+    assert.equal(out.status, 200, out.body.message);
+    assert.equal(update.$set.overallStatus, "Revision Required");
+    assert.equal(update.$set.tasks[0].review.remarks, "Which ticket?");
+    assert.equal(update.$set.tasks[0].review.status, "Revision Required");
+    assert.deepEqual([update.$push.history.action, update.$push.history.fromStatus, update.$push.history.toStatus], ["revision_requested", "Submitted", "Revision Required"]);
+    assert.ok(sent.some((n) => n.type === "DAR_REVISION_REQUESTED"));
+  });
+
+  test("rejecting without remarks is refused; one's own report is refused; a decided report is a conflict", async () => {
+    const report = stored();
+    mock.method(DailyReport, "findById", async () => report);
+    mock.method(Employee, "find", () => chain([{ _id: owner._id }]));
+    mock.method(DailyReport, "findOneAndUpdate", async () => null);
+    const base = { user: { _id: id() }, employee: manager, permissions: DEFAULT_ROLE_PERMISSIONS.manager, params: { id: String(report._id) } };
+    assert.equal((await run(reviewReport, { ...base, body: { decision: "rejected" } })).status, 400);
+    const own = await run(reviewReport, { ...base, employee: owner, permissions: DEFAULT_ROLE_PERMISSIONS.hr, body: { decision: "approved" } });
+    assert.equal(own.status, 403);
+    assert.equal((await run(reviewReport, { ...base, body: { decision: "approved" } })).status, 409);
   });
 });

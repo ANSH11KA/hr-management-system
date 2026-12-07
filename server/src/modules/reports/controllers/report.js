@@ -20,6 +20,7 @@ import {
   submissionFields,
 } from "../../../modules/daily-reports/services/darRules.js";
 import { MAX_STATUS_DAYS, datesBetween, loadDayStatuses } from "../../../modules/daily-reports/services/darStatusService.js";
+import { notifyDarEvent } from "../../../modules/daily-reports/services/darNotifications.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
 import { todayStr } from "../../../shared/utils/time.js";
@@ -602,7 +603,7 @@ const employeePopulate = {
   },
 };
 
-const reportPopulateOptions = [
+export const reportPopulateOptions = [
   employeePopulate,
 
   {
@@ -640,7 +641,7 @@ const populateReport = async report => {
 
 // own (dar.own.read), team (dar.team.read: self and reports, also past
 // ones) or organisation (dar.org.read).
-const darScope = (req) =>
+export const darScope = (req) =>
   scopedEmployeeIds({ permissions: req.permissions, employee: req.employee, org: "dar.org.read", team: "dar.team.read", includeInactive: true });
 
 const deadlineTimeFor = async (employee) => {
@@ -712,6 +713,7 @@ export const createReport = wrap(async (req, res) => {
 
   try {
     const report = await DailyReport.create(doc);
+    if (!draft) await notifyDarEvent("submitted", report, { actorUser: req.user });
     await populateReport(report);
     return res.status(201).json({
       message: draft ? "Draft saved." : report.isLate ? "DAR submitted after the deadline (marked late)." : "DAR submitted successfully.",
@@ -769,6 +771,7 @@ export const updateReport = wrap(async (req, res) => {
   }
 
   await report.save();
+  if (!draft) await notifyDarEvent(from === "Revision Required" ? "resubmitted" : "submitted", report, { actorUser: req.user });
   await populateReport(report);
   return res.json({
     message: draft ? "Draft saved." : from === "Revision Required" ? "DAR resubmitted." : "DAR submitted successfully.",
@@ -868,8 +871,9 @@ export const getReport = wrap(async (req, res) => {
   if (!report || (!own && report.overallStatus === "Draft")) return res.status(404).json({ message: "Report not found." });
   const { employeeIds } = await darScope(req);
   if (!inScope(employeeIds, report.employee)) return res.status(404).json({ message: "Report not found." });
-  await report.populate([...reportPopulateOptions, { path: "history.by", select: "name" }]);
-  return res.json({ report });
+  await report.populate([...reportPopulateOptions, { path: "history.by", select: "name" }, { path: "review.by", select: "name" }, { path: "attachments.uploadedBy", select: "name" }]);
+  const json = report.toJSON();
+  return res.json({ report: { ...json, attachments: (json.attachments || []).filter((file) => !file.removedAt) } });
 });
 
 // =====================================

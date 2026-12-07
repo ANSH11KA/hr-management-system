@@ -308,6 +308,45 @@ const reportSchema = new mongoose.Schema(
       trim: true,
     },
 
+    // The decision on the whole report (darRules.reviewOutcome). Older
+    // reports were reviewed line by line (tasks[].review) instead.
+    review: {
+      decision: { type: String, enum: ["approved", "rejected", "revision", null], default: null },
+      remarks: { type: String, trim: true, maxlength: 2000, default: "" },
+      by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+      byEmployee: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
+      at: { type: Date, default: null },
+    },
+
+    // Files added by the employee (darRules.MAX_DAR_ATTACHMENTS).
+    attachments: {
+      type: [
+        new mongoose.Schema(
+          {
+            originalName: { type: String, required: true, trim: true, maxlength: 200 },
+            storedName: { type: String, required: true },
+            mimeType: { type: String, required: true },
+            size: { type: Number, required: true, min: 0 },
+            uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+            uploadedAt: { type: Date, default: Date.now },
+            removedAt: { type: Date, default: null },
+            removedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+          },
+          {
+            _id: true,
+            // The stored file name stays on the server.
+            toJSON: {
+              transform: (doc, ret) => {
+                delete ret.storedName;
+                return ret;
+              },
+            },
+          }
+        ),
+      ],
+      default: [],
+    },
+
     // Every status change (darRules). Older reports have none.
     history: {
       type: [

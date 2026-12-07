@@ -107,6 +107,80 @@ export const reportTexts = (body = {}) => {
   return values;
 };
 
+// --------------------------------------------------
+// Review: one decision on the whole report, optional remarks per line.
+// In scope (team or organisation), never on one's own report.
+// --------------------------------------------------
+
+export const REVIEWABLE_STATUSES = Object.freeze(["Submitted", "Under Review"]);
+export const REVIEW_DECISIONS = Object.freeze(["approved", "rejected", "revision"]);
+
+const OUTCOMES = {
+  approved: { status: "Approved", action: "approved", lineStatus: "Approved" },
+  rejected: { status: "Rejected", action: "rejected", lineStatus: "Rejected" },
+  revision: { status: "Revision Required", action: "revision_requested", lineStatus: "Revision Required" },
+};
+
+export const reviewOutcome = (decision) => {
+  const outcome = OUTCOMES[decision];
+  if (!outcome) throw fail(400, "Decision must be approved, rejected or revision.");
+  return outcome;
+};
+
+//   level: the reviewer's scope level; employeeIds: their scope (null = all)
+export const assertCanReviewReport = ({ report, employee, level, employeeIds }) => {
+  const owner = String(report.employee?._id || report.employee);
+  if (employee && String(employee._id) === owner) throw fail(403, "You can't review, approve or rate your own record.");
+  if (level === "own" || (employeeIds !== null && !(employeeIds || []).some((id) => String(id) === owner))) {
+    throw fail(403, "You cannot review reports outside your reporting hierarchy.");
+  }
+  if (!REVIEWABLE_STATUSES.includes(report.overallStatus)) throw fail(409, "This DAR isn't waiting for a review.");
+};
+
+// A decision other than approval needs remarks (what to fix, or why).
+export const assertReviewRemarks = (decision, remarks) => {
+  if (decision !== "approved" && !remarks) throw fail(400, "Add remarks: what should change, or why it is rejected.");
+};
+
+// lineRemarks: [{ taskEntryId, remarks }] -> Map(id -> remarks); every id
+// must be a line of the report.
+export const lineRemarksMap = (lineRemarks, lines = []) => {
+  if (lineRemarks === undefined || lineRemarks === null) return new Map();
+  if (!Array.isArray(lineRemarks)) throw fail(400, "Line remarks must be a list.");
+  const ids = new Set(lines.map((line) => String(line._id)));
+  const out = new Map();
+  for (const item of lineRemarks) {
+    const key = String(item?.taskEntryId || "");
+    if (!ids.has(key)) throw fail(400, "A line remark refers to a line that isn't in this report.");
+    if (typeof item.remarks !== "string" || item.remarks.trim().length > 1000) throw fail(400, "Line remarks must be text of at most 1000 characters.");
+    if (item.remarks.trim()) out.set(key, item.remarks.trim());
+  }
+  return out;
+};
+
+// --------------------------------------------------
+// Attachments: the owner adds files while the report isn't decided
+// (draft, submitted, revision); removes their own while it is editable.
+// Anyone who can see the report downloads them.
+// --------------------------------------------------
+
+export const MAX_DAR_ATTACHMENTS = 10;
+const ATTACHABLE_STATUSES = ["Draft", "Submitted", "Revision Required"];
+
+export const assertCanAttachToReport = ({ report, employee }) => {
+  if (String(report.employee?._id || report.employee) !== String(employee?._id)) throw fail(403, "Only the employee who wrote the report adds files to it.");
+  if (!ATTACHABLE_STATUSES.includes(report.overallStatus)) throw fail(400, "Files can't be added once the report is decided.");
+  if ((report.attachments || []).filter((file) => !file.removedAt).length >= MAX_DAR_ATTACHMENTS) {
+    throw fail(400, `At most ${MAX_DAR_ATTACHMENTS} files per report.`);
+  }
+};
+
+export const assertCanRemoveFromReport = ({ report, attachment, user }) => {
+  if (!attachment || attachment.removedAt) throw fail(404, "File not found");
+  if (String(attachment.uploadedBy) !== String(user?._id)) throw fail(403, "Only whoever added a file removes it.");
+  if (!EDITABLE_STATUSES.includes(report.overallStatus)) throw fail(400, "Files can be removed only while the report is a draft or sent back for revision.");
+};
+
 // Approved leave days for the expectation: Map(date -> "full" | "half").
 // leaves: [{ startDate: Date, endDate: Date, dayType }]
 export const leaveDayMap = (leaves = [], from, to) => {

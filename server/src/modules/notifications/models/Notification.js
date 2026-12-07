@@ -51,6 +51,15 @@ export const HELP_NOTIFICATION_TYPES = Object.freeze([
   "HELP_REVOKED",
 ]);
 
+// Daily activity reports (daily-reports/services/darNotifications.js).
+export const DAR_NOTIFICATION_TYPES = Object.freeze([
+  "DAR_SUBMITTED",
+  "DAR_RESUBMITTED",
+  "DAR_APPROVED",
+  "DAR_REJECTED",
+  "DAR_REVISION_REQUESTED",
+]);
+
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
 };
@@ -87,9 +96,15 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES],
       required: true,
       index: true,
+    },
+
+    dailyReport: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "DailyReport",
+      default: null,
     },
 
     helpRequest: {
