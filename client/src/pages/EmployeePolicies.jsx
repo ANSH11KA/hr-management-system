@@ -1,5 +1,6 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   BookOpen,
   FileText,
@@ -10,9 +11,11 @@ import {
   Eye,
   AlertCircle,
   ShieldCheck,
+  CheckCircle2,
 } from "lucide-react";
 
 import api, { errMsg } from "../api";
+import { formatDateTime } from "../components/policies/policyFiles";
 
 const formatDate = (date) => {
   if (!date) return "Not specified";
@@ -30,6 +33,13 @@ export default function EmployeePolicies() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [documentLoading, setDocumentLoading] = useState("");
+  const [acking, setAcking] = useState("");
+  const [onlyPending, setOnlyPending] = useState(false);
+  const [notice, setNotice] = useState("");
+  // ?policy=<id> (from the bell): scroll to it and highlight it.
+  const [searchParams] = useSearchParams();
+  const focusId = searchParams.get("policy");
+  const focusRef = useRef(null);
 
   const loadPolicies = async () => {
     try {
@@ -51,11 +61,37 @@ export default function EmployeePolicies() {
   };
 
   useEffect(() => {
-    loadPolicies();
+    api
+      .get("/policies/employee")
+      .then((response) => setPolicies(Array.isArray(response.data?.policies) ? response.data.policies : []))
+      .catch((err) => setError(errMsg(err)))
+      .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!loading && focusId && focusRef.current) focusRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [loading, focusId]);
+
+  const acknowledge = async (policy) => {
+    try {
+      setAcking(policy._id);
+      setError("");
+      const { data } = await api.post(`/policies/${policy._id}/acknowledge`);
+      setPolicies((prev) => prev.map((p) => (p._id === policy._id ? { ...p, needsAcknowledgement: false, acknowledgement: { version: data.version, acknowledgedAt: data.acknowledgedAt } } : p)));
+      setNotice(`You acknowledged ""${policy.title}"" (version ${data.version}).`);
+    } catch (err) {
+      setError(errMsg(err));
+    } finally {
+      setAcking("");
+    }
+  };
+
+  const pendingCount = policies.filter((p) => p.needsAcknowledgement).length;
 
   const filteredPolicies = policies.filter((policy) => {
     const query = search.trim().toLowerCase();
+
+    if (onlyPending && !policy.needsAcknowledgement) return false;
 
     return (
       !query ||
@@ -176,6 +212,26 @@ export default function EmployeePolicies() {
         </div>
       )}
 
+      {notice && (
+        <div className="flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
+          <CheckCircle2 size={19} />
+          <span className="flex-1">{notice}</span>
+          <button onClick={() => setNotice("")}>×</button>
+        </div>
+      )}
+
+      {pendingCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <span>
+            {pendingCount === 1 ? "1 policy needs" : `${pendingCount} policies need`} your acknowledgement.
+          </span>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
+            Show only these
+          </label>
+        </div>
+      )}
+
       {/* SEARCH */}
       <div className="relative">
         <Search
@@ -231,7 +287,8 @@ export default function EmployeePolicies() {
           {filteredPolicies.map((policy) => (
             <article
               key={policy._id}
-              className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:shadow-md"
+              ref={policy._id === focusId ? focusRef : undefined}
+              className={`overflow-hidden rounded-xl border bg-white shadow-sm transition hover:shadow-md ${policy._id === focusId ? "border-indigo-400 ring-2 ring-indigo-200" : "border-gray-200"}`}
             >
               <div className="flex items-start justify-between gap-3 border-b border-gray-100 p-5">
                 <div className="flex min-w-0 items-start gap-3">
@@ -246,13 +303,20 @@ export default function EmployeePolicies() {
 
                     <p className="mt-1 text-xs font-medium text-indigo-600">
                       {policy.category}
+                      {policy.version > 0 && <span className="ml-2 text-gray-500">Version {policy.version}</span>}
                     </p>
                   </div>
                 </div>
 
-                <span className="shrink-0 rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-700">
-                  Published
-                </span>
+                {policy.needsAcknowledgement ? (
+                  <span className="shrink-0 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">
+                    To acknowledge
+                  </span>
+                ) : (
+                  <span className="shrink-0 rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-700">
+                    Acknowledged
+                  </span>
+                )}
               </div>
 
               <div className="space-y-4 p-5">
@@ -272,6 +336,24 @@ export default function EmployeePolicies() {
                   <CalendarDays size={15} />
                   Effective from: {formatDate(policy.effectiveDate)}
                 </div>
+
+                {policy.needsAcknowledgement ? (
+                  <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-xs text-amber-800">Please read this policy, then confirm you have read and understood it.</p>
+                    <button
+                      onClick={() => acknowledge(policy)}
+                      disabled={acking === policy._id}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      <CheckCircle2 size={15} />
+                      I have read and understood it
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-green-700">
+                    You acknowledged version {policy.acknowledgement?.version} on {formatDateTime(policy.acknowledgement?.acknowledgedAt)}.
+                  </p>
+                )}
 
                 {policy.attachment?.filePath && (
                   <div className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:flex-row sm:items-center sm:justify-between">

@@ -81,6 +81,13 @@ export default function App() {
                 <Route path="/performance" element={<Performance />} />
               </Route>
               {/* Earlier single ratings, read-only (HR's monthly rating remains) */}
+              {/* Policies: HR manages (policy.manage); everyone reads the ones meant for them (policy.read) */}
+              <Route element={<ProtectedRoute permission="policy.manage" />}>
+                <Route path="/policies" element={<Policies />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="policy.read" />}>
+                <Route path="/company-policies" element={<EmployeePolicies />} />
+              </Route>
               <Route element={<ProtectedRoute permission="performance.hr.manage" />}>
                 <Route path="/hr-performance" element={<HRPerformance />} />
               </Route>
@@ -98,7 +105,6 @@ export default function App() {
                 <Route path="/shifts" element={<Shifts />} />
                 <Route path="/leave-policy" element={<LeavePolicyAdmin />} />
                 <Route path="/payroll" element={<Payroll />} />
-                <Route path="/policies" element={<Policies />} />
                 <Route
                   path="/announcements"
                   element={<Announcements />}
@@ -139,10 +145,6 @@ export default function App() {
               {/* Employee Only */}
               <Route element={<ProtectedRoute role="employee" />}>
                 <Route path="/my-payroll" element={<MyPayroll />} />
-                <Route
-                  path="/company-policies"
-                  element={<EmployeePolicies />}
-                />
               </Route>
             </Route>
           </Route>
