@@ -5,13 +5,22 @@ import { describeHolders, parseGrantArgs, planGrant } from "../src/modules/users
 
 describe("grantPermission arguments", () => {
   test("grant, revoke and list", () => {
-    assert.deepEqual(parseGrantArgs(["A@Company.com", "organization.company.approve"]), {
+    assert.deepEqual(parseGrantArgs(["A@Company.com", "organization.company.approve", "--reason", " Second approver "]), {
       mode: "grant",
       email: "a@company.com",
       code: "organization.company.approve",
+      reason: "Second approver",
     });
-    assert.deepEqual(parseGrantArgs(["--revoke", "a@company.com", "organization.company.approve"]).mode, "revoke");
+    assert.deepEqual(parseGrantArgs(["--revoke", "a@company.com", "organization.company.approve", "--reason=Left the team"]).mode, "revoke");
+    assert.deepEqual(parseGrantArgs(["a@company.com", "leave.apply"]), { mode: "grant", email: "a@company.com", code: "leave.apply", reason: "" });
     assert.deepEqual(parseGrantArgs(["--list", "organization.company.approve"]), { mode: "list", code: "organization.company.approve" });
+  });
+
+  test("a sensitive permission needs --reason (grant and revoke)", () => {
+    assert.match(parseGrantArgs(["a@company.com", "salary.read"]).error, /sensitive permission: give a reason/);
+    assert.match(parseGrantArgs(["--revoke", "a@company.com", "payroll.approve", "--reason", "no"]).error, /at least 5/);
+    assert.match(parseGrantArgs(["a@company.com", "salary.read", "--reason"]).error, /needs the reason/);
+    assert.equal(parseGrantArgs(["a@company.com", "salary.read", "--reason", "Payroll cover"]).reason, "Payroll cover");
   });
 
   test("refuses unknown permissions, options and shapes", () => {

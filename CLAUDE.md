@@ -31,8 +31,9 @@ npm run dev:prod                          # the API on the production database
 npm run prod -- src/scripts/<script>.js   # a script on production, e.g. src/scripts/migrateAadhaarLast4.js --dry-run
 npm run prod -- src/scripts/resetPassword.js <email>          # set one user's password (typed twice, hidden; never printed)
 npm run prod -- src/scripts/resetPassword.js --list-default   # read-only: emails still on the old demo password
-npm run prod -- src/scripts/grantPermission.js <email> <permission>            # direct grant, e.g. dsc.secret.read
-npm run prod -- src/scripts/grantPermission.js --revoke <email> <permission>   # removes the direct grant only
+npm run prod -- src/scripts/grantPermission.js <email> <permission> --reason "why"           # direct grant, e.g. dsc.secret.read
+npm run prod -- src/scripts/grantPermission.js --revoke <email> <permission> --reason "why"  # removes the direct grant only
+                           # --reason is required for sensitive permissions; every grant/revoke is in the access audit
 npm run prod -- src/scripts/grantPermission.js --list <permission>             # read-only: who has it and how
 npm test                   # node --test test/*.test.js (server/test/)
 npm run smoke:dev          # API smoke test (scripts-dev/smoke.mjs) against hrms_dev only; needs npm run dev running; writes test data to hrms_dev

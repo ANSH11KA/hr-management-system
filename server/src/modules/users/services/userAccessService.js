@@ -90,7 +90,8 @@ const nextFields = (user, action, { role, permissionId }) => {
     case "role_removed":
       return { roles: without(roles, role._id), directPermissions: direct, deniedPermissions: denied };
     case "permission_granted":
-      return { roles, directPermissions: [...direct, String(permissionId)], deniedPermissions: without(denied, permissionId) };
+      // A denial still wins; it is removed separately (denial_removed).
+      return { roles, directPermissions: [...direct, String(permissionId)], deniedPermissions: denied };
     case "grant_removed":
       return { roles, directPermissions: without(direct, permissionId), deniedPermissions: denied };
     case "permission_denied":

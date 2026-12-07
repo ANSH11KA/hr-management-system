@@ -76,6 +76,13 @@ describe("changing a user's access", () => {
     await assert.rejects(change({ action: "grant_removed", permission: "leave.org.read" }), status(409, /no direct grant/));
   });
 
+  test("a grant leaves an existing denial in place (the denial wins)", async () => {
+    await change({ action: "permission_denied", permission: "leave.org.read" });
+    await change({ action: "permission_granted", permission: "leave.org.read" });
+    const row = (await getUserAccess(emp._id)).permissions.find((p) => p.code === "leave.org.read");
+    assert.deepEqual([row.sources, row.denied, row.effective], [["direct"], true, false]);
+  });
+
   test("nobody changes their own access", async () => {
     await assert.rejects(applyAccessChange({ userId: admin._id, action: "permission_granted", permission: "leave.org.read" }, screen), status(403, /own/));
   });
