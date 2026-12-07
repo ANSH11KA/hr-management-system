@@ -50,6 +50,7 @@ import { POLICY_UPLOAD_DIR } from "../modules/policies/services/policyService.js
 import { dashboard, workDashboard } from "../modules/dashboard/controllers/dashboard.js";
 import * as roleControllers from "../modules/users/controllers/roles.js";
 import * as userAccessControllers from "../modules/users/controllers/userAccess.js";
+import { accessAudit } from "../modules/users/controllers/accessAudit.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
 
 const r = Router();
@@ -1280,6 +1281,8 @@ r.get("/dashboard/work", protect, requirePermission("dashboard.read"), workDashb
 const readRoles = requirePermission("role.read");
 const manageRoles = requirePermission("role.manage");
 r.get("/access/catalogue", protect, readRoles, roleControllers.catalogue);
+// Role and user access changes together (read-only; both are append-only).
+r.get("/access/audit", protect, readRoles, accessAudit);
 r.get("/roles", protect, readRoles, roleControllers.listRoles);
 r.get("/roles/:id", protect, readRoles, roleControllers.getRole);
 r.get("/roles/:id/impact", protect, readRoles, roleControllers.roleImpact);
