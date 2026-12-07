@@ -41,7 +41,7 @@ export const applyLifecycleAction = async (id, body, actingUser) => {
         throw httpError(400, "You can't change your own employment lifecycle.");
       }
 
-      const { set, history, userActive } = planLifecycleAction({
+      const { set, history, userActive, push = {} } = planLifecycleAction({
         employee: asPlain(employee),
         body,
         today: todayStr(),
@@ -51,7 +51,7 @@ export const applyLifecycleAction = async (id, body, actingUser) => {
       const updated = await Employee.findOneAndUpdate(
         // Guards against two HR users acting at once.
         { _id: employee._id, employmentStatus: employee.employmentStatus, "employment.stage": employee.employment?.stage ?? null },
-        { $set: set, $push: { "employment.history": history } },
+        { $set: set, $push: { "employment.history": history, ...push } },
         { returnDocument: "after", session, runValidators: true, projection: FIELDS }
       ).lean();
       if (!updated) throw httpError(409, "The employee changed meanwhile. Reload and try again.");

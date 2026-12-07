@@ -17,9 +17,11 @@ export const LOCKED_FIELDS = {
   functionalManager: "Functional manager",
   projectManagers: "Project managers",
   siteManager: "Site manager",
+  // Changes through a lifecycle action (confirm, notice, exit, rejoin).
+  employmentStatus: "Employment status",
 };
 
-const TEXT_FIELDS = new Set(["department", "designation"]);
+const TEXT_FIELDS = new Set(["department", "designation", "employmentStatus"]);
 
 const idOf = (value) => (value ? String(value._id || value) : "");
 
@@ -56,5 +58,14 @@ export const lockedFieldChanges = (body = {}, employee = {}) => [
   ),
 ];
 
-export const lockedFieldsMessage = (labels) =>
-  `${labels.join(", ")} can't be changed here. Use a transfer or promotion, or "Correct a mistake" if the record is wrong.`;
+export const lockedFieldsMessage = (labels) => {
+  const organization = labels.filter((label) => label !== LOCKED_FIELDS.employmentStatus);
+  const parts = [];
+  if (organization.length) {
+    parts.push(`${organization.join(", ")} can't be changed here. Use a transfer or promotion, or "Correct a mistake" if the record is wrong.`);
+  }
+  if (organization.length < labels.length) {
+    parts.push("Employment status changes through the employment lifecycle (confirm, notice, exit, rejoin).");
+  }
+  return parts.join(" ");
+};

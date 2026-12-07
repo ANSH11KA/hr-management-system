@@ -5,6 +5,10 @@
 //       |  '--extend_probation              |   '--withdraw_notice--> back to probation / confirmed
 //       '--start_notice / exit -------------'
 //
+//   exited --rejoin--> probation / confirmed   (a new stint: the old one
+//   is kept in employment.previousStints, joiningDate becomes the rejoin
+//   date, the exit fields are cleared and the login is turned back on)
+//
 // Employee.employment holds the stage, its dates and the history of HR
 // actions. employmentStatus stays the coarse "working or not" field the
 // rest of the system reads (active / probation / inactive): confirm sets
@@ -23,7 +27,7 @@ export const LIFECYCLE_STAGES = Object.freeze(["probation", "confirmed", "notice
 
 export const EXIT_TYPES = Object.freeze(["resignation", "termination", "retirement", "contract_end", "absconding", "other"]);
 
-export const LIFECYCLE_ACTIONS = Object.freeze(["confirm", "extend_probation", "start_notice", "withdraw_notice", "exit"]);
+export const LIFECYCLE_ACTIONS = Object.freeze(["confirm", "extend_probation", "start_notice", "withdraw_notice", "exit", "rejoin"]);
 
 const LEFT_STATUSES = ["inactive", "terminated"];
 
@@ -100,6 +104,7 @@ const ACTION_LABELS = {
   start_notice: "Start notice period",
   withdraw_notice: "Withdraw notice",
   exit: "Record exit",
+  rejoin: "Rejoin",
 };
 
 const ALLOWED_FROM = {
@@ -108,14 +113,16 @@ const ALLOWED_FROM = {
   start_notice: ["probation", "confirmed"],
   withdraw_notice: ["notice_period"],
   exit: ["probation", "confirmed", "notice_period"],
+  rejoin: ["exited"],
 };
 
 // What an HR action changes. Pure.
 //   employee: { employmentStatus, joiningDate ("YYYY-MM-DD"), employment }
 //   body: the action and its fields
-// Returns { set, history, userActive } where `set` are Employee fields to
-// $set (dotted paths), `history` the entry to push, and userActive
-// false / true / undefined (leave the login as it is).
+// Returns { set, history, userActive, push } where `set` are Employee
+// fields to $set (dotted paths), `history` the entry to push, userActive
+// false / true / undefined (leave the login as it is), and `push` other
+// arrays to append to ({ "employment.previousStints": stint }).
 export const planLifecycleAction = ({ employee, body = {}, today, userId = null, now = new Date() }) => {
   const action = body.action;
   if (!LIFECYCLE_ACTIONS.includes(action)) throw httpError(400, "Unknown lifecycle action.");
@@ -132,6 +139,7 @@ export const planLifecycleAction = ({ employee, body = {}, today, userId = null,
   let to = from;
   let effectiveDate = today;
   let userActive;
+  const push = {};
 
   if (action === "confirm") {
     effectiveDate = dateField(body, "effectiveDate", "confirmation date", errors, { required: false }) || today;
@@ -229,6 +237,54 @@ export const planLifecycleAction = ({ employee, body = {}, today, userId = null,
     });
   }
 
+  if (action === "rejoin") {
+    const rejoinDate = dateField(body, "rejoinDate", "rejoining date", errors);
+    // Recorded on or after the day, like an exit, so the login isn't back
+    // before the person is.
+    if (rejoinDate && rejoinDate > today) {
+      errors.rejoinDate = `The rejoining can be recorded from ${rejoinDate}, the first day back.`;
+    }
+    const lastDay = employment.lastWorkingDate || (employment.exitDate ? addDays(employment.exitDate, -1) : null);
+    if (rejoinDate && lastDay && rejoinDate <= lastDay) {
+      errors.rejoinDate = `The rejoining date must be after the last working day (${lastDay}).`;
+    }
+    const stage = text(body.stage) || "probation";
+    if (!["probation", "confirmed"].includes(stage)) errors.stage = "Choose probation or confirmed.";
+    let probationEndDate = null;
+    if (stage === "probation") {
+      probationEndDate = dateField(body, "probationEndDate", "probation end date", errors);
+      if (probationEndDate && rejoinDate && probationEndDate <= rejoinDate) {
+        errors.probationEndDate = "Probation must end after the rejoining date.";
+      }
+    }
+    reasonField(body, errors, { required: true });
+    if (Object.keys(errors).length) fail(errors);
+
+    effectiveDate = rejoinDate;
+    to = stage;
+    userActive = true;
+    push["employment.previousStints"] = {
+      joiningDate,
+      lastWorkingDate: employment.lastWorkingDate || null,
+      exitDate: employment.exitDate || null,
+      exitType: employment.exitType || null,
+      exitReason: employment.exitReason || "",
+    };
+    Object.assign(set, {
+      employmentStatus: stage === "probation" ? "probation" : "active",
+      joiningDate: rejoinDate,
+      "employment.stage": stage,
+      "employment.probationEndDate": probationEndDate,
+      "employment.confirmationDate": stage === "confirmed" ? rejoinDate : null,
+      "employment.stageBeforeNotice": null,
+      "employment.noticeStartDate": null,
+      "employment.lastWorkingDate": null,
+      "employment.exitDate": null,
+      "employment.exitType": null,
+      "employment.exitReason": "",
+    });
+  }
+
   const history = {
     action,
     fromStage: from,
@@ -239,7 +295,7 @@ export const planLifecycleAction = ({ employee, body = {}, today, userId = null,
     at: now,
   };
 
-  return { set, history, userActive };
+  return { set, history, userActive, push };
 };
 
 // Lifecycle as the client shows it.

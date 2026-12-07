@@ -58,7 +58,7 @@ describe("stages", () => {
     assert.equal(view.stage, "probation");
     assert.deepEqual(view.actions, ["confirm", "extend_probation", "start_notice", "exit"]);
     assert.deepEqual(view.history.map((item) => item.action), ["b", "a"]);
-    assert.deepEqual(lifecycleView({ employmentStatus: "inactive" }).actions, []);
+    assert.deepEqual(lifecycleView({ employmentStatus: "inactive" }).actions, ["rejoin"]);
   });
 });
 
@@ -143,5 +143,69 @@ describe("notice and exit", () => {
     rejects(() => plan(confirmed, { action: "exit", lastWorkingDate: TODAY }), 400, "reason");
     rejects(() => plan({ employmentStatus: "inactive" }, { action: "confirm" }), 409);
     rejects(() => plan(confirmed, { action: "fly" }), 400);
+  });
+});
+
+describe("rejoin", () => {
+  const exited = {
+    joiningDate: "2024-01-15",
+    employmentStatus: "inactive",
+    employment: { stage: "exited", lastWorkingDate: "2026-06-30", exitDate: "2026-07-01", exitType: "resignation", exitReason: "Higher studies" },
+  };
+
+  test("only from exited", () => {
+    rejects(() => plan(confirmed, { action: "rejoin", rejoinDate: TODAY, stage: "confirmed", reason: "Back" }), 409);
+    rejects(() => plan(probation, { action: "rejoin", rejoinDate: TODAY, stage: "confirmed", reason: "Back" }), 409);
+  });
+
+  test("a new stint: the old one is kept, exit fields cleared, login back on", () => {
+    const { set, history, userActive, push } = plan(exited, {
+      action: "rejoin",
+      rejoinDate: "2026-12-01",
+      stage: "probation",
+      probationEndDate: "2027-03-01",
+      reason: "Rehired after studies",
+    });
+    assert.equal(userActive, true);
+    assert.deepEqual(push, {
+      "employment.previousStints": {
+        joiningDate: "2024-01-15",
+        lastWorkingDate: "2026-06-30",
+        exitDate: "2026-07-01",
+        exitType: "resignation",
+        exitReason: "Higher studies",
+      },
+    });
+    assert.equal(set.employmentStatus, "probation");
+    assert.equal(set.joiningDate, "2026-12-01");
+    assert.equal(set["employment.stage"], "probation");
+    assert.equal(set["employment.probationEndDate"], "2027-03-01");
+    assert.equal(set["employment.exitDate"], null);
+    assert.equal(set["employment.lastWorkingDate"], null);
+    assert.equal(set["employment.exitType"], null);
+    assert.deepEqual([history.action, history.fromStage, history.toStage, history.effectiveDate], ["rejoin", "exited", "probation", "2026-12-01"]);
+  });
+
+  test("straight to confirmed", () => {
+    const { set } = plan(exited, { action: "rejoin", rejoinDate: TODAY, stage: "confirmed", reason: "Rehired" });
+    assert.equal(set.employmentStatus, "active");
+    assert.equal(set["employment.confirmationDate"], TODAY);
+    assert.equal(set["employment.probationEndDate"], null);
+  });
+
+  test("checks: date not ahead, after the last working day, probation end, stage and reason", () => {
+    const body = { action: "rejoin", rejoinDate: TODAY, stage: "confirmed", reason: "Rehired" };
+    rejects(() => plan(exited, { ...body, rejoinDate: "2026-12-11" }), 400, "rejoinDate");
+    rejects(() => plan(exited, { ...body, rejoinDate: "2026-06-30" }), 400, "rejoinDate");
+    rejects(() => plan(exited, { ...body, rejoinDate: undefined }), 400, "rejoinDate");
+    rejects(() => plan(exited, { ...body, stage: "probation" }), 400, "probationEndDate");
+    rejects(() => plan(exited, { ...body, stage: "probation", probationEndDate: TODAY }), 400, "probationEndDate");
+    rejects(() => plan(exited, { ...body, stage: "notice_period" }), 400, "stage");
+    rejects(() => plan(exited, { ...body, reason: "" }), 400, "reason");
+  });
+
+  test("someone deactivated before lifecycles (no exit dates) can rejoin", () => {
+    const { set } = plan({ employmentStatus: "terminated" }, { action: "rejoin", rejoinDate: TODAY, stage: "confirmed", reason: "Rehired" });
+    assert.equal(set.employmentStatus, "active");
   });
 });

@@ -810,12 +810,12 @@ export const updateEmployee = wrap(async (req, res) => {
   // BASIC EMPLOYEE INFORMATION
   // ------------------------------------------------
 
-  // Not here: department, designation, the managers and the structured
-  // department / designation / job level (see lockedFieldChanges above).
+  // Not here: department, designation, the managers, the structured
+  // department / designation / job level, and employmentStatus (see
+  // lockedFieldChanges above).
   const allowed = [
     "phone",
     "joiningDate",
-    "employmentStatus",
     "employeeId",
     "employmentType",
     "workLocation",
@@ -1046,22 +1046,11 @@ if (structuredOrganizationFields.has(key)) continue;
     throw error;
   }
 
-  // Update associated login account.
-  await User.findByIdAndUpdate(
-    employee.user,
-    {
-      isActive: ACTIVE_STATUSES.includes(
-        employee.employmentStatus
-      ),
-      ...(body.personal !== undefined
-        ? {
-            name: makeEmployeeName(
-              mergedPersonal
-            ),
-          }
-        : {}),
-    }
-  );
+  // The login's name follows the personal details. Its active flag is
+  // left alone: status changes only through the lifecycle, which sets it.
+  if (body.personal !== undefined) {
+    await User.findByIdAndUpdate(employee.user, { name: makeEmployeeName(mergedPersonal) });
+  }
 
   await safeEmployeePopulate(employee);
 

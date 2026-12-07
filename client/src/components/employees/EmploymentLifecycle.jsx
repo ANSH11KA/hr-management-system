@@ -63,6 +63,24 @@ const ACTIONS = {
     ],
     note: "Exit sets the employee inactive and blocks their login.",
   },
+  rejoin: {
+    label: "Rejoin",
+    fields: [
+      { name: "rejoinDate", label: "Rejoining date", kind: "date", required: true, hint: "Recorded on or after this day." },
+      {
+        name: "stage",
+        label: "Rejoins on",
+        kind: "select",
+        required: true,
+        options: [
+          { value: "probation", label: "Probation" },
+          { value: "confirmed", label: "Confirmed" },
+        ],
+      },
+      { name: "probationEndDate", label: "Probation ends", kind: "date", required: true, showIf: (values) => values.stage === "probation" },
+    ],
+    note: "A new stint: the joining date becomes the rejoining date, the earlier stint and its exit stay in the history, and the login works again.",
+  },
 };
 
 const fmtDate = (value) => {
@@ -78,6 +96,7 @@ const initialValues = (action, view) => {
     return { lastWorkingDate: view.lastWorkingDate || "", exitType: view.exitType || "resignation", reason: "" };
   }
   if (action === "start_notice") return { noticeStartDate: "", lastWorkingDate: "", exitType: "resignation", reason: "" };
+  if (action === "rejoin") return { rejoinDate: "", stage: "probation", probationEndDate: "", reason: "" };
   return { reason: "" };
 };
 
@@ -115,7 +134,10 @@ export default function EmploymentLifecycle({ employeeId, canManage = false, onC
     setBusy(true);
     setMsg(null);
     try {
-      const { data } = await api.post(`/employees/${employeeId}/lifecycle`, { action: editor.action, ...editor.values });
+      // Hidden fields (showIf) aren't sent.
+      const visible = new Set(["reason", ...config.fields.filter((field) => !field.showIf || field.showIf(editor.values)).map((field) => field.name)]);
+      const values = Object.fromEntries(Object.entries(editor.values).filter(([name]) => visible.has(name)));
+      const { data } = await api.post(`/employees/${employeeId}/lifecycle`, { action: editor.action, ...values });
       setView(data);
       setMsg({ type: "success", text: `${ACTIONS[editor.action].label}: done.` });
       setEditor(null);
@@ -180,7 +202,7 @@ export default function EmploymentLifecycle({ employeeId, canManage = false, onC
         <form onSubmit={submit} className="space-y-3 rounded-xl border border-slate-200 p-4" noValidate>
           <p className="text-sm font-semibold text-slate-800">{config.label}</p>
           <FieldGrid layout="grid">
-            {config.fields.map((field) => (
+            {config.fields.filter((field) => !field.showIf || field.showIf(editor.values)).map((field) => (
               <FormField
                 key={field.name}
                 field={field}

@@ -177,3 +177,12 @@ describe("history list", () => {
     assert.equal(events[1].toStage, "confirmed");
   });
 });
+
+describe("employee PUT: employment status", () => {
+  test("changes only through the lifecycle", () => {
+    assert.deepEqual(lockedFieldChanges({ employmentStatus: "active" }, { employmentStatus: "active" }), []);
+    assert.deepEqual(lockedFieldChanges({ employmentStatus: "active" }, { employmentStatus: "inactive" }), ["Employment status"]);
+    assert.match(lockedFieldsMessage(["Employment status"]), /^Employment status changes through the employment lifecycle/);
+    assert.match(lockedFieldsMessage(["Department", "Employment status"]), /^Department can't be changed here\..* Employment status changes/);
+  });
+});

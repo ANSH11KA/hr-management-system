@@ -706,7 +706,7 @@ const buildFormData = (form, files, editing) => {
   }
 
   // Locked on edit: change through a transfer, promotion or correction.
-  const locked = ["department", "designation", "manager", "functionalManager", "siteManager"];
+  const locked = ["department", "designation", "manager", "functionalManager", "siteManager", "employmentStatus"];
 
   fields.filter(key => !(editing && locked.includes(key))).forEach(key => {
     const value = form[key];
@@ -1638,24 +1638,12 @@ export default function Employees() {
   // REACTIVATE EMPLOYEE
   // ------------------------------------------------
 
+  // A rejoin is a lifecycle action (new stint, dates, reason): open the
+  // employee's panel, where "Rejoin" is offered under Employment lifecycle.
   const reactivate = async employee => {
-    const name = employee.user?.name || getEmployeeName(employee);
-
-    const confirmed = window.confirm(
-      `Reactivate ${name}? Their employment status will be changed to Active and they will be able to log in again.`
-    );
-
-    if (!confirmed) return;
-
     try {
       setError("");
-
-      const formData = new FormData();
-      formData.append("employmentStatus", "active");
-
-      await api.put(`/employees/${employee._id}`, formData);
-
-      setReloadKey(key => key + 1);
+      await openPreview(employee);
     } catch (err) {
       setError(errMsg(err));
     }
@@ -1711,13 +1699,13 @@ export default function Employees() {
               <Pencil size={compact ? 16 : 17} />
             </button>
 
-            {isInactive && (
+            {(isInactive || isTerminated) && (
               <button
                 type="button"
                 onClick={() => reactivate(employee)}
                 className={`${buttonClass} text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700`}
-                aria-label="Reactivate employee"
-                title="Reactivate employee"
+                aria-label="Rejoin employee"
+                title="Rejoin (opens the employment lifecycle)"
               >
                 <UserCheck size={compact ? 16 : 17} />
               </button>
@@ -2679,13 +2667,20 @@ export default function Employees() {
                           ]}
                         />
 
-                        {editingId &&
-                          selectField("Employment status", "employmentStatus", [
-                            { value: "active", label: "Active" },
-                            { value: "probation", label: "Probation" },
-                            { value: "inactive", label: "Inactive" },
-                            { value: "terminated", label: "Terminated" },
-                          ])}
+                        {editingId && (
+                          <SelectField
+                            label="Employment status (changes through the lifecycle)"
+                            value={form.employmentStatus}
+                            onChange={() => {}}
+                            disabled
+                            options={[
+                              { value: "active", label: "Active" },
+                              { value: "probation", label: "Probation" },
+                              { value: "inactive", label: "Inactive" },
+                              { value: "terminated", label: "Terminated" },
+                            ]}
+                          />
+                        )}
                       </>
                     )}
                   </div>
