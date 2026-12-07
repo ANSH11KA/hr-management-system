@@ -21,6 +21,8 @@ import {
 } from "../../../modules/daily-reports/services/darRules.js";
 import { MAX_STATUS_DAYS, datesBetween, loadDayStatuses } from "../../../modules/daily-reports/services/darStatusService.js";
 import { notifyDarEvent } from "../../../modules/daily-reports/services/darNotifications.js";
+import { buildDarReport, darReportCsv } from "../../../modules/daily-reports/services/darReport.js";
+import { sendCsv } from "../../../shared/utils/csv.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
 import { todayStr } from "../../../shared/utils/time.js";
@@ -860,6 +862,15 @@ export const listReports = wrap(async (req, res) => {
   return res.json(reports);
 });
 
+// =====================================
+// WEEKLY / MONTHLY REPORT (darReport.js), JSON or ?format=csv
+// =====================================
+
+export const darSummary = wrap(async (req, res) => {
+  const report = await buildDarReport(req.query || {}, { permissions: req.permissions, employee: req.employee });
+  if (req.query?.format === "csv") return sendCsv(res, `dar-report-${report.from}-to-${report.to}.csv`, darReportCsv(report));
+  return res.json(report);
+});
 // =====================================
 // ONE REPORT (in scope; a draft only for its owner)
 // =====================================

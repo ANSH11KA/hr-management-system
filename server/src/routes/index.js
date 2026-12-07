@@ -386,6 +386,8 @@ r.put("/reports/:id", protect, requirePermission("dar.update"), requireEmployeeP
 r.get("/reports/me", protect, requirePermission("dar.own.read"), requireEmployeeProfile, rep.myReports);
 r.get("/reports/me/status", protect, requirePermission("dar.own.read"), requireEmployeeProfile, rep.myDarStatus);
 r.get("/reports", protect, readDar, rep.listReports);
+// Weekly / monthly report: ?week=YYYY-MM-DD | month=YYYY-MM | from=&to=, &format=csv
+r.get("/reports/summary", protect, readDar, rep.darSummary);
 r.get("/reports/:id", protect, readDar, rep.getReport);
 
 // One decision on the whole report, optional remarks per line (in team or

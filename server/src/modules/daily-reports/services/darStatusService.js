@@ -39,7 +39,7 @@ export const loadDayStatuses = async (employees, { from, to, now = new Date() })
       .select("employee startDate endDate dayType")
       .lean(),
     DailyReport.find({ employee: { $in: ids }, reportDate: { $gte: from, $lte: to } })
-      .select("employee reportDate overallStatus isLate totalHours submittedAt")
+      .select("employee reportDate overallStatus isLate totalHours submittedAt tasks.hoursSpent")
       .lean(),
     companyIds.length ? Company.find({ _id: { $in: companyIds } }).select("darDeadlineTime").lean() : [],
   ]);
@@ -72,7 +72,15 @@ export const loadDayStatuses = async (employees, { from, to, now = new Date() })
           leave: leaveDays.get(date) || null,
           status: dayStatus({ expected, report, deadline, now }),
           deadline,
-          report: report ? { _id: report._id, overallStatus: report.overallStatus, isLate: report.isLate, totalHours: report.totalHours } : null,
+          // Older reports have no stored total: the sum of their lines.
+          report: report
+            ? {
+                _id: report._id,
+                overallStatus: report.overallStatus,
+                isLate: report.isLate,
+                totalHours: report.totalHours ?? Math.round((report.tasks || []).reduce((sum, line) => sum + (Number(line.hoursSpent) || 0), 0) * 100) / 100,
+              }
+            : null,
         };
       })
     );
