@@ -1239,6 +1239,143 @@ await check("Tasks", "task templates: HR manages, an employee can only list", as
   return { pass: no.status === 403 && list.status === 200, detail: `${no.status} / ${list.status}` };
 });
 
+// ---------- Help requests ----------
+// emp2 and helperEmp report to mgr (same team); far reports to mgr2
+// (another team); outsider has no manager (HR reviews).
+const mgr2 = await createEmployee("mgrtwo", "manager");
+const far = await createEmployee("far", "employee", mgr2.id);
+const ownTask = async (title) => (await call("POST", "/task-assignments", emp2.token, { title: `${title} ${RUN}`, dueDate: D(5) })).data?.assignment?._id;
+const helpTasks = { team: await ownTask("Help team"), cross: await ownTask("Help cross"), hr: await ownTask("Help HR"), cancel: await ownTask("Help cancel") };
+const ask = (taskId, helperId, reason = "Need a hand with the numbers") => call("POST", "/help-requests", emp2.token, { taskId, helperId, reason });
+const helpReq = async (token, reqId) => ((await call("GET", "/help-requests", token)).data?.requests || []).find((r) => r._id === reqId);
+
+await check("Help", "the picker lists the team first and marks who needs a review", async () => {
+  const r = await call("GET", "/help-requests/team-members", emp2.token);
+  const list = r.data?.members || [];
+  const mate = list.find((m) => m._id === helperEmp.id);
+  const other = list.find((m) => m._id === far.id);
+  return { pass: r.status === 200 && mate?.sameTeam === true && mate?.needsReview === false && other?.needsReview === true && list[0]?.sameTeam === true, detail: `${r.status} n=${list.length}` };
+});
+await check("Help", "only the task's assignee can ask; not for oneself", async () => {
+  const notMine = await call("POST", "/help-requests", helperEmp.token, { taskId: helpTasks.team, helperId: far.id, reason: "Not my task at all" });
+  const self = await ask(helpTasks.team, emp2.id);
+  return { pass: notMine.status === 404 && self.status === 400, detail: `${notMine.status} / ${self.status}` };
+});
+
+let teamHelp;
+await check("Help", "same team: no review; the helper is notified", async () => {
+  const r = await ask(helpTasks.team, helperEmp.id);
+  teamHelp = r.data?.request?._id;
+  return {
+    pass: r.status === 201 && r.data?.request?.reviewRequired === false && (await notified(helperEmp.token, "HELP_REQUESTED", "helpRequest", teamHelp)),
+    detail: msg(r),
+  };
+});
+await check("Help", "the same open request twice is refused", async () => expect(await ask(helpTasks.team, helperEmp.id), 409));
+await check("Help", "the helper accepts: approved at once, now a helper on the task, the requester notified", async () => {
+  const r = await call("PATCH", `/help-requests/${teamHelp}/helper-response`, helperEmp.token, { decision: "accepted" });
+  const task = await call("GET", `/task-assignments/${helpTasks.team}`, helperEmp.token);
+  return {
+    pass: r.status === 200 && r.data?.request?.status === "Approved" && task.status === 200 && (await notified(emp2.token, "HELP_ACCEPTED", "helpRequest", teamHelp)),
+    detail: `${msg(r)} task=${task.status}`,
+  };
+});
+await check("Help", "progress: only the helper; the requester is notified; 100% completes", async () => {
+  const byRequester = await call("PATCH", `/help-requests/${teamHelp}/progress`, emp2.token, { progress: 50 });
+  const first = await call("PATCH", `/help-requests/${teamHelp}/progress`, helperEmp.token, { progress: 40, hours: 1.5, note: "Checked Q1" });
+  const done = await call("PATCH", `/help-requests/${teamHelp}/progress`, helperEmp.token, { progress: 100, hours: 1 });
+  const req = done.data?.request;
+  return {
+    pass:
+      byRequester.status === 403 &&
+      first.data?.request?.status === "In Progress" &&
+      req?.status === "Completed" &&
+      req?.contributions?.length === 2 &&
+      (await notified(emp2.token, "HELP_COMPLETED", "helpRequest", teamHelp)),
+    detail: `${byRequester.status} ${first.status} ${msg(done)}`,
+  };
+});
+await check("Help", "every step is in the history with from/to", async () => {
+  const req = await helpReq(emp2.token, teamHelp);
+  const steps = (req?.history || []).map((h) => `${h.action}:${h.toStatus}`).join(",");
+  return { pass: steps === "created:Pending Helper,accepted:Approved,started:In Progress,completed:Completed", detail: steps };
+});
+await check("Help", "contributions: the manager sees their report's, the outsider can't", async () => {
+  const r = await call("GET", `/help-requests/contributions?employee=${helperEmp.id}`, mgr.token);
+  const out = await call("GET", `/help-requests/contributions?employee=${helperEmp.id}`, outsider.token);
+  return { pass: r.status === 200 && r.data?.completed >= 1 && r.data?.hours >= 2.5 && out.status === 403, detail: `${msg(r)} hours=${r.data?.hours} out=${out.status}` };
+});
+
+let crossHelp;
+await check("Help", "another team: the helper's manager will review", async () => {
+  const r = await ask(helpTasks.cross, far.id);
+  crossHelp = r.data?.request?._id;
+  const reviewer = r.data?.request?.manager?.email;
+  return { pass: r.status === 201 && r.data?.request?.reviewRequired === true && reviewer === `mgrtwo.${RUN}@demo.com`, detail: `${msg(r)} reviewer=${reviewer}` };
+});
+await check("Help", "after the helper accepts it waits for review; the reviewer is notified", async () => {
+  const r = await call("PATCH", `/help-requests/${crossHelp}/helper-response`, far.token, { decision: "accepted" });
+  return { pass: r.data?.request?.status === "Pending Manager" && (await notified(mgr2.token, "HELP_REVIEW_NEEDED", "helpRequest", crossHelp)), detail: msg(r) };
+});
+await check("Help", "the requester's manager and the requester can't approve it", async () => {
+  const byMgr = await call("PATCH", `/help-requests/${crossHelp}/manager-response`, mgr.token, { decision: "approved" });
+  const byRequester = await call("PATCH", `/help-requests/${crossHelp}/manager-response`, emp2.token, { decision: "approved" });
+  return { pass: byMgr.status === 403 && byRequester.status === 403, detail: `${byMgr.status} / ${byRequester.status}` };
+});
+await check("Help", "the helper's manager approves; both are notified; the helper joins the task", async () => {
+  const r = await call("PATCH", `/help-requests/${crossHelp}/manager-response`, mgr2.token, { decision: "approved", note: "Fine for two days" });
+  const task = await call("GET", `/task-assignments/${helpTasks.cross}`, far.token);
+  const last = r.data?.request?.history?.at(-1);
+  return {
+    pass: r.status === 200 && last?.action === "approved" && last?.viaFallback === false && task.status === 200 && (await notified(far.token, "HELP_APPROVED", "helpRequest", crossHelp)),
+    detail: `${msg(r)} task=${task.status}`,
+  };
+});
+await check("Help", "the reviewer revokes: the helper loses the task, both are notified", async () => {
+  const r = await call("PATCH", `/help-requests/${crossHelp}/revoke`, mgr2.token, { note: "Needed elsewhere" });
+  const task = await call("GET", `/task-assignments/${helpTasks.cross}`, far.token);
+  return { pass: r.status === 200 && task.status === 404 && (await notified(emp2.token, "HELP_REVOKED", "helpRequest", crossHelp)), detail: `${msg(r)} task=${task.status}` };
+});
+
+let hrHelp;
+await check("Help", "a helper without a manager: HR reviews (HR inbox), recorded as fallback", async () => {
+  const r = await ask(helpTasks.hr, outsider.id);
+  hrHelp = r.data?.request?._id;
+  await call("PATCH", `/help-requests/${hrHelp}/helper-response`, outsider.token, { decision: "accepted" });
+  const inbox = await notified(hr, "HELP_REVIEW_NEEDED", "helpRequest", hrHelp);
+  const listed = await call("GET", "/help-requests?view=reviewing", hr);
+  const d = await call("PATCH", `/help-requests/${hrHelp}/manager-response`, hr, { decision: "rejected", note: "Not this week" });
+  return {
+    pass: r.data?.request?.manager === null && inbox && (listed.data?.requests || []).some((x) => x._id === hrHelp) && d.data?.request?.status === "Rejected by Manager" && d.data?.request?.history?.at(-1)?.viaFallback === true,
+    detail: `${msg(r)} inbox=${inbox} ${msg(d)}`,
+  };
+});
+await check("Help", "a helper declines; the requester is notified", async () => {
+  const r = await ask(helpTasks.cancel, far.id);
+  const d = await call("PATCH", `/help-requests/${r.data?.request?._id}/helper-response`, far.token, { decision: "declined", note: "On leave" });
+  return { pass: d.data?.request?.status === "Declined by Helper" && (await notified(emp2.token, "HELP_DECLINED", "helpRequest", r.data?.request?._id)), detail: msg(d) };
+});
+await check("Help", "the requester cancels an open request (the helper is notified); not twice", async () => {
+  const r = await ask(helpTasks.cancel, helperEmp.id);
+  const id = r.data?.request?._id;
+  const byHelper = await call("PATCH", `/help-requests/${id}/cancel`, helperEmp.token);
+  const c = await call("PATCH", `/help-requests/${id}/cancel`, emp2.token);
+  const again = await call("PATCH", `/help-requests/${id}/cancel`, emp2.token);
+  return {
+    pass: byHelper.status === 403 && c.status === 200 && again.status === 409 && (await notified(helperEmp.token, "HELP_CANCELLED", "helpRequest", id)),
+    detail: `${byHelper.status} ${c.status} ${again.status}`,
+  };
+});
+await check("Help", "listing scope: the outsider sees only their own; HR sees all", async () => {
+  const out = await call("GET", "/help-requests", outsider.token);
+  const all = await call("GET", "/help-requests", hr);
+  const outIds = (out.data?.requests || []).map((x) => x._id);
+  return {
+    pass: outIds.includes(hrHelp) && !outIds.includes(teamHelp) && [teamHelp, crossHelp, hrHelp].every((id) => (all.data?.requests || []).some((x) => x._id === id)),
+    detail: `${out.status} n=${outIds.length} / ${all.status}`,
+  };
+});
+
 // ---------- Report ----------
 const width = (key) => Math.max(key.length, ...results.map((r) => r[key].length));
 const cols = ["area", "check", "result", "detail"];
