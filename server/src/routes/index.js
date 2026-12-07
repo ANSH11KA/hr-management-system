@@ -562,6 +562,7 @@ r.post("/payroll/runs/:id/submit", protect, requirePermission("payroll.manage"),
 r.post("/payroll/runs/:id/return", protect, viewRuns, payrollRuns.returnRun);
 r.post("/payroll/runs/:id/approve", protect, requirePermission("payroll.approve"), payrollRuns.approve);
 r.post("/payroll/runs/:id/lock", protect, viewRuns, payrollRuns.lock);
+r.get("/payroll/carry-overs", protect, viewRuns, payrollRuns.carryOvers);
 
 // Own salary and salary history
 r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);

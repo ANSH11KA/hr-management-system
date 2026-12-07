@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { leaveDates, recordLockedChange } from "../../payroll/services/lockedChanges.js";
 
 import Attendance from "../../attendance/models/Attendance.js";
 import Employee from "../../employees/models/Employee.js";
@@ -511,6 +512,7 @@ export const applyReevaluation = async (body = {}, user) => {
           await reverseAllocation(leave, { userId: user._id, session, description: "Re-evaluated by HR: LOP days paid from the balance." });
           await allocateRequest(leave, { requestedDays: leave.requestedDays, types, userId: user._id, session, description: "Re-evaluated by HR." });
           await leave.save({ session });
+          await recordLockedChange({ employee: leave.employee, dates: leaveDates(leave), source: "leave_reevaluation", sourceId: leave._id, reason: "LOP days paid from the leave balance", by: user._id }, session);
           const after = { paidDays: roundDays(leave.paidDays), unpaidDays: roundDays(leave.unpaidDays) };
           await LeaveAudit.create(
             [{ action: "leave_reevaluated", performedBy: user._id, employee: employeeId, leaveType: typeCodeOf(leave.leaveType), leaveRequest: leave._id, details: { before, after } }],

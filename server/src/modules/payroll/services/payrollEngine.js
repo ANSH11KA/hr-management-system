@@ -95,7 +95,8 @@ export const calculatePayslip = ({
     }
   }
   for (const item of carryOvers) {
-    if (item.amount >= 0) {
+    if (item.amount === 0) continue;
+    if (item.amount > 0) {
       earnings.push({ code: "ARREARS", name: item.label, rate: null, amount: item.amount, kind: "carry_over" });
       extraWage += item.amount;
     } else {

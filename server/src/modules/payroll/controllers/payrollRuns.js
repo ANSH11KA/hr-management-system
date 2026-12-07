@@ -4,6 +4,8 @@
 // it. Returning and locking: either.
 import { wrap } from "../../../shared/utils/wrap.js";
 import * as runs from "../services/runService.js";
+// Installs the carry-over input and the after-lock step on the run.
+import { listCarryOvers } from "../services/carryOverService.js";
 
 export const list = wrap(async (req, res) => res.json(await runs.listRuns(req.query)));
 export const get = wrap(async (req, res) => res.json(await runs.getRun(req.params.id)));
@@ -42,3 +44,7 @@ export const approve = wrap(async (req, res) => {
 });
 
 export const lock = wrap(async (req, res) => res.json({ message: "Locked. Payslips are available to employees.", run: await runs.lockRun(req.params.id, req.user) }));
+
+// GET /payroll/carry-overs?companyId= : changes in locked months waiting for
+// the next run, with what it would pay, and the last ones paid.
+export const carryOvers = wrap(async (req, res) => res.json(await listCarryOvers(req.query)));

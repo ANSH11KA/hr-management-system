@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { recordLockedChange } from "../../payroll/services/lockedChanges.js";
 
 import Attendance from "../models/Attendance.js";
 import AttendanceRegularisation from "../models/AttendanceRegularisation.js";
@@ -343,6 +344,8 @@ export const createManualEntry = async (user, hrEmployee, body = {}) => {
       );
       await applyTimes(request, session);
       await request.save({ session });
+      // In a locked payroll month: paid in the next run (carry-over).
+      await recordLockedChange({ employee: employee._id, dates: [request.date], source: "manual_entry", sourceId: request._id, reason: request.reason || "Entered by HR", by: user._id }, session);
       result = request.toObject();
     });
   } finally {
@@ -415,6 +418,10 @@ export const reviewRegularisation = async (id, body, user, reviewerEmployee) => 
       }
 
       await request.save({ session });
+      if (status === "Approved") {
+        // In a locked payroll month: paid in the next run (carry-over).
+        await recordLockedChange({ employee: request.employee, dates: [request.date], source: "regularisation", sourceId: request._id, reason: request.reason || "Regularised", by: user._id }, session);
+      }
       result = request.toObject();
     });
   } finally {

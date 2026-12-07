@@ -457,6 +457,9 @@ export const afterLock = { handlers: [] };
 export const lockRun = async (id, user) => {
   const run = await runOr404(id);
   assertTransition(run, "lock");
+  // Only once the month is over: later attendance in it would otherwise
+  // never be paid or recovered.
+  if (run.month >= todayStr().slice(0, 7)) throw fail(409, `Payroll for ${run.month} can be locked once the month has ended.`);
   const at = new Date();
   const updated = await transition(run, "locked", "locked", user, { set: { lockedBy: user._id, lockedAt: at } });
   await PayrollEntry.updateMany({ run: run._id }, { $set: { published: true, publishedAt: at } });

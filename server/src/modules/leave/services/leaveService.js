@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { leaveDates, recordLockedChange } from "../../payroll/services/lockedChanges.js";
 import { chainHasReviewer } from "../../employees/services/reviewerChain.js";
 
 import LeaveRequest from "../models/LeaveRequest.js";
@@ -381,6 +382,9 @@ export const decideLeave = async ({
       });
 
       await leave.save({ session });
+      if (status === "Approved") {
+        await recordLockedChange({ employee: leave.employee, dates: leaveDates(leave), source: "leave_approval", sourceId: leave._id, reason: "Leave approved", by: userId }, session);
+      }
 
       updatedLeave = leave;
     });
@@ -456,6 +460,9 @@ const decideStagedLeave = async (leave, { status, reviewNote, userId, reviewerRo
     leave.currentApprovers = await stageApproverUsers(result.stages[result.next], applicant, session);
   }
   await leave.save({ session });
+  if (result.outcome === "Approved") {
+    await recordLockedChange({ employee: leave.employee, dates: leaveDates(leave), source: "leave_approval", sourceId: leave._id, reason: "Leave approved", by: userId }, session);
+  }
   return result;
 };
 
@@ -542,6 +549,7 @@ export const overrideLeaveDecision = async ({
       });
 
       await leave.save({ session });
+      await recordLockedChange({ employee: leave.employee, dates: leaveDates(leave), source: "leave_override", sourceId: leave._id, reason: `Leave ${status.toLowerCase()} by HR: ${reason.trim()}`, by: userId }, session);
 
       updatedLeave = leave;
     });
