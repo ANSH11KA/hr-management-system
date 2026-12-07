@@ -46,6 +46,7 @@ import StatusBadge from "../components/shared/StatusBadge";
 import AddressFields from "../components/form/AddressFields";
 import EmploymentLifecycle from "../components/employees/EmploymentLifecycle";
 import EmployeeHistory from "../components/employees/EmployeeHistory";
+import ExitClearance from "../components/employees/ExitClearance";
 import {
   EMPLOYEE_ADDRESS_KEYS,
   storedKey,
@@ -3642,6 +3643,13 @@ export default function Employees() {
                         canManage
                         onChanged={() => setReloadKey(key => key + 1)}
                       />
+                    </div>
+                  )}
+
+                  {(isAdmin || isManager) && (
+                    <div>
+                      <SectionHeading title="Exit clearance" />
+                      <ExitClearance key={previewEmployee._id} employeeId={previewEmployee._id} reloadKey={reloadKey} />
                     </div>
                   )}
 

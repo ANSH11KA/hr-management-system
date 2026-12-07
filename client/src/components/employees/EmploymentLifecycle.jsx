@@ -5,7 +5,8 @@ import Alert from "../shared/Alert";
 import FormField, { FieldGrid } from "../form/FormField";
 
 // Employment lifecycle of one employee: stage, dates, history and HR
-// actions (server: employees/services/lifecycleRules.js).
+// actions (server: employees/services/lifecycleRules.js). The exit also
+// needs the exit clearance complete (ExitClearance), or a reason to skip.
 //   probation -> confirmed -> notice period -> exited
 // The exit can be recorded only on or after the last working day; until
 // then the employee serves notice and keeps working.
@@ -60,6 +61,15 @@ const ACTIONS = {
     fields: [
       { name: "lastWorkingDate", label: "Last working day", kind: "date", required: true },
       { name: "exitType", label: "Exit type", kind: "select", required: true, options: EXIT_TYPES },
+      {
+        name: "clearanceOverride",
+        label: "Skip the exit clearance because…",
+        kind: "textarea",
+        rows: 2,
+        maxLength: 1000,
+        fullWidth: true,
+        hint: "Leave empty when the exit clearance is complete. Otherwise give the reason (at least 10 characters); it is kept in the history.",
+      },
     ],
     note: "Exit sets the employee inactive and blocks their login.",
   },
@@ -93,7 +103,7 @@ const fmtDate = (value) => {
 
 const initialValues = (action, view) => {
   if (action === "exit") {
-    return { lastWorkingDate: view.lastWorkingDate || "", exitType: view.exitType || "resignation", reason: "" };
+    return { lastWorkingDate: view.lastWorkingDate || "", exitType: view.exitType || "resignation", clearanceOverride: "", reason: "" };
   }
   if (action === "start_notice") return { noticeStartDate: "", lastWorkingDate: "", exitType: "resignation", reason: "" };
   if (action === "rejoin") return { rejoinDate: "", stage: "probation", probationEndDate: "", reason: "" };
