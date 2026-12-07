@@ -19,6 +19,8 @@ import LeavePolicySetting from "../src/modules/leave/models/LeavePolicySetting.j
 import LeaveRequest from "../src/modules/leave/models/LeaveRequest.js";
 import Employee from "../src/modules/employees/models/Employee.js";
 import User from "../src/modules/users/models/User.js";
+import { buildLeaveNotifications } from "../src/modules/leave/services/leaveNotifications.js";
+import { LEAVE_NOTIFICATION_TYPES } from "../src/modules/notifications/models/Notification.js";
 
 const FINANCE = "64b0000000000000000000f1";
 const ROLES = new Map([[FINANCE, "Finance head"]]);
@@ -193,5 +195,52 @@ describe("deciding a staged request (models stubbed)", () => {
       decideLeave({ id: "64b0000000000000000000a9", status: "Approved", reviewNote: "", userId: "u-m", reviewerRole: "manager", managerEmployeeId: MANAGER, reviewerEmployeeId: MANAGER }),
       /waiting for Functional manager/
     );
+  });
+});
+
+describe("approval chain notifications", () => {
+  const applicantUser = "64b00000000000000000c001";
+  const fmUser = "64b00000000000000000c002";
+  const financeUsers = ["64b00000000000000000c003", "64b00000000000000000c004"];
+  const person = { userId: applicantUser, name: "Asha Rao", employeeId: APPLICANT };
+  const twoLevels = () => buildStages([{ kind: "functional_manager", label: "Functional manager" }, { kind: "role", role: FINANCE, label: "Finance head" }], { hasFunctionalManager: true });
+  const leave = (fields) => ({
+    _id: "64b0000000000000000000a9",
+    startDate: new Date("2026-12-14T00:00:00+05:30"),
+    endDate: new Date("2026-12-14T00:00:00+05:30"),
+    requestedDays: 1,
+    ...fields,
+  });
+  const build = (fields) => buildLeaveNotifications({ typeName: "Earned leave", applicant: person, approverUserId: "64b00000000000000000c0ff", ...fields });
+
+  test("submitted: to the first level's approvers, not the reporting manager", () => {
+    const sent = build({ event: "submitted", leave: leave({ approvalStages: twoLevels(), currentApprovers: [fmUser] }), actorUserId: applicantUser });
+    assert.deepEqual(sent.map((n) => String(n.recipient)), [fmUser]);
+    assert.match(sent[0].message, /Waiting for your review \(Functional manager\)/);
+  });
+
+  test("a level approved: the next level's approvers and the applicant hear", () => {
+    const { stages } = decideStage(twoLevels(), { status: "Approved", userId: fmUser });
+    const sent = build({ event: "stage_approved", leave: leave({ approvalStages: stages, currentApprovers: financeUsers }), actorUserId: fmUser });
+    assert.deepEqual(sent.map((n) => String(n.recipient)), [...financeUsers, applicantUser]);
+    assert.match(sent[0].message, /approved by Functional manager and is waiting for your review \(Finance head\)/);
+    assert.equal(sent[2].type, "LEAVE_STAGE_APPROVED");
+    assert.match(sent[2].message, /Next: Finance head/);
+  });
+
+  test("an HR level (no named users): the HR inbox", () => {
+    const stages = buildStages([{ kind: "hr", label: "HR" }], {});
+    const [toHr] = build({ event: "submitted", leave: leave({ approvalStages: stages, currentApprovers: [] }), actorUserId: applicantUser });
+    assert.equal(toHr.recipientRole, "hr");
+    assert.equal(toHr.recipient, null);
+  });
+
+  test("cancelling a pending staged request tells the current level", () => {
+    const sent = build({ event: "cancelled", leave: leave({ approvalStages: twoLevels(), currentApprovers: [fmUser] }), actorUserId: applicantUser });
+    assert.deepEqual(sent.map((n) => String(n.recipient)), [fmUser]);
+  });
+
+  test("the model accepts the new type", () => {
+    assert.ok(LEAVE_NOTIFICATION_TYPES.includes("LEAVE_STAGE_APPROVED"));
   });
 });

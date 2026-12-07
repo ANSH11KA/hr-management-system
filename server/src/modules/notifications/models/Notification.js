@@ -25,7 +25,7 @@ export const DSC_NOTIFICATION_TYPES = Object.freeze([
   "DSC_RETURN_ACCEPTED",
 ]);
 
-export const LEAVE_NOTIFICATION_TYPES = Object.freeze(["LEAVE_SUBMITTED", "LEAVE_APPROVED", "LEAVE_REJECTED", "LEAVE_CANCELLED"]);
+export const LEAVE_NOTIFICATION_TYPES = Object.freeze(["LEAVE_SUBMITTED", "LEAVE_STAGE_APPROVED", "LEAVE_APPROVED", "LEAVE_REJECTED", "LEAVE_CANCELLED"]);
 
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
