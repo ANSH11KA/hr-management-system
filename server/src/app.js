@@ -11,6 +11,10 @@ import { connectDB } from "./config/db.js";
 import routes from "./routes/index.js";
 import { notFound, errorHandler } from "./middleware/error.js";
 import { dbProfileMiddleware } from "./shared/utils/dbProfiler.js";
+import { registerEmailChannel } from "./modules/notifications/services/emailChannel.js";
+
+// Notifications also go by email (log-only unless production SMTP is set).
+registerEmailChannel();
 
 const app = express();
 
