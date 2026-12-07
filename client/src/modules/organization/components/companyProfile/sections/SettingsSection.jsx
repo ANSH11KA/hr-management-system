@@ -36,6 +36,7 @@ const fromCompany = (company) => ({
   description: company.description || "",
   optionalHolidaysPerYear: Number.isInteger(company.optionalHolidaysPerYear) ? company.optionalHolidaysPerYear : 2,
   helpRequestAlwaysReview: company.helpRequestAlwaysReview === true,
+  darDeadlineTime: company.darDeadlineTime || "11:00",
   // [{ key, label, active }]; a new row has no key until saved.
   bankAccountPurposes: purposesOf(company),
   exitClearanceItems: clearanceItemsOf(company),
@@ -61,6 +62,8 @@ const HELP_REVIEW_OPTIONS = [
   { value: "cross-team", label: "Only when the helper is in another team" },
   { value: "always", label: "Always" },
 ];
+// DAR deadline the next day, every half hour (a stored other time stays selectable).
+const DAR_TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 const QUOTA_OPTIONS = Array.from({ length: 31 }, (_, value) => ({ value, label: String(value) }));
 
 const sameDays = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
@@ -236,6 +239,19 @@ export default function SettingsSection({ company, setDirty, registerActions }) 
             value={values.helpRequestAlwaysReview ? "always" : "cross-team"}
             error={errors.helpRequestAlwaysReview}
             onChange={(name, value) => setField(name, value === "always")}
+          />
+          <FormField
+            field={{
+              name: "darDeadlineTime",
+              label: "DAR deadline (next day, IST)",
+              kind: "select",
+              required: true,
+              options: withCurrent(DAR_TIMES, values.darDeadlineTime),
+              hint: "A daily activity report is due by this time on the following day; later submissions are marked late.",
+            }}
+            value={values.darDeadlineTime}
+            error={errors.darDeadlineTime}
+            onChange={setField}
           />
           <FormField
             field={{ name: "description", label: "Company description", kind: "textarea", maxLength: 2000, rows: 3 }}

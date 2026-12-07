@@ -26,6 +26,13 @@ import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import Alert from "../components/shared/Alert";
 import StatusBadge from "../components/shared/StatusBadge";
+import { useSearchParams } from "react-router-dom";
+import DarStatusStrip from "../components/dar/DarStatusStrip";
+import DarSummary from "../components/dar/DarSummary";
+import DarReviewPanel from "../components/dar/DarReviewPanel";
+import DarAttachments from "../components/dar/DarAttachments";
+import DarReportDetails from "../components/dar/DarReportDetails";
+import { canAttachToReport, canEditReport, canReviewReport, darPermissions, isOwnReport, reportHours } from "../components/dar/darAccess";
 
 // --------------------------------------------------
 // Date helpers
@@ -114,7 +121,23 @@ const makeEmptyTask = () => ({
 const makeEmptyForm = () => ({
   reportDate: todayStr(),
   tasks: [makeEmptyTask()],
+  workDescription: "",
+  completedWork: "",
+  pendingWork: "",
+  challenges: "",
+  nextDayPlan: "",
 });
+
+// Report-level fields (server: darRules.DAR_TEXT_FIELDS).
+const REPORT_FIELDS = [
+  ["workDescription", "Work description", "What the day was about"],
+  ["completedWork", "Completed work", "What you finished today"],
+  ["pendingWork", "Pending work", "What is still open"],
+  ["challenges", "Challenges", "Anything that slowed you down"],
+  ["nextDayPlan", "Next-day plan", "What you will do tomorrow"],
+];
+
+const STATUS_FILTERS = ["Submitted", "Under Review", "Approved", "Revision Required", "Rejected"];
 
 const makeEmptyBlocker = () => ({
   description: "",
@@ -239,12 +262,16 @@ const EmptyState = ({
 
 export default function Reports() {
   const { user } = useAuth();
+  const perms = useMemo(() => darPermissions(user), [user]);
+  const admin = perms.scope === "org";
+  const canSeeTeam = perms.scope !== "own";
+  const [searchParams] = useSearchParams();
+  const highlightId = searchParams.get("report");
 
-  const role = user?.role;
-  const admin = role === "hr";
-  const manager = role === "manager";
-  const reviewer = admin || manager;
-
+  // Tabs: my reports (write and history), the team's (review), the
+  // weekly / monthly summary.
+  const [tab, setTab] = useState(perms.canReview || (!perms.canWrite && canSeeTeam) ? "team" : "mine");
+  const reviewer = tab === "team";
   const [rows, setRows] = useState([]);
 
   // These are TaskAssignment records, not Task templates.
@@ -254,6 +281,8 @@ export default function Reports() {
     department: "",
     from: "",
     to: "",
+    status: "",
+    late: "",
   });
 
   const [search, setSearch] = useState("");
@@ -277,7 +306,7 @@ export default function Reports() {
   // --------------------------------------------------
 
   useEffect(() => {
-    if (reviewer) return;
+    if (!perms.canWrite) return;
 
     let ignore = false;
 
@@ -285,15 +314,16 @@ export default function Reports() {
       setTasksLoading(true);
 
       try {
-        const response = await api.get("/task-assignments");
+        // Tasks assigned to the employee and tasks they help on.
+        const [mine, helping] = await Promise.all([
+          api.get("/task-assignments", { params: { view: "mine", limit: 500 } }),
+          api.get("/task-assignments", { params: { view: "helping", limit: 500 } }),
+        ]);
 
         if (!ignore) {
-          // Backend returns { count, assignments }.
-          const assignments = response.data?.assignments;
+          const assignments = [...(mine.data?.assignments || []), ...(helping.data?.assignments || [])];
 
-          setAvailableTasks(
-            Array.isArray(assignments) ? assignments : []
-          );
+          setAvailableTasks(assignments);
         }
       } catch (error) {
         if (!ignore) {
@@ -316,7 +346,7 @@ export default function Reports() {
     return () => {
       ignore = true;
     };
-  }, [reviewer]);
+  }, [perms.canWrite]);
 
   // --------------------------------------------------
   // Fetch DAR reports
@@ -362,6 +392,12 @@ export default function Reports() {
       ignore = true;
     };
   }, [reviewer, filters, reloadKey]);
+
+  // ?report=<id> (from a notification): scroll to it once loaded.
+  useEffect(() => {
+    if (!highlightId || loading) return;
+    document.getElementById(`dar-${highlightId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [highlightId, loading]);
 
   // --------------------------------------------------
   // Search reports
@@ -588,8 +624,9 @@ export default function Reports() {
   // Submit or update DAR
   // --------------------------------------------------
 
-  const submit = async (event) => {
-    event.preventDefault();
+  // draft: save without submitting (no checks on the lines yet).
+  const submit = async (event, draft = false) => {
+    event?.preventDefault?.();
 
     setMsg({ type: "", text: "" });
 
@@ -601,6 +638,7 @@ export default function Reports() {
       return;
     }
 
+    if (!draft) {
     if (!form.tasks.length) {
       setMsg({
         type: "error",
@@ -673,12 +711,19 @@ export default function Reports() {
       return;
     }
 
+    }
+
     // Build a clean payload.
     // Do not send both Task and TaskAssignment references.
     const payload = {
       reportDate: form.reportDate,
+      draft,
+      ...Object.fromEntries(REPORT_FIELDS.map(([key]) => [key, form[key].trim()])),
 
-      tasks: form.tasks.map((task) => {
+      // A draft keeps only the lines started so far.
+      tasks: form.tasks
+        .filter((task) => !draft || task.taskAssignment || task.task || task.taskNameSnapshot.trim())
+        .map((task) => {
         const taskPayload = {
           description: task.description.trim(),
           startTime: task.startTime || null,
@@ -717,17 +762,14 @@ export default function Reports() {
     setBusy(true);
 
     try {
-      if (editingId) {
-        await api.put(`/reports/${editingId}`, payload);
-      } else {
-        await api.post("/reports", payload);
-      }
+      const saved = editingId
+        ? await api.put(`/reports/${editingId}`, payload)
+        : await api.post("/reports", payload);
 
+      const { data } = saved;
       setMsg({
         type: "ok",
-        text: editingId
-          ? "Daily report updated successfully."
-          : "Daily report submitted successfully.",
+        text: data?.message || (draft ? "Draft saved." : "Daily report submitted."),
       });
 
       setForm(makeEmptyForm());
@@ -759,6 +801,12 @@ export default function Reports() {
       reportDate: String(
         report.reportDate || ""
       ).slice(0, 10),
+
+      workDescription: report.workDescription || "",
+      completedWork: report.workCompleted || "",
+      pendingWork: report.inProgress || "",
+      challenges: report.blockers || "",
+      nextDayPlan: report.nextDayPlan || "",
 
       tasks: (report.tasks || []).map((task) => {
         const assignmentId = getReferenceId(
@@ -816,6 +864,8 @@ export default function Reports() {
       department: "",
       from: "",
       to: "",
+      status: "",
+      late: "",
     });
 
     setSearch("");
@@ -836,6 +886,42 @@ export default function Reports() {
   // --------------------------------------------------
   // Render
   // --------------------------------------------------
+
+  const tabs = [
+    ...(perms.canWrite || perms.canReadOwn ? [{ key: "mine", label: "My reports" }] : []),
+    ...(canSeeTeam ? [{ key: "team", label: admin ? "All reports" : "Team reports" }] : []),
+    { key: "summary", label: "Weekly / monthly" },
+  ];
+
+  const tabsBar = (
+    <div className="flex flex-wrap gap-2" role="tablist" aria-label="Report views">
+      {tabs.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          role="tab"
+          aria-selected={tab === item.key}
+          onClick={() => {
+            setTab(item.key);
+            setMsg({ type: "", text: "" });
+          }}
+          className={`rounded-xl px-4 py-2 text-sm font-semibold ${tab === item.key ? "bg-indigo-600 text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (tab === "summary") {
+    return (
+      <div className="min-h-full space-y-6 pb-8">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Daily Activity Reports</h1>
+        {tabsBar}
+        <DarSummary showDepartment={admin} />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-full space-y-6 pb-8">
@@ -880,6 +966,10 @@ export default function Reports() {
       </div>
 
       <Alert msg={msg} />
+
+      {tabsBar}
+
+      {tab === "mine" && perms.canReadOwn && <DarStatusStrip reloadKey={reloadKey} />}
 
       {/* HR / Manager dashboard */}
       {reviewer && (
@@ -946,7 +1036,7 @@ export default function Reports() {
       )}
 
       {/* Employee DAR form */}
-      {!reviewer && (
+      {tab === "mine" && perms.canWrite && (
         <form
           onSubmit={submit}
           className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
@@ -1439,6 +1529,26 @@ export default function Reports() {
               Add another work entry
             </button>
 
+            {/* Report-level fields */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {REPORT_FIELDS.map(([key, label, placeholder]) => (
+                <div key={key} className={key === "workDescription" ? "sm:col-span-2" : ""}>
+                  <label htmlFor={`dar-${key}`} className="mb-1.5 block text-sm font-semibold text-slate-700">
+                    {label}
+                  </label>
+                  <textarea
+                    id={`dar-${key}`}
+                    rows={2}
+                    maxLength={3000}
+                    placeholder={placeholder}
+                    className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50"
+                    value={form[key]}
+                    onChange={(event) => setForm((previous) => ({ ...previous, [key]: event.target.value }))}
+                  />
+                </div>
+              ))}
+            </div>
+
             {/* Form actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
               <p className="text-xs text-slate-400">
@@ -1456,6 +1566,15 @@ export default function Reports() {
                     Cancel
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={(event) => submit(event, true)}
+                  disabled={busy}
+                  className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-60"
+                >
+                  Save draft
+                </button>
 
                 <button
                   type="submit"
@@ -1615,6 +1734,33 @@ export default function Reports() {
                 />
               </div>
             </div>
+            <div>
+              <label htmlFor="dar-status-filter" className="mb-1.5 block text-xs font-semibold text-slate-500">
+                Status
+              </label>
+              <select
+                id="dar-status-filter"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-400"
+                value={filters.status}
+                onChange={(event) => setFilters((previous) => ({ ...previous, status: event.target.value }))}
+              >
+                <option value="">Any status</option>
+                {STATUS_FILTERS.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <label className="flex items-center gap-2 self-end pb-2.5 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                checked={filters.late === "true"}
+                onChange={(event) => setFilters((previous) => ({ ...previous, late: event.target.checked ? "true" : "" }))}
+              />
+              Late only
+            </label>
           </div>
         </section>
       )}
@@ -1682,6 +1828,7 @@ export default function Reports() {
           />
         ) : (
           filteredRows.map((report) => {
+            const own = !reviewer || isOwnReport(report, perms);
             const employeeName = getEmployeeName(report);
             const department = getDepartment(report);
             const tasks = report.tasks || [];
@@ -1689,11 +1836,7 @@ export default function Reports() {
             const isExpanded =
               expandedReports[report._id] ?? true;
 
-            const totalHours = tasks.reduce(
-              (total, task) =>
-                total + (Number(task.hoursSpent) || 0),
-              0
-            );
+            const totalHours = reportHours(report);
 
             const completedTasks = tasks.filter(
               (task) =>
@@ -1713,7 +1856,8 @@ export default function Reports() {
             return (
               <article
                 key={report._id}
-                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md"
+                id={`dar-${report._id}`}
+                className={`overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md ${report._id === highlightId ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200"}`}
               >
                 {/* Report header */}
                 <div className="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
@@ -1741,6 +1885,12 @@ export default function Reports() {
                             report.overallStatus || "Submitted"
                           }
                         />
+
+                        {report.isLate && (
+                          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700" title={report.lateMinutes ? `${report.lateMinutes} minutes after the deadline` : undefined}>
+                            Late
+                          </span>
+                        )}
                       </div>
 
                       {reviewer && (
@@ -1774,12 +1924,7 @@ export default function Reports() {
                       </span>
                     </div>
 
-                    {!reviewer &&
-                      String(report.reportDate).slice(0, 10) ===
-                        todayStr() &&
-                      ["Draft", "Revision Required"].includes(
-                        report.overallStatus
-                      ) && (
+                    {canEditReport(report, perms, own) && (
                         <button
                           type="button"
                           className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
@@ -1863,6 +2008,7 @@ export default function Reports() {
                 {/* Task details */}
                 {isExpanded && (
                   <div className="space-y-4 p-4 sm:p-5">
+                    <DarReportDetails report={report} />
                     {tasks.length === 0 ? (
                       <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
                         <FileText size={17} />
@@ -2033,6 +2179,23 @@ export default function Reports() {
                           </div>
                         </div>
                       ))
+                    )}
+
+                    <DarAttachments
+                      reportId={report._id}
+                      canAdd={canAttachToReport(report, perms, own)}
+                      canRemove={canEditReport(report, perms, own)}
+                      userId={perms.userId}
+                    />
+
+                    {canReviewReport(report, perms, own) && (
+                      <DarReviewPanel
+                        report={report}
+                        onDone={(message) => {
+                          setMsg({ type: "ok", text: message });
+                          setReloadKey((key) => key + 1);
+                        }}
+                      />
                     )}
                   </div>
                 )}

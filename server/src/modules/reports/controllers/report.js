@@ -630,6 +630,9 @@ export const reportPopulateOptions = [
     path: "tasks.review.reviewHistory.performedBy",
     select: "employeeId",
   },
+
+  { path: "history.by", select: "name" },
+  { path: "review.by", select: "name" },
 ];
 
 const populateReport = async report => {
@@ -882,7 +885,7 @@ export const getReport = wrap(async (req, res) => {
   if (!report || (!own && report.overallStatus === "Draft")) return res.status(404).json({ message: "Report not found." });
   const { employeeIds } = await darScope(req);
   if (!inScope(employeeIds, report.employee)) return res.status(404).json({ message: "Report not found." });
-  await report.populate([...reportPopulateOptions, { path: "history.by", select: "name" }, { path: "review.by", select: "name" }, { path: "attachments.uploadedBy", select: "name" }]);
+  await report.populate([...reportPopulateOptions, { path: "attachments.uploadedBy", select: "name" }]);
   const json = report.toJSON();
   return res.json({ report: { ...json, attachments: (json.attachments || []).filter((file) => !file.removedAt) } });
 });
