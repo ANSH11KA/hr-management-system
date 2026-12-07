@@ -1,26 +1,29 @@
 import { useState } from "react";
 import { X, Loader2, CircleAlert } from "lucide-react";
 
-import { PRIORITIES, getEmployeeName } from "./taskUtils";
+import { PRIORITIES, getEmployeeName, istDate } from "./taskUtils";
 
-const EMPTY_FORM = {
+// assignedTo "self": the user's own task (needs an employee profile).
+const emptyForm = (selfAssign) => ({
   title: "",
   description: "",
-  assignedTo: "",
+  assignedTo: selfAssign ? "self" : "",
+  startDate: istDate(),
   dueDate: "",
   priority: "Medium",
-};
+});
 
 const labelClass = "mb-1.5 block text-sm font-semibold text-slate-700";
 
 export default function CreateTaskModal({
   selfAssign = false,
+  canSelfAssign = false,
   employees,
   submitting,
   onClose,
   onSubmit,
 }) {
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(() => emptyForm(selfAssign));
   const [error, setError] = useState("");
 
   const setField = (field) => (e) =>
@@ -33,6 +36,7 @@ export default function CreateTaskModal({
     if (!selfAssign && !form.assignedTo)
       return setError("Please select an employee.");
     if (!form.dueDate) return setError("Please select a due date.");
+    if (form.startDate && form.startDate > form.dueDate) return setError("The start date can't be after the due date.");
 
     setError("");
 
@@ -40,7 +44,8 @@ export default function CreateTaskModal({
       title: form.title.trim(),
       description: form.description.trim(),
       // For employees the server assigns the task to the logged-in employee.
-      ...(selfAssign ? {} : { assignedTo: form.assignedTo }),
+      ...(selfAssign || form.assignedTo === "self" ? {} : { assignedTo: form.assignedTo }),
+      startDate: form.startDate,
       dueDate: form.dueDate,
       priority: form.priority,
     });
@@ -122,6 +127,7 @@ export default function CreateTaskModal({
               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500"
             >
               <option value="">Select Employee</option>
+              {canSelfAssign && <option value="self">Myself</option>}
 
               {employees.map((employee) => (
                 <option key={employee._id} value={employee._id}>
@@ -139,12 +145,23 @@ export default function CreateTaskModal({
           </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className={labelClass}>Start Date</label>
+              <input
+                type="date"
+                value={form.startDate}
+                onChange={setField("startDate")}
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+              />
+            </div>
+
             <div>
               <label className={labelClass}>Due Date *</label>
               <input
                 type="date"
                 required
+                min={form.startDate || undefined}
                 value={form.dueDate}
                 onChange={setField("dueDate")}
                 className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"

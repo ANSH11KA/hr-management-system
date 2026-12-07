@@ -1,8 +1,7 @@
 import { ClipboardList, Plus, RefreshCw } from "lucide-react";
 
 export default function TaskHeader({
-  isAdmin,
-  isManager,
+  scope,
   canCreate,
   createLabel = "Assign Task",
   refreshing,
@@ -18,13 +17,13 @@ export default function TaskHeader({
 
         <div className="min-w-0">
           <h1 className="text-xl font-bold leading-tight text-slate-800">
-            {isAdmin ? "Task Management" : isManager ? "Team Tasks" : "My Tasks"}
+            {scope === "org" ? "Task Management" : scope === "team" ? "Team Tasks" : "My Tasks"}
           </h1>
 
           <p className="truncate text-xs text-slate-500">
-            {isAdmin
+            {scope === "org"
               ? "Manage and assign tasks across your organization."
-              : isManager
+              : scope === "team"
               ? "Assign and monitor tasks for your team."
               : "Create tasks, plan your work and update your progress."}
           </p>

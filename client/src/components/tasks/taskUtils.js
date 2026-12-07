@@ -62,13 +62,14 @@ export const formatDate = (date) => {
   });
 };
 
+// The IST calendar date (YYYY-MM-DD) of a date or timestamp.
+export const istDate = (value = new Date()) =>
+  new Date(value).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+// As on the server: due before today (IST) and not completed.
 export const isOverdue = (task) => {
   if (!task?.dueDate || task.status === "Completed") return false;
-
-  const due = new Date(task.dueDate);
-  due.setHours(23, 59, 59, 999);
-
-  return due < new Date();
+  return istDate(task.dueDate) < istDate();
 };
 
 export const formatDateTime = (date) => {
