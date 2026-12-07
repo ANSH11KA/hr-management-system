@@ -174,7 +174,8 @@ describe("routes", () => {
 
   test("the public invite endpoints are rate limited", () => {
     const app = fs.readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-    assert.match(app, /app\.use\(\s*"\/api\/auth\/invite",\s*rateLimit/);
+    // Limits come from config/rateLimits.js (pinned in rateLimits.test.js).
+    assert.match(app, /app\.use\(\s*"\/api\/auth\/invite",\s*limiter\(limits\.invite/);
   });
 
   test("create no longer takes a password from HR", () => {

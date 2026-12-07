@@ -6,6 +6,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import { rateLimitSettings } from "./config/rateLimits.js";
 import { connectDB } from "./config/db.js";
 import routes from "./routes/index.js";
 import { notFound, errorHandler } from "./middleware/error.js";
@@ -50,50 +51,28 @@ app.use(
 
 app.use(express.json({ limit: "100kb" }));
 
-// Login rate limiter
-app.use(
-  "/api/auth/login",
+// Rate limits: production values by default, relaxed only by env in
+// development (config/rateLimits.js).
+const limits = rateLimitSettings();
+if (limits.overridden.length) console.log("Rate limits overridden by env:", limits.overridden.join(", "));
+const limiter = ({ limit, skipSuccessfulRequests }, message) =>
   rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 20,
-    skipSuccessfulRequests: true,
+    windowMs: limits.windowMs,
+    limit,
+    skipSuccessfulRequests,
     standardHeaders: true,
     legacyHeaders: false,
-    message: {
-      message: "Too many login attempts. Please try again in 15 minutes.",
-    },
-  })
-);
+    message: { message: `${message} Please try again in ${limits.windowMinutes} minutes.` },
+  });
+
+// Login: failed attempts per IP.
+app.use("/api/auth/login", limiter(limits.login, "Too many login attempts."));
 
 // Invite links: looking up or using a token, per IP.
-app.use(
-  "/api/auth/invite",
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 30,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-      message: "Too many attempts. Please try again in 15 minutes.",
-    },
-  })
-);
+app.use("/api/auth/invite", limiter(limits.invite, "Too many attempts."));
 
 // DSC secret reveals ask for the user's password again: limit wrong tries.
-app.use(
-  "/api/organization/companies/:id/dscs/:dscId/reveal",
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 10,
-    skipSuccessfulRequests: true,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-      message: "Too many attempts. Please try again in 15 minutes.",
-    },
-  })
-);
-
+app.use("/api/organization/companies/:id/dscs/:dscId/reveal", limiter(limits.dscReveal, "Too many attempts."));
 app.use("/api", dbProfileMiddleware, routes);
 
 app.use(notFound);
