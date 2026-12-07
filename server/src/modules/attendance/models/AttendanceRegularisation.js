@@ -40,6 +40,11 @@ const regularisationSchema = new mongoose.Schema(
 
     status: { type: String, enum: REGULARISATION_STATUSES, default: "Pending", index: true },
 
+    // "employee": asked by the employee; "hr": entered by HR for the
+    // employee (manual entry), approved when created. requestedBy is
+    // whoever created it.
+    source: { type: String, enum: ["employee", "hr"], default: "employee" },
+
     requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
 
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },

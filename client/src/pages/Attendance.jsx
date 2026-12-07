@@ -29,6 +29,7 @@ import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
 import {
   FullDayRequestForm,
+  ManualEntryForm,
   MyRegularisations,
   RegularisationForm,
   RegularisationReview,
@@ -634,6 +635,10 @@ export default function Attendance() {
     employee && permissions.includes("attendance.regularise");
   const canReviewRegularisation =
     teamView && permissions.includes("attendance.regularisation.review");
+  // HR enters a day for an employee (shown on the team view).
+  const canEnterAttendance =
+    teamView && permissions.includes("attendance.manual_entry");
+  const [enteringAttendance, setEnteringAttendance] = useState(false);
 
   const regulariseButton = record =>
     canRequestRegularisation && canRegularise(getRecordDate(record)) ? (
@@ -1067,6 +1072,29 @@ export default function Attendance() {
         lateInfo={lateWarning}
         onClose={() => setLateWarning(null)}
       />
+
+      {canEnterAttendance && !enteringAttendance && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            className="btn-secondary h-10"
+            onClick={() => setEnteringAttendance(true)}
+          >
+            Enter attendance for an employee
+          </button>
+        </div>
+      )}
+
+      {canEnterAttendance && enteringAttendance && (
+        <ManualEntryForm
+          onClose={() => setEnteringAttendance(false)}
+          onSaved={text => {
+            setEnteringAttendance(false);
+            setMsg({ type: "ok", text });
+            setReloadKey(key => key + 1);
+          }}
+        />
+      )}
 
       {canReviewRegularisation && (
         <RegularisationReview onReviewed={() => setReloadKey(key => key + 1)} />

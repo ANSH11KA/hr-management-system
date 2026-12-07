@@ -1,6 +1,7 @@
 import { wrap } from "../../../shared/utils/wrap.js";
 import {
   cancelRegularisation,
+  createManualEntry,
   createRegularisation,
   listMyRegularisations,
   listRegularisationsForReview,
@@ -27,4 +28,9 @@ export const list = wrap(async (req, res) => {
 
 export const review = wrap(async (req, res) => {
   res.json(await reviewRegularisation(req.params.id, req.body, req.user, req.employee));
+});
+
+// HR manual entry: attendance.manual_entry.
+export const manualEntry = wrap(async (req, res) => {
+  res.status(201).json(await createManualEntry(req.user, req.employee, req.body));
 });

@@ -33,6 +33,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View organization attendance", "attendance.org.read", "attendance", "org_read"],
   ["Request attendance regularisation", "attendance.regularise", "attendance", "regularise"],
   ["Review attendance regularisation", "attendance.regularisation.review", "attendance", "regularisation_review"],
+  ["Enter attendance for an employee", "attendance.manual_entry", "attendance", "manual_entry"],
 
   // Holidays and shifts
   ["View holidays", "holiday.read", "holidays", "read"],

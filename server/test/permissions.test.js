@@ -73,6 +73,10 @@ describe("moved routes keep each default role's access", () => {
     assert.deepEqual(rolesWith("attendance.regularise"), ROLES);
     assert.deepEqual(rolesWith("attendance.regularisation.review"), ["hr", "manager"]);
   });
+
+  test("manual attendance entry is HR's only", () => {
+    assert.deepEqual(rolesWith("attendance.manual_entry"), ["hr"]);
+  });
 });
 
 describe("catalogue", () => {

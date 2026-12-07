@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  MANUAL_ENTRY_WINDOW_DAYS,
   REGULARISATION_WINDOW_DAYS,
   assertCanReviewFullDay,
   assertCanReviewRegularisation,
@@ -211,5 +212,40 @@ describe("regularisedFields: early departure", () => {
       date: "2026-12-09",
     });
     assert.equal(fields.earlyDepartureMinutes, 30);
+  });
+});
+
+describe("validateRegularisationInput: HR manual entry", () => {
+  const hr = (body, options = {}) =>
+    validateRegularisationInput(body, { today: TODAY, byHr: true, windowDays: MANUAL_ENTRY_WINDOW_DAYS, ...options });
+  const hrFields = (body, options = {}) => {
+    try {
+      hr(body, options);
+    } catch (error) {
+      assert.equal(error.statusCode, 400);
+      return error.fields;
+    }
+    assert.fail("expected a validation error");
+  };
+
+  test("today is allowed once the check-out time has passed", () => {
+    const now = istInstant(TODAY, "19:00");
+    assert.equal(hr({ ...ok, date: TODAY }, { now }).date, TODAY);
+    assert.ok(hrFields({ ...ok, date: TODAY }, { now: istInstant(TODAY, "18:00") }).checkOut);
+  });
+
+  test("never a future day", () => {
+    assert.ok(hrFields({ ...ok, date: "2026-12-11" }).date);
+  });
+
+  test("up to 90 days back, not before joining", () => {
+    assert.equal(MANUAL_ENTRY_WINDOW_DAYS, 90);
+    assert.doesNotThrow(() => hr({ ...ok, date: "2026-09-11" }));
+    assert.match(hrFields({ ...ok, date: "2026-09-10" }).date, /90 days ago can't be entered/);
+    assert.match(hrFields(ok, { joiningDate: "2026-12-10" }).date, /employee's joining date/);
+  });
+
+  test("the employee's own rules stay as they were", () => {
+    assert.ok(fieldsOf({ ...ok, date: TODAY }).date);
   });
 });

@@ -6,7 +6,10 @@ const TZ = "Asia/Kolkata";
 // (attendance/services/regularisationRules.js).
 export const REGULARISATION_WINDOW_DAYS = 30;
 
-const istDate = (value = new Date()) =>
+// Same as the server's MANUAL_ENTRY_WINDOW_DAYS (HR enters a day).
+export const MANUAL_ENTRY_WINDOW_DAYS = 90;
+
+export const istDate = (value = new Date()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
 
 // IST "HH:MM" of a timestamp, "" when there is none.

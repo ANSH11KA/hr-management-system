@@ -231,6 +231,9 @@ r.patch("/attendance/regularisations/:id/cancel", protect, regulariseOwn, requir
 r.get("/attendance/regularisations", protect, reviewRegularisations, regularisation.list);
 r.patch("/attendance/regularisations/:id/review", protect, reviewRegularisations, regularisation.review);
 
+// HR enters a day for an employee (recorded as an approved regularisation)
+r.post("/attendance/manual-entries", protect, requirePermission("attendance.manual_entry"), regularisation.manualEntry);
+
 // =====================================
 // HOLIDAYS
 // =====================================
