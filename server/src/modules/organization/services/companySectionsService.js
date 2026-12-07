@@ -332,6 +332,7 @@ const SETTINGS_FIELDS = [
   "workingDays",
   "description",
   "bankAccountPurposes",
+  "optionalHolidaysPerYear",
 ];
 
 const isIndia = (country) => /^(india|in|ind)$/i.test(String(country || "").trim());
@@ -384,10 +385,20 @@ export const normaliseSettings = (body = {}) => {
   const description = typeof body.description === "string" ? body.description.trim() : "";
   if (description.length > 2000) errors.description = "Must not exceed 2000 characters.";
 
-  return {
-    errors,
-    values: { country, currency, timezone, financialYearStartMonth, dateFormat, language, workingDays, description },
-  };
+  const values = { country, currency, timezone, financialYearStartMonth, dateFormat, language, workingDays, description };
+
+  // Optional holidays an employee may choose per year: only when sent
+  // (older clients don't send it).
+  if (body.optionalHolidaysPerYear !== undefined) {
+    const quota = Number(body.optionalHolidaysPerYear);
+    if (body.optionalHolidaysPerYear === "" || !Number.isInteger(quota) || quota < 0 || quota > 30) {
+      errors.optionalHolidaysPerYear = "Enter a whole number from 0 to 30.";
+    } else {
+      values.optionalHolidaysPerYear = quota;
+    }
+  }
+
+  return { errors, values };
 };
 
 export const saveSettingsSection = async (companyId, body = {}, userId) => {

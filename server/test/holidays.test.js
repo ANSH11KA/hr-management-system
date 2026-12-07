@@ -8,6 +8,7 @@ import {
   MAX_GROUP_COMPANIES,
   groupHolidays,
   holidayClash,
+  limitsOverlap,
   planGroupCreate,
   readCompanyIds,
   statesOverlap,
@@ -75,6 +76,7 @@ describe("holiday input", () => {
       type: "Company",
       company: ACME,
       states: [],
+      locations: [],
       description: "",
       isActive: true,
     });
@@ -96,7 +98,9 @@ describe("holiday input", () => {
 
   test("type and active flag", () => {
     assert.equal(validateHolidayInput({ ...valid, type: "National" }).type, "National");
-    fails({ ...valid, type: "Festival" }, "type");
+    assert.equal(validateHolidayInput({ ...valid, type: "Festival" }).type, "Festival");
+    assert.equal(validateHolidayInput({ ...valid, type: "Optional" }).type, "Optional");
+    fails({ ...valid, type: "Bank" }, "type");
     assert.equal(validateHolidayInput({ ...valid, isActive: false }).isActive, false);
     fails({ ...valid, isActive: "no" }, "isActive");
   });
@@ -185,5 +189,64 @@ describe("one holiday for several companies", () => {
     assert.match(source, /isActive === false\)/);
     assert.match(source, /\["one", "group"\]/);
     assert.match(source, /deleteMany\(\{ groupId: holiday\.groupId \}\)/);
+  });
+});
+
+const LOC_PUNE = "64b0000000000000000000d1";
+const LOC_GOA = "64b0000000000000000000d2";
+
+describe("holidays limited to locations", () => {
+  test("applies at a listed location, or in a listed state", () => {
+    const holiday = { company: ACME, states: ["Goa"], locations: [LOC_PUNE] };
+    assert.equal(holidayApplies(holiday, { companyId: ACME, state: "Maharashtra", locationId: LOC_PUNE }), true);
+    assert.equal(holidayApplies(holiday, { companyId: ACME, state: "Goa", locationId: LOC_GOA }), true);
+    assert.equal(holidayApplies(holiday, { companyId: ACME, state: "Maharashtra", locationId: LOC_GOA }), false);
+    assert.equal(holidayApplies(holiday, { companyId: ACME }), false, "no location: company-wide only");
+  });
+
+  test("locations only", () => {
+    const holiday = { company: ACME, states: [], locations: [{ _id: LOC_PUNE }] };
+    assert.equal(holidayApplies(holiday, { companyId: ACME, locationId: LOC_PUNE }), true);
+    assert.equal(holidayApplies(holiday, { companyId: ACME, locationId: LOC_GOA, state: "Goa" }), false);
+    assert.equal(holidayApplies(holiday, { companyId: OTHER, locationId: LOC_PUNE }), false);
+  });
+
+  test("input: valid ids, de-duplicated", () => {
+    const valid = { name: "Local fair", date: "2026-11-08", company: ACME };
+    assert.deepEqual(validateHolidayInput({ ...valid, locations: [LOC_PUNE, LOC_PUNE, LOC_GOA] }).locations, [LOC_PUNE, LOC_GOA]);
+    assert.throws(() => validateHolidayInput({ ...valid, locations: ["pune"] }), (error) => Boolean(error.fields?.locations));
+    assert.throws(() => validateHolidayInput({ ...valid, locations: LOC_PUNE }), (error) => Boolean(error.fields?.locations));
+  });
+
+  test("limits overlap: none means everyone; same kind compares; a mix is taken to overlap", () => {
+    assert.equal(limitsOverlap({}, { locations: [LOC_PUNE] }), true);
+    assert.equal(limitsOverlap({ locations: [LOC_PUNE] }, { locations: [LOC_GOA] }), false);
+    assert.equal(limitsOverlap({ locations: [LOC_PUNE] }, { locations: [LOC_PUNE] }), true);
+    assert.equal(limitsOverlap({ states: ["Goa"] }, { states: ["Kerala"] }), false);
+    assert.equal(limitsOverlap({ states: ["Goa"] }, { locations: [LOC_PUNE] }), true);
+  });
+});
+
+describe("optional holidays", () => {
+  const optional = { _id: "64b0000000000000000000e1", company: ACME, type: "Optional", states: [], locations: [] };
+
+  test("count only when chosen", () => {
+    assert.equal(holidayApplies(optional, { companyId: ACME }), false);
+    assert.equal(holidayApplies(optional, { companyId: ACME, chosen: new Set() }), false);
+    assert.equal(holidayApplies(optional, { companyId: ACME, chosen: new Set([optional._id]) }), true);
+  });
+
+  test("listed to choose from with includeOptional, still by company and limits", () => {
+    assert.equal(holidayApplies(optional, { companyId: ACME, includeOptional: true }), true);
+    assert.equal(holidayApplies(optional, { companyId: OTHER, includeOptional: true }), false);
+    const goaOnly = { ...optional, states: ["Goa"] };
+    assert.equal(holidayApplies(goaOnly, { companyId: ACME, state: "Kerala", includeOptional: true }), false);
+  });
+
+  test("an optional holiday doesn't clash with a regular one on the same date", () => {
+    const regular = { name: "Diwali", type: "Festival", states: [], locations: [], isActive: true };
+    assert.equal(holidayClash(regular, { name: "Bhai Dooj", type: "Optional", states: [], locations: [], isActive: true }), "");
+    assert.match(holidayClash(regular, { name: "Bhai Dooj", type: "Company", states: [], locations: [], isActive: true }), /same employees/);
+    assert.match(holidayClash({ ...regular, type: "Optional" }, { name: "Diwali", type: "Optional", isActive: true }), /already has/);
   });
 });

@@ -251,6 +251,10 @@ r.post("/attendance/manual-entries", protect, requirePermission("attendance.manu
 // see those that apply to them.
 r.get("/holidays", protect, requirePermission("holiday.read"), holiday.list);
 
+// Choose / withdraw one's own optional holiday (Holiday.type "Optional")
+r.post("/holidays/:id/choose", protect, requirePermission("holiday.read"), requireEmployeeProfile, holiday.choose);
+r.delete("/holidays/:id/choose", protect, requirePermission("holiday.read"), requireEmployeeProfile, holiday.withdraw);
+
 // HR (holiday.manage)
 const manageHolidays = requirePermission("holiday.manage");
 r.post("/holidays", protect, manageHolidays, holiday.create);

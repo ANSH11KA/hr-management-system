@@ -1,8 +1,13 @@
 import mongoose from "mongoose";
 
-// A company holiday. Applies to every employee of the company, or only to
-// those whose Location is in one of `states` (matched to
-// Location.address.state, ignoring case). See services/workCalendar.js.
+// A company holiday. Applies to every employee of the company, or, when
+// limited, only to those whose Location is one of `locations` or whose
+// Location's state is one of `states` (matched to Location.address.state,
+// ignoring case). See services/workCalendar.js.
+//
+// type "Optional": an optional (restricted) holiday. It is a day off only
+// for an employee who chose it (OptionalHolidayChoice), up to the
+// company's Company.optionalHolidaysPerYear.
 //
 // Records created before holidays were scoped have no company: they still
 // apply to everyone until `npm run migrate:holidays` assigns one.
@@ -12,7 +17,9 @@ import mongoose from "mongoose";
 // attendance and leave calendars (workCalendar.js) work unchanged. HR edits
 // or deletes either one company's record or the whole group.
 
-export const HOLIDAY_TYPES = ["Company", "State", "National", "Other"];
+export const HOLIDAY_TYPES = ["Company", "State", "National", "Festival", "Optional", "Other"];
+
+export const OPTIONAL_HOLIDAY_TYPE = "Optional";
 
 const holidaySchema = new mongoose.Schema(
   {
@@ -52,9 +59,16 @@ const holidaySchema = new mongoose.Schema(
       default: "Company",
     },
 
-    // Empty: all of the company's employees.
+    // Both empty: all of the company's employees. Otherwise employees whose
+    // location's state is in `states` or whose location is in `locations`
+    // (the company's own locations).
     states: {
       type: [{ type: String, trim: true, maxlength: 100 }],
+      default: [],
+    },
+
+    locations: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Location" }],
       default: [],
     },
 

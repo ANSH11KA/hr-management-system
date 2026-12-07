@@ -1,5 +1,12 @@
 import { wrap } from "../../../shared/utils/wrap.js";
-import { createHoliday, deleteHoliday, listHolidays, updateHoliday } from "../services/holidayService.js";
+import {
+  chooseOptionalHoliday,
+  createHoliday,
+  deleteHoliday,
+  listHolidays,
+  updateHoliday,
+  withdrawOptionalHoliday,
+} from "../services/holidayService.js";
 
 // GET /holidays: everyone (scope depends on holiday.manage).
 export const list = wrap(async (req, res) => {
@@ -21,4 +28,13 @@ export const update = wrap(async (req, res) => {
 
 export const remove = wrap(async (req, res) => {
   res.json(await deleteHoliday(req.params.id, req.query.scope));
+});
+
+// POST / DELETE /holidays/:id/choose: the employee's own optional holidays.
+export const choose = wrap(async (req, res) => {
+  res.status(201).json(await chooseOptionalHoliday(req.params.id, req.employee, req.user._id));
+});
+
+export const withdraw = wrap(async (req, res) => {
+  res.json(await withdrawOptionalHoliday(req.params.id, req.employee, req.user._id));
 });

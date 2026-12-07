@@ -176,6 +176,9 @@ const companySchema = new mongoose.Schema(
     dateFormat: { type: String, enum: ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"], default: "DD/MM/YYYY" },
     language: { type: String, trim: true, default: "en" },
     description: { type: String, trim: true, default: "" },
+    // How many optional holidays (Holiday.type "Optional") an employee may
+    // choose in a calendar year.
+    optionalHolidaysPerYear: { type: Number, min: 0, max: 30, default: 2 },
     // Portals a DSC can be registered on, added by the company next to the
     // built-in ones (DSC_PORTALS). Keys never change ("custom_<slug>").
     dscPortalOptions: {

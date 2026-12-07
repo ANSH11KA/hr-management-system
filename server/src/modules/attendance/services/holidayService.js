@@ -1,10 +1,14 @@
 import mongoose from "mongoose";
 
-import Holiday, { HOLIDAY_TYPES } from "../models/Holiday.js";
+import Holiday, { HOLIDAY_TYPES, OPTIONAL_HOLIDAY_TYPE } from "../models/Holiday.js";
+import Attendance from "../models/Attendance.js";
+import OptionalHolidayChoice from "../models/OptionalHolidayChoice.js";
 import Company from "../../organization/models/Company.js";
 import Location from "../../organization/models/Location.js";
+import LeaveRequest from "../../leave/models/LeaveRequest.js";
 import { hasPermission } from "../../users/services/permissionService.js";
 import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
+import { assertCanChoose, assertCanWithdraw, quotaOf } from "./optionalHolidayRules.js";
 import { holidayApplies } from "./workCalendar.js";
 
 // Holidays: HR (holiday.manage) creates and edits them per company;
@@ -69,6 +73,16 @@ export const validateHolidayInput = (body = {}) => {
     }
   }
 
+  let locations = [];
+  if (body.locations !== undefined && body.locations !== null) {
+    if (!Array.isArray(body.locations) || body.locations.some((id) => !isId(id))) {
+      errors.locations = "Locations must be a list of locations.";
+    } else {
+      locations = [...new Set(body.locations.map(String))];
+      if (locations.length > 200) errors.locations = "Choose at most 200 locations.";
+    }
+  }
+
   const description = text(body.description);
   if (description.length > 500) errors.description = "Description must not exceed 500 characters.";
 
@@ -76,12 +90,21 @@ export const validateHolidayInput = (body = {}) => {
   if (typeof isActive !== "boolean") errors.isActive = "Active must be true or false.";
 
   if (Object.keys(errors).length) throw fieldErrors(errors);
-  return { name, date, type, company, states, description, isActive };
+  return { name, date, type, company, states, locations, description, isActive };
 };
 
 const assertCompany = async (companyId) => {
   if (!(await Company.exists({ _id: companyId }))) throw fieldErrors({ company: "The company was not found." });
 };
+
+// A holiday's locations must be its company's own.
+const assertLocationsOf = async (companyId, locations = []) => {
+  if (!locations.length) return;
+  const found = await Location.countDocuments({ _id: { $in: locations }, company: companyId });
+  if (found !== locations.length) throw fieldErrors({ locations: "Pick locations of the holiday's company." });
+};
+
+const LOCATIONS_NEED_ONE_COMPANY = "Limit a holiday to locations only when it is for one company; use states for several.";
 
 export const MAX_GROUP_COMPANIES = 200;
 
@@ -109,16 +132,42 @@ export const statesOverlap = (a = [], b = []) => {
   return b.some((state) => set.has(state.toLowerCase()));
 };
 
+// Whether two holidays' limits (states and locations) may reach any of the
+// same employees. Pure. No limits: everyone. Both by states only, or both
+// by locations only: they overlap when they share one. A mix of states
+// and locations is taken to overlap (a location may be in the state).
+export const limitsOverlap = (a = {}, b = {}) => {
+  const statesA = a.states || [];
+  const statesB = b.states || [];
+  const locationsA = (a.locations || []).map(String);
+  const locationsB = (b.locations || []).map(String);
+  const limitedA = statesA.length > 0 || locationsA.length > 0;
+  const limitedB = statesB.length > 0 || locationsB.length > 0;
+  if (!limitedA || !limitedB) return true;
+  if (!locationsA.length && !locationsB.length) return statesOverlap(statesA, statesB);
+  if (!statesA.length && !statesB.length) return locationsA.some((id) => locationsB.includes(id));
+  return true;
+};
+
+const isOptional = (holiday) => holiday?.type === OPTIONAL_HOLIDAY_TYPE;
+
 // Why an existing holiday of a company on the same date stops the new one
 // for that company, or "" when both can exist. Pure.
 //   same name (any case): the unique index allows one per company and date
-//   both active and covering any of the same employees (overlapping states)
-// Different states on one date (regional festivals) don't clash.
+//   both active, both optional or both not, and covering any of the same
+//   employees (overlapping states / locations)
+// Different states on one date (regional festivals) don't clash, nor does
+// an optional holiday with a regular one.
 export const holidayClash = (existing, values) => {
   if (existing.name.trim().toLowerCase() === values.name.trim().toLowerCase()) {
     return `already has "${existing.name}" on this date`;
   }
-  if (existing.isActive !== false && values.isActive !== false && statesOverlap(existing.states, values.states)) {
+  if (
+    existing.isActive !== false &&
+    values.isActive !== false &&
+    isOptional(existing) === isOptional(values) &&
+    limitsOverlap(existing, values)
+  ) {
     return `already has "${existing.name}" on this date for the same employees`;
   }
   return "";
@@ -220,15 +269,18 @@ const POPULATE_COMPANY = { path: "company", select: "name" };
 
 const yearRange = (year) => ({ $gte: `${year}-01-01`, $lte: `${year}-12-31` });
 
-// GET /holidays?year=2026[&company=ID][&status=active|inactive|all]
+// GET /holidays?year=2026[&company=ID][&status=active|inactive|all][&view=mine]
 // Managers of holidays see every company's holidays (filterable).
-// Everyone else sees their own company's active holidays that apply to
-// their location's state.
+// Everyone else (and managers with view=mine) sees their own company's
+// active holidays that apply to their location or its state; optional
+// ones are marked `chosen`, with the year's quota and how much is used.
 export const listHolidays = async ({ user, employee, query = {} }) => {
   const year = /^\d{4}$/.test(String(query.year || "")) ? Number(query.year) : Number(todayStr().slice(0, 4));
   const canManage = await hasPermission(user._id, MANAGE_PERMISSION);
 
-  if (canManage) {
+  // view=mine: a holiday manager's own holidays, as an employee sees them
+  // (to choose optional ones).
+  if (canManage && query.view !== "mine") {
     const filter = { date: yearRange(year) };
     if (query.company) {
       if (!isId(query.company)) throw httpError(400, "Invalid company.");
@@ -255,26 +307,108 @@ export const listHolidays = async ({ user, employee, query = {} }) => {
 
   if (!employee?.company) return { year, canManage, items: [] };
 
-  const location = employee.locationId
-    ? await Location.findById(employee.locationId).select("address.state").lean()
-    : null;
-  const scope = { companyId: employee.company, state: location?.address?.state || "" };
+  const scope = await employeeScope(employee);
+  const [items, choices, company] = await Promise.all([
+    Holiday.find({
+      date: yearRange(year),
+      isActive: true,
+      $or: [{ company: employee.company }, { company: null }],
+    })
+      .populate(POPULATE_COMPANY)
+      .sort({ date: 1, name: 1 })
+      .lean(),
+    OptionalHolidayChoice.find({ employee: employee._id, year, status: "Chosen" }).select("holiday").lean(),
+    Company.findById(employee.company).select("optionalHolidaysPerYear").lean(),
+  ]);
+  const chosen = new Set(choices.map((choice) => String(choice.holiday)));
 
-  const items = await Holiday.find({
-    date: yearRange(year),
-    isActive: true,
-    $or: [{ company: employee.company }, { company: null }],
-  })
-    .populate(POPULATE_COMPANY)
-    .sort({ date: 1, name: 1 })
-    .lean();
+  // Optional holidays are listed whether chosen or not, marked `chosen`.
+  const applying = items
+    .filter((holiday) => holidayApplies(holiday, { ...scope, includeOptional: true }))
+    .map((holiday) => (isOptional(holiday) ? { ...holiday, chosen: chosen.has(String(holiday._id)) } : holiday));
 
   return {
     year,
     canManage,
     state: scope.state,
-    items: items.filter((holiday) => holidayApplies(holiday, scope)),
+    optional: { quota: quotaOf(company), used: applying.filter((holiday) => holiday.chosen).length },
+    items: applying,
   };
+};
+
+// What decides which holidays apply to an employee.
+const employeeScope = async (employee) => {
+  const location = employee.locationId ? await Location.findById(employee.locationId).select("address.state").lean() : null;
+  return { companyId: employee.company, state: location?.address?.state || "", locationId: employee.locationId || null };
+};
+
+// POST /holidays/:id/choose: the signed-in employee chooses an optional
+// holiday (optionalHolidayRules.js). In a transaction, so two requests
+// can't both take the last place in the quota.
+export const chooseOptionalHoliday = async (holidayId, employee, userId) => {
+  if (!isId(holidayId)) throw httpError(400, "Invalid holiday.");
+  if (!employee) throw httpError(403, "Employee profile not found. Please contact HR.");
+  const today = todayStr();
+  const [holiday, scope, company] = await Promise.all([
+    Holiday.findById(holidayId).lean(),
+    employeeScope(employee),
+    Company.findById(employee.company).select("optionalHolidaysPerYear").lean(),
+  ]);
+
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      const year = holiday ? Number(holiday.date.slice(0, 4)) : null;
+      const [used, alreadyChosen, hasLeave, checkedIn] = holiday
+        ? await Promise.all([
+            OptionalHolidayChoice.countDocuments({ employee: employee._id, year, status: "Chosen" }).session(session),
+            OptionalHolidayChoice.exists({ employee: employee._id, holiday: holiday._id, status: "Chosen" }).session(session),
+            LeaveRequest.exists({
+              employee: employee._id,
+              status: { $in: ["Approved", "Pending"] },
+              startDate: { $lte: new Date(`${holiday.date}T23:59:59.999+05:30`) },
+              endDate: { $gte: new Date(`${holiday.date}T00:00:00+05:30`) },
+            }).session(session),
+            Attendance.exists({ employee: employee._id, date: holiday.date }).session(session),
+          ])
+        : [0, false, false, false];
+
+      assertCanChoose({
+        holiday,
+        today,
+        quota: quotaOf(company),
+        used,
+        applies: Boolean(holiday) && holidayApplies(holiday, { ...scope, includeOptional: true }),
+        alreadyChosen: Boolean(alreadyChosen),
+        hasLeave: Boolean(hasLeave),
+        checkedIn: Boolean(checkedIn),
+      });
+
+      const [choice] = await OptionalHolidayChoice.create(
+        [{ employee: employee._id, holiday: holiday._id, date: holiday.date, year, chosenBy: userId }],
+        { session }
+      );
+      result = choice.toObject();
+    });
+    return result;
+  } catch (error) {
+    if (error.code === 11000) throw httpError(409, "You have already chosen this holiday.");
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
+// DELETE /holidays/:id/choose: withdraw the choice, before the day.
+export const withdrawOptionalHoliday = async (holidayId, employee, userId) => {
+  if (!isId(holidayId)) throw httpError(400, "Invalid holiday.");
+  if (!employee) throw httpError(403, "Employee profile not found. Please contact HR.");
+  const choice = await OptionalHolidayChoice.findOne({ employee: employee._id, holiday: holidayId, status: "Chosen" });
+  assertCanWithdraw({ choice, today: todayStr() });
+  Object.assign(choice, { status: "Withdrawn", withdrawnBy: userId, withdrawnAt: new Date() });
+  await choice.save();
+  return choice.toObject();
 };
 
 // POST /holidays
@@ -287,12 +421,15 @@ export const createHoliday = async (body, userId) => {
   if (legacy) {
     const values = validateHolidayInput(body);
     await assertCompany(values.company);
+    await assertLocationsOf(values.company, values.locations);
     const holiday = await saveOrConflict(() => Holiday.create({ ...values, createdBy: userId, updatedBy: userId }));
     return { status: 201, body: await Holiday.findById(holiday._id).populate(POPULATE_COMPANY).lean() };
   }
 
   const values = validateGroupInput(body, error);
+  if (values.locations.length && companyIds.length > 1) throw fieldErrors({ locations: LOCATIONS_NEED_ONE_COMPANY });
   const companies = await activeCompanies(companyIds);
+  await assertLocationsOf(companyIds[0], values.locations);
 
   const session = await mongoose.startSession();
   let plan;
@@ -301,7 +438,7 @@ export const createHoliday = async (body, userId) => {
   try {
     await session.withTransaction(async () => {
       const existing = await Holiday.find({ company: { $in: companyIds }, date: values.date })
-        .select("company name states isActive")
+        .select("company name type states locations isActive")
         .session(session)
         .lean();
       plan = planGroupCreate(companyIds, values, existing);
@@ -361,6 +498,7 @@ export const updateHoliday = async (id, body, userId, scopeValue) => {
     type: holiday.type,
     company: holiday.company ? String(holiday.company) : undefined,
     states: holiday.states,
+    locations: (holiday.locations || []).map(String),
     description: holiday.description,
     isActive: holiday.isActive,
     ...body,
@@ -371,6 +509,7 @@ export const updateHoliday = async (id, body, userId, scopeValue) => {
     if (!company) throw fieldErrors({ company: "The company was not found." });
     if (company.isActive === false) throw fieldErrors({ company: "Pick an active company." });
   }
+  await assertLocationsOf(values.company, values.locations);
 
   const inGroup = holiday.groupId ? await Holiday.countDocuments({ groupId: holiday.groupId }) : 0;
   Object.assign(holiday, values, { updatedBy: userId }, inGroup > 1 ? { groupId: null } : {});
@@ -385,12 +524,18 @@ const updateGroup = async (holiday, body, userId) => {
     date: holiday.date,
     type: holiday.type,
     states: holiday.states,
+    locations: (holiday.locations || []).map(String),
     description: holiday.description,
     isActive: holiday.isActive,
     ...fields,
     company: String(holiday.company),
   });
   const { company: _same, ...set } = values;
+  if (set.locations.length) {
+    const companies = await Holiday.distinct("company", { groupId: holiday.groupId });
+    if (companies.length > 1) throw fieldErrors({ locations: LOCATIONS_NEED_ONE_COMPANY });
+    await assertLocationsOf(holiday.company, set.locations);
+  }
 
   const session = await mongoose.startSession();
   let updatedCount = 0;
