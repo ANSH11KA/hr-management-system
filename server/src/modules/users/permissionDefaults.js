@@ -47,6 +47,8 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["Manage task templates", "task.manage", "tasks", "manage"],
   ["Create task assignments", "task_assignment.create", "tasks", "assignment_create"],
   ["View task assignments", "task_assignment.read", "tasks", "assignment_read"],
+  ["View team task assignments", "task_assignment.team.read", "tasks", "assignment_team_read"],
+  ["View organization task assignments", "task_assignment.org.read", "tasks", "assignment_org_read"],
   ["Update task progress", "task_assignment.progress", "tasks", "progress"],
   ["Review task progress", "task_assignment.review", "tasks", "review"],
 
@@ -55,12 +57,14 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["Create help requests", "help_request.create", "team_help", "create"],
   ["Respond to help requests", "help_request.respond", "team_help", "respond"],
   ["Manage help requests", "help_request.manage", "team_help", "manage"],
+  ["View organization help requests", "help_request.org.read", "team_help", "org_read"],
 
   // Daily activity reports
   ["Create daily reports", "dar.create", "reports", "create"],
   ["Update own daily reports", "dar.update", "reports", "update"],
   ["View own daily reports", "dar.own.read", "reports", "own_read"],
   ["View team daily reports", "dar.team.read", "reports", "team_read"],
+  ["View organization daily reports", "dar.org.read", "reports", "org_read"],
   ["Review daily reports", "dar.review", "reports", "review"],
 
   // Leave
@@ -163,6 +167,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "task.read",
     "task_assignment.create",
     "task_assignment.read",
+    "task_assignment.team.read",
     "task_assignment.progress",
     "task_assignment.review",
     "help_request.read",

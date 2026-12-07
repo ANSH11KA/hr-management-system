@@ -3,6 +3,7 @@ import Employee from "../../../modules/employees/models/Employee.js";
 import Attendance from "../../../modules/attendance/models/Attendance.js";
 import LeaveRequest from "../../../modules/leave/models/LeaveRequest.js";
 import DailyReport from "../../../modules/daily-reports/models/DailyReport.js";
+import { getSubordinateIds as getTeamIds } from "../../../modules/employees/services/teamScope.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
 import { todayStr } from "../../../shared/utils/time.js";
@@ -67,39 +68,7 @@ const getTodayRange = date => {
 // MANAGER HIERARCHY
 // ==========================================
 
-const getSubordinateIds = async managerId => {
-  const allIds = [];
-
-  const visited = new Set([
-    String(managerId),
-  ]);
-
-  let currentLevel = [managerId];
-
-  while (currentLevel.length > 0) {
-    const employees = await Employee.find({
-      manager: {
-        $in: currentLevel,
-      },
-    }).select("_id");
-
-    const nextLevel = [];
-
-    for (const employee of employees) {
-      const id = String(employee._id);
-
-      if (!visited.has(id)) {
-        visited.add(id);
-        allIds.push(employee._id);
-        nextLevel.push(employee._id);
-      }
-    }
-
-    currentLevel = nextLevel;
-  }
-
-  return allIds;
-};
+const getSubordinateIds = managerId => getTeamIds(managerId, { includeInactive: true });
 
 // ==========================================
 // ATTENDANCE PRESENT EMPLOYEE IDS

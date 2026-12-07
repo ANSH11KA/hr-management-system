@@ -5,6 +5,7 @@ import DailyReport from "../../../modules/daily-reports/models/DailyReport.js";
 import Employee from "../../../modules/employees/models/Employee.js";
 import Task from "../../../modules/tasks/models/Task.js";
 import TaskAssignment from "../../../modules/tasks/models/TaskAssignment.js";
+import { getSubordinateIds as getTeamIds } from "../../../modules/employees/services/teamScope.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
 import { todayStr, isValidDateStr } from "../../../shared/utils/time.js";
@@ -55,44 +56,8 @@ const getReviewDeadline = () => {
 // MANAGER HIERARCHY
 // =====================================
 
-const getSubordinateIds = async managerId => {
-  const managerObjectId = new mongoose.Types.ObjectId(
-    managerId
-  );
-
-  const allIds = new Set();
-  const visited = new Set([
-    managerObjectId.toString(),
-  ]);
-
-  let currentLevel = [managerObjectId];
-
-  while (currentLevel.length > 0) {
-    const employees = await Employee.find({
-      manager: {
-        $in: currentLevel,
-      },
-    }).select("_id");
-
-    const nextLevel = [];
-
-    for (const employee of employees) {
-      const id = employee._id.toString();
-
-      if (!visited.has(id)) {
-        visited.add(id);
-        allIds.add(id);
-        nextLevel.push(employee._id);
-      }
-    }
-
-    currentLevel = nextLevel;
-  }
-
-  return [...allIds].map(
-    id => new mongoose.Types.ObjectId(id)
-  );
-};
+// Whatever their status: DAR history stays visible after someone leaves.
+const getSubordinateIds = managerId => getTeamIds(managerId, { includeInactive: true });
 
 // =====================================
 // DATE PARSER

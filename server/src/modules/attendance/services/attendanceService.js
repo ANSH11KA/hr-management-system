@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 
 import Attendance from "../models/Attendance.js";
 import Employee from "../../employees/models/Employee.js";
+import { getSubordinateIds as getTeamIds } from "../../employees/services/teamScope.js";
 import LeaveRequest from "../../leave/models/LeaveRequest.js";
 import Notification from "../../notifications/models/Notification.js";
 
@@ -181,35 +182,9 @@ const getEmployeeName = (employee) => {
 // MANAGER HIERARCHY HELPER
 // =====================================
 
-// Get all direct and indirect reports of a manager.
-const getSubordinateIds = async (managerId) => {
-  const visited = new Set([String(managerId)]);
-  const subordinateIds = [];
-
-  let currentLevel = [managerId];
-
-  while (currentLevel.length) {
-    const children = await Employee.find({
-      manager: { $in: currentLevel },
-    }).select("_id");
-
-    const nextLevel = [];
-
-    for (const child of children) {
-      const id = String(child._id);
-
-      if (!visited.has(id)) {
-        visited.add(id);
-        subordinateIds.push(child._id);
-        nextLevel.push(child._id);
-      }
-    }
-
-    currentLevel = nextLevel;
-  }
-
-  return subordinateIds;
-};
+// All direct and indirect reports of a manager, whatever their status
+// (attendance history stays visible after someone leaves).
+const getSubordinateIds = (managerId) => getTeamIds(managerId, { includeInactive: true });
 
 
 export const checkInService = async (employee) => {

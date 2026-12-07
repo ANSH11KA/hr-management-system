@@ -4,6 +4,7 @@ import { chainHasReviewer } from "../../employees/services/reviewerChain.js";
 import LeaveRequest from "../models/LeaveRequest.js";
 
 import Employee from "../../employees/models/Employee.js";
+import { getSubordinateIds } from "../../employees/services/teamScope.js";
 import { countWorkingDays, loadEmployeeCalendar } from "../../attendance/services/workCalendar.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { allocateRequest, getBalance, reverseAllocation } from "./leaveBalanceService.js";
@@ -75,39 +76,9 @@ export const calculateWorkingLeaveDays = async (
   return countLeaveDays(calendar, startKey, endKey, dayType);
 };
 
-// Get all active/probation employees reporting to a manager,
-// including indirect reports.
-export const getSubordinateIds = async (managerId) => {
-  const visited = new Set([String(managerId)]);
-  const subordinateIds = [];
-
-  let currentLevel = [managerId];
-
-  while (currentLevel.length) {
-    const employees = await Employee.find({
-      manager: { $in: currentLevel },
-      employmentStatus: {
-        $in: ["active", "probation"],
-      },
-    }).select("_id");
-
-    const nextLevel = [];
-
-    for (const employee of employees) {
-      const id = String(employee._id);
-
-      if (!visited.has(id)) {
-        visited.add(id);
-        subordinateIds.push(employee._id);
-        nextLevel.push(employee._id);
-      }
-    }
-
-    currentLevel = nextLevel;
-  }
-
-  return subordinateIds;
-};
+// All active/probation employees reporting to a manager, including
+// indirect reports (employees/services/teamScope.js).
+export { getSubordinateIds };
 
 // Who may approve or reject a leave request. Pure.
 //   - nobody reviews their own leave (HR included);
