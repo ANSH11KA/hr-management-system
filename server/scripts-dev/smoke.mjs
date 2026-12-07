@@ -1776,6 +1776,149 @@ await check("Permissions", "announcements and policies: everyone reads the publi
 });
 
 // ====================================================================
+// Access control: roles, user access, audit (docs/ACCESS_CONTROL_PLAN.md)
+// ====================================================================
+{
+  const userIdOf = async (employeeId) => String((await Employee.findById(employeeId).select("user").lean()).user);
+  const acc = await createEmployee("acc", "employee");
+  const accUser = await userIdOf(acc.id);
+  const accEmail = `acc.${RUN}@demo.com`;
+  const hrUser = String((await User.findOne({ email: "hr@demo.com" }).select("_id").lean())._id);
+  const hr2User = await userIdOf(hr2.id);
+  const ROLE_NAME = `Smoke Auditor ${RUN}`;
+  let customRole;
+
+  await check("Access", "catalogue: every permission described, grouped by module; employees can't read it", async () => {
+    const r = await call("GET", "/access/catalogue", hr);
+    const perms = (r.data?.groups || []).flatMap((g) => g.permissions);
+    const denied = await call("GET", "/access/catalogue", emp2.token);
+    return {
+      pass: r.status === 200 && perms.length > 80 && perms.every((p) => p.description) && perms.find((p) => p.code === "salary.read")?.sensitive === true && denied.status === 403,
+      detail: `${r.status} ${perms.length} permissions | employee ${denied.status}`,
+    };
+  });
+
+  await check("Roles", "system roles listed and read-only (copy to customise)", async () => {
+    const list = await call("GET", "/roles", hr);
+    const hrRow = (list.data?.roles || []).find((x) => x.code === "hr");
+    const edit = await call("PUT", `/roles/${hrRow?._id}`, hr, { name: "People team" });
+    return { pass: list.status === 200 && hrRow?.isSystem === true && hrRow.users >= 1 && edit.status === 403 && /system role/.test(edit.data?.message), detail: `${list.status} | ${msg(edit)}` };
+  });
+
+  await check("Roles", "create a custom role; a system code or a permission you don't hold is refused", async () => {
+    const reserved = await call("POST", "/roles", hr, { name: `Smoke HR ${RUN}`, code: "hr", permissions: [] });
+    const notHeld = await call("POST", "/roles", hr, { name: `Smoke Payroll ${RUN}`, permissions: ["payroll.manage"] });
+    const r = await call("POST", "/roles", hr, { name: ROLE_NAME, description: "Read-only checks", permissions: ["employee.read", "attendance.org.read"] });
+    customRole = r.data?.role;
+    return {
+      pass: reserved.status === 409 && notHeld.status === 403 && /payroll\.manage/.test(notHeld.data?.message) && r.status === 201 && customRole.isSystem === false && customRole.permissions.length === 2,
+      detail: `${reserved.status} | ${msg(notHeld)} | ${msg(r)}`,
+    };
+  });
+
+  await check("Roles", "copy the Employee role into a custom one with the same permissions; edit the custom role", async () => {
+    const roles = (await call("GET", "/roles", hr)).data?.roles || [];
+    const employeeRole = roles.find((x) => x.code === "employee");
+    const copy = await call("POST", `/roles/${employeeRole?._id}/copy`, hr, { name: `Smoke Employee copy ${RUN}` });
+    const edit = await call("PUT", `/roles/${customRole?._id}`, hr, { permissions: [...customRole.permissions, "leave.org.read"] });
+    return {
+      pass: copy.status === 201 && [...copy.data.role.permissions].sort().join() === [...employeeRole.permissions].sort().join() && edit.status === 200 && edit.data.role.permissions.includes("leave.org.read"),
+      detail: `${msg(copy)} | ${msg(edit)}`,
+    };
+  });
+
+  await check("User access", "the account-type role is fixed; giving a role adds its permissions with their source", async () => {
+    const before = await call("GET", `/access/users/${accUser}`, hr);
+    const give = await call("POST", `/access/users/${accUser}/changes`, hr, { action: "role_assigned", roleId: customRole?._id });
+    const after = await call("GET", `/access/users/${accUser}`, hr);
+    const row = (after.data?.permissions || []).find((p) => p.code === "attendance.org.read");
+    return {
+      pass: before.data?.roles?.find((x) => x.code === "employee")?.fixed === true && give.status === 200 && give.data.gained.includes("attendance.org.read") && row?.effective && row.sources.includes(`role:${customRole.code}`),
+      detail: `${msg(give)} sources=${row?.sources}`,
+    };
+  });
+
+  await check("User access", "a direct grant works on the next request (role.read opens /roles); a denial wins", async () => {
+    const before = await call("GET", "/roles", acc.token);
+    const grant = await call("POST", `/access/users/${accUser}/changes`, hr, { action: "permission_granted", permission: "role.read" });
+    const after = await call("GET", "/roles", acc.token);
+    const deny = await call("POST", `/access/users/${accUser}/changes`, hr, { action: "permission_denied", permission: "role.read" });
+    const denied = await call("GET", "/roles", acc.token);
+    await call("POST", `/access/users/${accUser}/changes`, hr, { action: "denial_removed", permission: "role.read" });
+    await call("POST", `/access/users/${accUser}/changes`, hr, { action: "grant_removed", permission: "role.read" });
+    return { pass: before.status === 403 && grant.status === 200 && after.status === 200 && deny.status === 200 && denied.status === 403, detail: `${before.status} ${grant.status} ${after.status} ${deny.status} ${denied.status}` };
+  });
+
+  await check("User access", "nobody changes their own access, or gives what they don't hold", async () => {
+    const self = await call("POST", `/access/users/${hrUser}/changes`, hr, { action: "permission_granted", permission: "leave.org.read" });
+    const notHeld = await call("POST", `/access/users/${accUser}/changes`, hr, { action: "permission_granted", permission: "salary.read", reason: "Should be refused" });
+    const asEmployee = await call("POST", `/access/users/${accUser}/changes`, emp2.token, { action: "permission_granted", permission: "leave.apply" });
+    return { pass: self.status === 403 && notHeld.status === 403 && asEmployee.status === 403, detail: `${msg(self)} | ${msg(notHeld)} | ${asEmployee.status}` };
+  });
+
+  // Fixture: the second HR user holds salary.read (what grantPermission.js
+  // would give), so they may pass it on.
+  const salaryRead = await User.db.model("Permission").findOne({ code: "salary.read" }).select("_id").lean();
+  await User.updateOne({ _id: hr2User }, { $addToSet: { directPermissions: salaryRead._id } });
+
+  await check("User access", "a sensitive grant needs a reason and tells the other access managers", async () => {
+    const noReason = await call("POST", `/access/users/${accUser}/changes`, hr2.token, { action: "permission_granted", permission: "salary.read" });
+    const ok = await call("POST", `/access/users/${accUser}/changes`, hr2.token, { action: "permission_granted", permission: "salary.read", reason: "Smoke: payroll cover" });
+    let bell = [];
+    for (let i = 0; i < 10 && !bell.length; i += 1) {
+      bell = ((await call("GET", "/notifications", hr)).data?.notifications || []).filter((n) => n.type === "ACCESS_SENSITIVE_CHANGE" && String(n.message).includes(accEmail));
+      if (!bell.length) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    const removeNoReason = await call("POST", `/access/users/${accUser}/changes`, hr2.token, { action: "grant_removed", permission: "salary.read" });
+    const remove = await call("POST", `/access/users/${accUser}/changes`, hr2.token, { action: "grant_removed", permission: "salary.read", reason: "Smoke: cover ended" });
+    return {
+      pass: noReason.status === 400 && ok.status === 200 && bell.length === 1 && bell[0].link === "/access/audit" && /payroll cover/.test(bell[0].message) && removeNoReason.status === 400 && remove.status === 200,
+      detail: `${noReason.status} ${ok.status} bell=${bell.length} ${removeNoReason.status} ${remove.status}`,
+    };
+  });
+  await User.updateOne({ _id: hr2User }, { $pull: { directPermissions: salaryRead._id } });
+
+  await check("Roles", "deactivating asks for the number of users who lose it, then switches it off", async () => {
+    const blind = await call("POST", `/roles/${customRole?._id}/deactivate`, hr, {});
+    const impact = await call("GET", `/roles/${customRole?._id}/impact`, hr);
+    const off = await call("POST", `/roles/${customRole?._id}/deactivate`, hr, { confirmUsers: impact.data?.users });
+    const view = await call("GET", `/access/users/${accUser}`, hr);
+    const gone = (view.data?.permissions || []).find((p) => p.code === "attendance.org.read");
+    return {
+      pass: blind.status === 409 && blind.data?.fields?.confirmUsers === "1" && impact.data?.users === 1 && off.status === 200 && off.data.role.isActive === false && !gone?.effective,
+      detail: `${msg(blind)} | impact=${impact.data?.users} | ${msg(off)}`,
+    };
+  });
+
+  await check("Access audit", "role and user changes recorded with who, before and after; filters; CSV; read-only", async () => {
+    const roleLog = await call("GET", `/access/audit?role=${customRole?.code}&kind=role`, hr);
+    const userLog = await call("GET", `/access/audit?user=${accUser}`, hr);
+    const actions = (roleLog.data?.items || []).map((x) => x.action);
+    const userActions = (userLog.data?.items || []).map((x) => x.action);
+    const sensitive = (userLog.data?.items || []).find((x) => x.action === "permission_granted" && x.permission === "salary.read");
+    const csvRes = await fetch(`${API}/access/audit?format=csv&user=${accUser}`, { headers: { Authorization: `Bearer ${hr}` } });
+    const csv = { status: csvRes.status, type: csvRes.headers.get("content-type") || "", text: await csvRes.text() };
+    const asEmployee = await call("GET", "/access/audit", emp2.token);
+    const del = await call("DELETE", `/access/audit/${sensitive?._id}`, hr);
+    return {
+      pass:
+        ["created", "updated", "deactivated"].every((a) => actions.includes(a)) &&
+        ["role_assigned", "permission_granted", "permission_denied", "denial_removed", "grant_removed"].every((a) => userActions.includes(a)) &&
+        sensitive?.sensitive === true &&
+        sensitive.reason === "Smoke: payroll cover" &&
+        sensitive.actor.email === `hrtwo.${RUN}@demo.com` &&
+        sensitive.before.directPermissions.includes("salary.read") === false &&
+        csv.status === 200 &&
+        csv.type.includes("text/csv") &&
+        csv.text.includes("Smoke: payroll cover") &&
+        asEmployee.status === 403 &&
+        del.status === 404,
+      detail: `role ${actions.join(",")} | user ${userActions.length} | csv ${csv.status} | emp ${asEmployee.status} | delete ${del.status}`.slice(0, 160),
+    };
+  });
+}
+
+// ====================================================================
 // Day 6 Part 1: policies, announcements, notifications
 // ====================================================================
 
