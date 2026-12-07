@@ -108,3 +108,24 @@ In exact order, each production command dry run first:
 10. CORS and API base URL checks
 11. post-deploy verification
 12. rollback steps
+
+## Decisions (2026-12-07)
+
+1. Day 6 (steps 10 to 23) is finished first, then Day 7 in the proposed
+   order.
+2. Production is on the same Atlas cluster as hrms_dev, so nothing heavy
+   runs on Atlas. hrms_perf, hrms_restore_drill and hrms_test live on a
+   local MongoDB (single-node replica set rs0, so transactions work).
+   mongodb-memory-server may be used for the rollback tests. The Atlas
+   tier (and so its backups) is to be confirmed by the user.
+3. Playwright and autocannon are added as devDependencies; the user
+   installs the MongoDB Database Tools.
+4. Scheduling: one script, src/scripts/runDailyJobs.js, runs every job in
+   a fixed order (missed punch, leave credits, expiry reminders, DAR /
+   task / policy reminders). Each job is isolated so one failure doesn't
+   stop the rest; it prints a summary line per job and takes --dry-run
+   and --only. A protected endpoint runs the same thing, guarded by a
+   long random JOB_TOKEN from env (rejected when unset). The runbook
+   documents two ways to trigger it daily at 01:00 IST (a Render Cron
+   Job, or a scheduled GitHub Actions workflow calling the endpoint);
+   the user chooses at deploy. Nothing is scheduled now.
