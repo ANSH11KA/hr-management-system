@@ -17,6 +17,9 @@ import { esiFor, pfFor, ptFor } from "./statutoryRules.js";
 
 const fail = (message, fields) => Object.assign(new Error(message), { statusCode: 400, ...(fields ? { fields } : {}) });
 
+// A work location's state (Location.address.state). PT and LWF follow it.
+export const locationStateOf = (location) => String(location?.address?.state || "").trim();
+
 // PF / ESI coverage from the employee record (Employee.statutory:
 // pfApplicable, esicApplicable). Payroll calls the ESI flag esiApplicable.
 export const statutoryFlagsOf = (employee) => ({

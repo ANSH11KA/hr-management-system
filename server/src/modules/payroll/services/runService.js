@@ -18,7 +18,7 @@ import StatutoryRule from "../models/StatutoryRule.js";
 import { objectId } from "../../../shared/validation/inputs.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { decrypt } from "../../employees/utils/employeeEncryption.js";
-import { statutoryFlagsOf } from "./structureRules.js";
+import { statutoryFlagsOf, locationStateOf } from "./structureRules.js";
 import { employeeName } from "../../employees/services/audienceEmployees.js";
 import { lopRowsFor } from "../../leave/services/leavePolicyService.js";
 import { findUsersWithPermission } from "../../users/services/permissionService.js";
@@ -166,7 +166,7 @@ export const employeeSnapshotOf = (employee, location) => ({
   designation: employee.designation || "",
   department: employee.department || "",
   location: location?.name || "",
-  state: location?.state || "",
+  state: locationStateOf(location),
   gender: employee.personal?.gender || "",
   joiningDate: dateKey(employee.joiningDate),
   lastWorkingDate: dateKey(employee.employment?.lastWorkingDate),
@@ -236,7 +236,7 @@ export const calculateRun = async (id, user) => {
     const [settings, rules, components] = [await settingsForCompany(run.company), await rulesForMonth(run.month), await componentsFor(run.company)];
     const employees = await employeesForMonth(run.company, run.month);
     const locations = new Map(
-      (await Location.find({ _id: { $in: employees.map((e) => e.locationId).filter(Boolean) } }).select("name state").lean()).map((l) => [String(l._id), l])
+      (await Location.find({ _id: { $in: employees.map((e) => e.locationId).filter(Boolean) } }).select("name address.state").lean()).map((l) => [String(l._id), l])
     );
     const lop = await runInputs.lop(employees, run.month);
     const [tdsBy, carryBy] = [await runInputs.tds(run.company, run.month), await runInputs.carryOvers(run.company, run.month)];
@@ -274,7 +274,7 @@ export const calculateRun = async (id, user) => {
         continue;
       }
       const location = employee.locationId ? locations.get(String(employee.locationId)) : null;
-      const state = location?.state || "";
+      const state = locationStateOf(location);
       if (state) {
         use(rules.PT.get(stateKey(state)));
         use(rules.LWF.get(stateKey(state)));

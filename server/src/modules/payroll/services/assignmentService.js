@@ -21,7 +21,7 @@ import { componentsFor } from "./componentService.js";
 import { settingsForCompany } from "./payrollSettingsService.js";
 import { rulesForMonth } from "./statutoryService.js";
 import { stateKey } from "./statutoryRules.js";
-import { computeBreakdown, statutoryFlagsOf } from "./structureRules.js";
+import { computeBreakdown, statutoryFlagsOf, locationStateOf } from "./structureRules.js";
 import { payrollLock } from "./payrollLock.js";
 import { ASSIGNMENT_REASONS } from "../models/SalaryAssignment.js";
 
@@ -39,8 +39,8 @@ export const employeeForSalary = async (id, session = null) => {
   objectId(id, { label: "Employee", required: true });
   const employee = await Employee.findById(id).select(EMPLOYEE_FIELDS).populate("user", "name").session(session).lean();
   if (!employee) throw fail(404, "Employee not found.");
-  const location = employee.locationId ? await Location.findById(employee.locationId).select("name state").session(session).lean() : null;
-  return { ...employee, workState: location?.state || "" };
+  const location = employee.locationId ? await Location.findById(employee.locationId).select("name address.state").session(session).lean() : null;
+  return { ...employee, workState: locationStateOf(location) };
 };
 
 const dateKey = (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value || "").slice(0, 10));

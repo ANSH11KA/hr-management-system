@@ -123,7 +123,7 @@ describe("one run per company and month", () => {
 
 describe("calculating", () => {
   const company = oid();
-  const karnataka = { _id: oid(), name: "Bengaluru", state: "Karnataka" };
+  const karnataka = { _id: oid(), name: "Bengaluru", address: { state: "Karnataka" } };
   const emp = (extra) => ({ _id: oid(), employeeId: "E1", user: { _id: oid(), name: "A" }, company, locationId: karnataka._id, joiningDate: new Date("2020-01-01"), statutory: { pfApplicable: true, esicApplicable: false }, personal: { firstName: "Asha", gender: "female" }, bank: {}, employment: {}, ...extra });
   const asha = emp({});
   const nobody = emp({ employeeId: "E2", personal: { firstName: "No salary" } });
@@ -320,5 +320,15 @@ describe("ESI coverage comes from the employee record", () => {
     assert.deepEqual(statutoryFlagsOf({ statutory: { pfApplicable: true, esicApplicable: true } }), { pfApplicable: true, esiApplicable: true });
     assert.deepEqual(statutoryFlagsOf({ statutory: { esiApplicable: true } }), { pfApplicable: false, esiApplicable: false });
     assert.equal(employeeSnapshotOf({ statutory: { esicApplicable: true }, bank: {} }, null).esiApplicable, true);
+  });
+});
+describe("The work state comes from the location's address", () => {
+  test("Location.address.state is the work state; a top-level state is ignored", async () => {
+    const { locationStateOf } = await import("../src/modules/payroll/services/structureRules.js");
+    const { employeeSnapshotOf } = await import("../src/modules/payroll/services/runService.js");
+    assert.equal(locationStateOf({ address: { state: " Karnataka " } }), "Karnataka");
+    assert.equal(locationStateOf({ state: "Karnataka" }), "");
+    assert.equal(locationStateOf(null), "");
+    assert.equal(employeeSnapshotOf({ statutory: {}, bank: {} }, { name: "Site", address: { state: "Goa" } }).state, "Goa");
   });
 });
