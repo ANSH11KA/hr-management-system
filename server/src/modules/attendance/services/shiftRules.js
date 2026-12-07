@@ -5,7 +5,8 @@ import mongoose from "mongoose";
 
 import Shift from "../models/Shift.js";
 import Location from "../../organization/models/Location.js";
-import { RULES } from "../../../shared/utils/rules.js";
+import { RULES, addDays } from "../../../shared/utils/rules.js";
+import { minutesOfDay, todayStr } from "../../../shared/utils/time.js";
 
 const hhmm = (minutes) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
@@ -46,6 +47,48 @@ export const statusForMinutes = (workingMinutes, shift = DEFAULT_SHIFT) => {
 };
 
 export const maxBreakOf = (shift = DEFAULT_SHIFT) => Number(shift.maxBreakMinutes ?? DEFAULT_SHIFT.maxBreakMinutes);
+
+// Night shifts (isNightShift: the shift ends the next day). An attendance
+// record is dated by the day its shift started, so a night shift's
+// check-out, and a check-in after midnight, fall on the next calendar day.
+
+// How long after a night shift's end time its check-out is still taken.
+// Later than that, the day is left open (the missed-punch job flags it)
+// and the employee regularises it.
+export const NIGHT_CHECKOUT_WINDOW_MINUTES = 360;
+
+// The business date a check-in at `now` belongs to, and the minutes from
+// that date's midnight (above 1440 after midnight), for lateness. Night
+// shift: a check-in after midnight but before the shift's end time belongs
+// to the shift that started the evening before.
+export const shiftDayOf = (now, shift = DEFAULT_SHIFT) => {
+  const date = todayStr(now);
+  const minutes = minutesOfDay(now);
+  const end = toMinutes(shift?.endTime);
+  if (shift?.isNightShift && end !== null && minutes < end) {
+    return { date: addDays(date, -1), minutes: minutes + 1440 };
+  }
+  return { date, minutes };
+};
+
+// The record check-out and lunch act on at `now`, from the employee's
+// records of yesterday and today: today's record, else yesterday's night
+// shift until its check-out window has passed (also once checked out, so
+// the page shows the finished shift rather than offering a new check-in).
+// Null when there is none.
+export const currentRecord = (records, now) => {
+  const today = todayStr(now);
+  const todays = (records || []).find((record) => record.date === today);
+  if (todays) return todays;
+
+  const yesterday = addDays(today, -1);
+  const night = (records || []).find(
+    (record) => record.date === yesterday && record.shiftSnapshot?.isNightShift && record.checkInAt
+  );
+  const end = toMinutes(night?.shiftSnapshot?.endTime);
+  if (night && end !== null && minutesOfDay(now) <= end + NIGHT_CHECKOUT_WINDOW_MINUTES) return night;
+  return null;
+};
 
 // What an attendance record keeps, so later edits to the shift don't
 // change how a past day was judged.

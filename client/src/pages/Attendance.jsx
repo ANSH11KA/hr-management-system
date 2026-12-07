@@ -727,9 +727,12 @@ export default function Attendance() {
 
             const today = todayIST();
 
-            const record = todayItems.find(
-              item => getRecordDate(item) === today
-            );
+            // The server's current record also covers a night shift that
+            // started yesterday; older servers only send items.
+            const record =
+              todayData?.current !== undefined
+                ? todayData.current
+                : todayItems.find(item => getRecordDate(item) === today);
 
             setTodayRecord(record || null);
             setCurrentShift(todayData?.shift || null);
