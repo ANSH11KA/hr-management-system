@@ -350,66 +350,26 @@ r.patch("/task-assignments/:id/deactivate", protect, reviewTasks, taskAssignment
 // TEAM HELP REQUEST ROUTES
 // =====================================
 
-// List requests: Admin, Manager, Employee
-r.get(
-  "/help-requests",
-  protect,
-  authorize("hr", "manager", "employee"),
-  requireManagerProfile,
-  teamHelpRequest.listHelpRequests
-);
+// Scope: help_request.org.read everything; otherwise requests the user
+// made, helps on or reviews (helpRequestRules). The requester creates and
+// cancels (help_request.create); the helper answers and reports progress
+// (help_request.respond); the helper's manager, or HR when nobody can,
+// approves, rejects and revokes (help_request.manage). Nobody acts on
+// their own request.
+const readHelp = requireAnyPermission("help_request.read", "help_request.org.read");
+const askHelp = requireAnyPermission("help_request.create");
+const giveHelp = requireAnyPermission("help_request.respond");
+const reviewHelp = requireAnyPermission("help_request.manage");
 
-// List eligible teammates: Employee
-r.get(
-  "/help-requests/team-members",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  teamHelpRequest.listTeamMembers
-);
-
-// Create help request: Employee
-r.post(
-  "/help-requests",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  teamHelpRequest.createHelpRequest
-);
-
-// Helper accepts or declines: Employee
-r.patch(
-  "/help-requests/:id/helper-response",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  teamHelpRequest.respondToHelpRequest
-);
-
-// Manager or HR approves/rejects: Manager, Admin
-r.patch(
-  "/help-requests/:id/manager-response",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  teamHelpRequest.respondToManagerHelpRequest
-);
-
-r.patch(
-  "/help-requests/:id/revoke",
-  protect,
-  adminOrManager,
-  requireManagerProfile,
-  teamHelpRequest.revokeHelpRequest
-);
-// Requester cancels: Employee
-r.patch(
-  "/help-requests/:id/cancel",
-  protect,
-  employeeOnly,
-  requireEmployeeProfile,
-  teamHelpRequest.cancelHelpRequest
-);
+r.get("/help-requests", protect, readHelp, teamHelpRequest.listHelpRequests);
+r.get("/help-requests/team-members", protect, askHelp, requireEmployeeProfile, teamHelpRequest.listTeamMembers);
+r.get("/help-requests/contributions", protect, readHelp, teamHelpRequest.helperContributions);
+r.post("/help-requests", protect, askHelp, requireEmployeeProfile, teamHelpRequest.createHelpRequest);
+r.patch("/help-requests/:id/helper-response", protect, giveHelp, requireEmployeeProfile, teamHelpRequest.respondToHelpRequest);
+r.patch("/help-requests/:id/progress", protect, giveHelp, requireEmployeeProfile, teamHelpRequest.updateHelpProgress);
+r.patch("/help-requests/:id/manager-response", protect, reviewHelp, teamHelpRequest.respondToManagerHelpRequest);
+r.patch("/help-requests/:id/revoke", protect, reviewHelp, teamHelpRequest.revokeHelpRequest);
+r.patch("/help-requests/:id/cancel", protect, askHelp, requireEmployeeProfile, teamHelpRequest.cancelHelpRequest);
 
 // =====================================
 // DAILY ACTIVITY REPORTS (DAR)

@@ -1,814 +1,355 @@
+// Team help requests (rules: tasks/services/helpRequestRules.js).
+// Every status change is a conditional update on the current status, so
+// two people acting at once can't both succeed, and each one is recorded
+// in the request's history.
 
-import mongoose from "mongoose";
-
-import TeamHelpRequest from "../../../modules/tasks/models/TeamHelpRequest.js";
-import TaskAssignment from "../../../modules/tasks/models/TaskAssignment.js";
-import Employee from "../../../modules/employees/models/Employee.js";
+import TeamHelpRequest from "../models/TeamHelpRequest.js";
+import TaskAssignment from "../models/TaskAssignment.js";
+import Employee from "../../employees/models/Employee.js";
+import Company from "../../organization/models/Company.js";
 import { wrap } from "../../../shared/utils/wrap.js";
+import { number, objectId, oneOf, text } from "../../../shared/validation/inputs.js";
+import { getUserPermissionCodes } from "../../users/services/permissionService.js";
+import { assertInScope, scopedEmployeeIds } from "../../employees/services/teamScope.js";
+import {
+  ACTIVE_EMPLOYEE,
+  HR_REVIEW_PERMISSIONS,
+  assertCanCancel,
+  assertCanCreate,
+  assertCanReview,
+  assertCanRevoke,
+  helpListFilter,
+  helperDecision,
+  helperProgress,
+  needsReview,
+  pickReviewer,
+  reviewDecision,
+} from "../services/helpRequestRules.js";
+import { notifyHelpEvent } from "../services/helpRequestNotifications.js";
+import { HELP_STATUSES } from "../models/TeamHelpRequest.js";
 
-const isStr = (value) => typeof value === "string";
+const conflict = (message) => Object.assign(new Error(message), { statusCode: 409 });
+const notFound = (message = "Help request not found") => Object.assign(new Error(message), { statusCode: 404 });
 
-const ELIGIBLE_STATUSES = ["active", "probation"];
+// Older clients send accept / decline / approve / reject.
+const DECISIONS = { accept: "accepted", decline: "declined", approve: "approved", reject: "rejected" };
+const decisionOf = (value) => DECISIONS[value] || value;
 
-const OPEN_STATUSES = [
-  "Pending Helper",
-  "Pending Manager",
-];
+const person = {
+  select: "employeeId personal.firstName personal.lastName department designation user manager",
+  populate: { path: "user", select: "name email" },
+};
 
-const isValidId = (value) =>
-  mongoose.Types.ObjectId.isValid(value);
+const populateRequest = (query) =>
+  query
+    .populate({ path: "task", select: "title status progress dueDate assignedTo isActive" })
+    .populate({ path: "requestedBy", ...person })
+    .populate({ path: "helper", ...person })
+    .populate("manager", "name email")
+    .populate("managerResponse.respondedBy", "name email")
+    .populate("revocation.revokedBy", "name email")
+    .populate("history.by", "name email");
+
+const isHrReviewer = (permissions = []) => HR_REVIEW_PERMISSIONS.every((code) => permissions.includes(code));
+
+const entry = (req, action, fromStatus, toStatus, extra = {}) => ({
+  action,
+  fromStatus,
+  toStatus,
+  by: req.user._id,
+  byEmployee: req.employee?._id || null,
+  at: new Date(),
+  ...extra,
+});
+
+// Moves a request from one of `from` to `to`; null when someone else got
+// there first.
+const transition = (id, from, set, history, extra = {}) =>
+  TeamHelpRequest.findOneAndUpdate(
+    { _id: id, status: { $in: from } },
+    { $set: set, $push: { history, ...(extra.contribution ? { contributions: extra.contribution } : {}) } },
+    { returnDocument: "after", runValidators: true }
+  );
+
+const loadRequest = async (id) => {
+  objectId(id, { label: "Help request", required: true });
+  const request = await TeamHelpRequest.findById(id);
+  if (!request) throw notFound();
+  return request;
+};
+
+// Adds the helper to the task once help is approved.
+const grantHelper = async (request, approverUserId) => {
+  const result = await TaskAssignment.updateOne(
+    { _id: request.task, isActive: true, status: { $ne: "Completed" }, "helpers.employee": { $ne: request.helper } },
+    {
+      $push: {
+        helpers: { employee: request.helper, approvedBy: approverUserId, approvedAt: new Date() },
+        activityHistory: { actorUser: approverUserId, action: "helper_added", details: "Helper added through a help request", createdAt: new Date() },
+      },
+    }
+  );
+  if (result.matchedCount) return true;
+  // Already a helper is fine; a closed task isn't.
+  return Boolean(await TaskAssignment.exists({ _id: request.task, isActive: true, "helpers.employee": request.helper }));
+};
+
+const removeHelper = (request, userId) =>
+  TaskAssignment.updateOne(
+    { _id: request.task, "helpers.employee": request.helper },
+    {
+      $pull: { helpers: { employee: request.helper } },
+      $push: { activityHistory: { actorUser: userId, action: "helper_removed", details: "Help request ended", createdAt: new Date() } },
+    }
+  );
 
 // =====================================
-// GET HELP REQUESTS
-// Admin: All requests
-// Manager: Requests assigned to that manager
-// Employee: Requests made by or for that employee
+// LIST
+// help_request.org.read: everything; otherwise requests the user made,
+// helps on or reviews. ?view=requested|helping|reviewing, ?status=
 // =====================================
 
 export const listHelpRequests = wrap(async (req, res) => {
-  const filter = {};
-
-  if (req.user.role === "employee") {
-    if (!req.employee) {
-      return res.status(403).json({
-        message: "Employee profile not found",
-      });
-    }
-
-    filter.$or = [
-      { requestedBy: req.employee._id },
-      { helper: req.employee._id },
-    ];
-  } else if (req.user.role === "manager") {
-    filter.manager = req.user._id;
-  } else if (req.user.role !== "hr") {
-    return res.status(403).json({
-      message: "You are not authorized to view help requests",
-    });
-  }
-
-  if (req.query.status) {
-const allowedStatuses = [
-  ...OPEN_STATUSES,
-  "Approved",
-  "Declined by Helper",
-  "Rejected by Manager",
-  "Cancelled",
-  "Revoked",
-];
-
-    if (!allowedStatuses.includes(req.query.status)) {
-      return res.status(400).json({
-        message: "Invalid help request status",
-      });
-    }
-
-    filter.status = req.query.status;
-  }
-
-  const requests = await TeamHelpRequest.find(filter)
-    .populate({
-      path: "task",
-      select: "title status progress dueDate assignedTo isActive",
-      populate: {
-        path: "assignedTo",
-        select: "employeeId personal department designation",
-      },
-    })
-    .populate({
-      path: "requestedBy",
-      select: "employeeId personal department designation user",
-      populate: {
-        path: "user",
-        select: "name email",
-      },
-    })
-    .populate({
-      path: "helper",
-      select: "employeeId personal department designation user",
-      populate: {
-        path: "user",
-        select: "name email",
-      },
-    })
-.populate("manager", "name email")
-.populate("managerResponse.respondedBy", "name email")
-.populate("revocation.revokedBy", "name email")
-.sort({ createdAt: -1 });
-  return res.status(200).json({
-    count: requests.length,
-    requests,
+  const status = oneOf(req.query?.status, HELP_STATUSES, { label: "Status" });
+  const filter = helpListFilter({
+    isOrg: (req.permissions || []).includes("help_request.org.read"),
+    employee: req.employee,
+    user: req.user,
+    view: req.query?.view,
+    status,
   });
+  const requests = await populateRequest(TeamHelpRequest.find(filter)).sort({ createdAt: -1 }).limit(500);
+  res.json({ count: requests.length, requests });
 });
 
 // =====================================
-// GET ELIGIBLE TEAM MEMBERS
-// Employee can request help from another
-// active/probation employee with the same manager
+// PEOPLE WHO CAN HELP: active employees of the requester's company, each
+// marked whether a manager's review will be needed.
 // =====================================
 
 export const listTeamMembers = wrap(async (req, res) => {
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Employee profile not found",
-    });
-  }
+  if (!req.employee) return res.status(403).json({ message: "Employee profile not found" });
+  const company = req.employee.company ? await Company.findById(req.employee.company).select("helpRequestAlwaysReview").lean() : null;
+  const filter = { _id: { $ne: req.employee._id }, employmentStatus: { $in: [...ACTIVE_EMPLOYEE] } };
+  if (req.employee.company) filter.company = req.employee.company;
 
-  if (!req.employee.manager) {
-    return res.status(400).json({
-      message: "You do not have a reporting manager assigned",
-    });
-  }
-
-  const employees = await Employee.find({
-    manager: req.employee.manager,
-    _id: { $ne: req.employee._id },
-    employmentStatus: { $in: ELIGIBLE_STATUSES },
-  })
-    .select(
-      "employeeId personal department designation employmentStatus user"
-    )
+  const employees = await Employee.find(filter)
+    .select("employeeId personal.firstName personal.lastName department designation manager user")
     .populate("user", "name email")
-    .sort({ employeeId: 1 });
+    .sort({ employeeId: 1 })
+    .limit(1000)
+    .lean();
 
-  return res.status(200).json({
-    count: employees.length,
-    employees,
-  });
+  const list = employees.map(({ manager, ...employee }) => ({
+    ...employee,
+    sameTeam: String(manager || "") === String(req.employee.manager || "-"),
+    needsReview: needsReview({ requester: req.employee, helper: { manager }, alwaysReview: company?.helpRequestAlwaysReview }),
+  }));
+  // Teammates first.
+  list.sort((a, b) => Number(b.sameTeam) - Number(a.sameTeam));
+  res.json({ count: list.length, employees: list, members: list });
 });
 
 // =====================================
-// CREATE HELP REQUEST
-// Only the original task owner can request help
+// CREATE (the task's assignee)
 // =====================================
 
 export const createHelpRequest = wrap(async (req, res) => {
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Employee profile not found",
-    });
+  const taskId = objectId(req.body?.taskId, { label: "Task", required: true });
+  const helperId = objectId(req.body?.helperId, { label: "Helper", required: true });
+  const reason = text(req.body?.reason, { label: "Reason", min: 10, max: 500, required: true });
+
+  const [task, helper] = await Promise.all([TaskAssignment.findById(taskId), Employee.findById(helperId).select("employmentStatus manager user")]);
+  assertCanCreate({ requester: req.employee, helper, task });
+
+  const company = req.employee.company ? await Company.findById(req.employee.company).select("helpRequestAlwaysReview").lean() : null;
+  const reviewRequired = needsReview({ requester: req.employee, helper, alwaysReview: company?.helpRequestAlwaysReview });
+
+  let reviewer = null;
+  if (reviewRequired && helper.manager) {
+    const helperManager = await Employee.findById(helper.manager).select("employmentStatus user").lean();
+    const codes = helperManager?.user ? await getUserPermissionCodes(helperManager.user) : [];
+    reviewer = pickReviewer({ requester: req.employee, helper, helperManager, managerCanReview: codes.includes("help_request.manage") });
   }
 
-  const {
-    taskId,
-    helperId,
-    reason,
-  } = req.body || {};
-
-  if (!isValidId(taskId)) {
-    return res.status(400).json({
-      message: "A valid task assignment ID is required",
-    });
+  if (await TeamHelpRequest.exists({ task: taskId, requestedBy: req.employee._id, helper: helperId, status: { $in: ["Pending Helper", "Pending Manager", "Approved", "In Progress"] } })) {
+    throw conflict("An open help request already exists for this employee and task");
   }
 
-  if (!isValidId(helperId)) {
-    return res.status(400).json({
-      message: "A valid helper employee ID is required",
-    });
-  }
-
-  if (
-    !isStr(reason) ||
-    reason.trim().length < 10 ||
-    reason.trim().length > 500
-  ) {
-    return res.status(400).json({
-      message: "Reason must contain between 10 and 500 characters",
-    });
-  }
-
-  if (!ELIGIBLE_STATUSES.includes(req.employee.employmentStatus)) {
-    return res.status(403).json({
-      message: "Only active or probation employees can request help",
-    });
-  }
-
-  if (!req.employee.manager) {
-    return res.status(400).json({
-      message: "You do not have a reporting manager assigned",
-    });
-  }
-
-  const assignment = await TaskAssignment.findOne({
-    _id: taskId,
-    assignedTo: req.employee._id,
-    isActive: true,
-  });
-
-  if (!assignment) {
-    return res.status(404).json({
-      message: "Active task assigned to you was not found",
-    });
-  }
-
-  if (assignment.status === "Completed") {
-    return res.status(400).json({
-      message: "You cannot request help for a completed task",
-    });
-  }
-
-  const helper = await Employee.findOne({
-    _id: helperId,
-    manager: req.employee.manager,
-    employmentStatus: { $in: ELIGIBLE_STATUSES },
-  });
-
-  if (!helper) {
-    return res.status(400).json({
-      message:
-        "The selected helper must be an active or probation employee in your team",
-    });
-  }
-
-  if (String(helper._id) === String(req.employee._id)) {
-    return res.status(400).json({
-      message: "You cannot request help from yourself",
-    });
-  }
-
-  const managerEmployee = await Employee.findOne({
-    _id: req.employee.manager,
-    employmentStatus: { $in: ELIGIBLE_STATUSES },
-  }).select("_id user");
-
-  if (!managerEmployee?.user) {
-    return res.status(400).json({
-      message: "Your reporting manager's user account was not found",
-    });
-  }
-
-  const alreadyApproved = assignment.helpers.some(
-    (item) => String(item.employee) === String(helper._id)
-  );
-
-  if (alreadyApproved) {
-    return res.status(409).json({
-      message: "This employee is already an approved helper for the task",
-    });
-  }
-
-  const existingRequest = await TeamHelpRequest.findOne({
-    task: assignment._id,
-    requestedBy: req.employee._id,
-    helper: helper._id,
-    status: { $in: OPEN_STATUSES },
-  });
-
-  if (existingRequest) {
-    return res.status(409).json({
-      message: "An open help request already exists for this employee and task",
-      request: existingRequest,
-    });
-  }
-
-  let helpRequest;
-
+  let request;
   try {
-    helpRequest = await TeamHelpRequest.create({
-      task: assignment._id,
+    request = await TeamHelpRequest.create({
+      task: taskId,
       requestedBy: req.employee._id,
-      helper: helper._id,
-      manager: managerEmployee.user,
-      reason: reason.trim(),
+      helper: helperId,
+      manager: reviewer?.userId || null,
+      reviewerEmployee: reviewer?.employeeId || null,
+      reviewRequired,
+      reason,
       status: "Pending Helper",
+      history: [entry(req, "created", null, "Pending Helper", { note: reason })],
     });
   } catch (error) {
-    if (error.code === 11000) {
-      return res.status(409).json({
-        message: "An open help request already exists",
-      });
-    }
-
+    if (error.code === 11000) throw conflict("An open help request already exists");
     throw error;
   }
 
-  const populatedRequest = await TeamHelpRequest.findById(
-    helpRequest._id
-  )
-    .populate("task", "title status progress dueDate")
-    .populate({
-      path: "requestedBy",
-      select: "employeeId personal department designation user",
-      populate: { path: "user", select: "name email" },
-    })
-    .populate({
-      path: "helper",
-      select: "employeeId personal department designation user",
-      populate: { path: "user", select: "name email" },
-    })
-    .populate("manager", "name email");
-
-  return res.status(201).json({
-    message: "Help request sent to the selected employee",
-    request: populatedRequest,
-  });
+  await notifyHelpEvent("created", request, { actorUser: req.user, taskTitle: task.title });
+  res.status(201).json({ message: "Help request sent to the selected employee", request: await populateRequest(TeamHelpRequest.findById(request._id)) });
 });
 
 // =====================================
-// HELPER ACCEPT OR DECLINE REQUEST
-// Only the selected helper can respond
+// HELPER ACCEPTS OR DECLINES
 // =====================================
 
 export const respondToHelpRequest = wrap(async (req, res) => {
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Employee profile not found",
-    });
+  const note = text(req.body?.note, { label: "Note", max: 500 }) || "";
+  const decision = decisionOf(req.body?.decision);
+  const request = await loadRequest(req.params.id);
+  const { toStatus, action } = helperDecision({ request, employee: req.employee, decision });
+
+  let updated = await transition(
+    request._id,
+    ["Pending Helper"],
+    { status: toStatus, "helperResponse.decision": decision, "helperResponse.note": note, "helperResponse.respondedAt": new Date() },
+    entry(req, action, "Pending Helper", toStatus, { note })
+  );
+  if (!updated) throw conflict("This request has already been answered");
+
+  // No review needed: approved now, and the helper joins the task.
+  if (toStatus === "Approved" && !(await grantHelper(updated, req.user._id))) {
+    updated = await transition(updated._id, ["Approved"], { status: "Cancelled" }, entry(req, "cancelled", "Approved", "Cancelled", { note: "The task is closed." }));
+    throw conflict("The task is no longer open, so the request was closed.");
   }
 
-  if (!isValidId(req.params.id)) {
-    return res.status(400).json({
-      message: "Invalid help request ID",
-    });
-  }
-
-  const { decision, note = "" } = req.body || {};
-
-  if (!["accepted", "declined"].includes(decision)) {
-    return res.status(400).json({
-      message: "Decision must be accepted or declined",
-    });
-  }
-
-  if (!isStr(note) || note.trim().length > 500) {
-    return res.status(400).json({
-      message: "Response note must be a string of up to 500 characters",
-    });
-  }
-
-  const newStatus =
-    decision === "accepted"
-      ? "Pending Manager"
-      : "Declined by Helper";
-
-  const helpRequest = await TeamHelpRequest.findOneAndUpdate(
-    {
-      _id: req.params.id,
-      helper: req.employee._id,
-      status: "Pending Helper",
-    },
-    {
-      $set: {
-        status: newStatus,
-        "helperResponse.decision": decision,
-        "helperResponse.note": note.trim(),
-        "helperResponse.respondedAt": new Date(),
-      },
-    },
-    { returnDocument: "after", runValidators: true }
-  )
-    .populate("task", "title status progress")
-    .populate("requestedBy", "employeeId personal")
-    .populate("helper", "employeeId personal")
-    .populate("manager", "name email");
-
-  if (!helpRequest) {
-    return res.status(404).json({
-      message:
-        "Pending help request not found, or you are not the selected helper",
-    });
-  }
-
-  return res.status(200).json({
-    message:
-      decision === "accepted"
-        ? "Help request accepted and sent to the manager for approval"
-        : "Help request declined",
-    request: helpRequest,
+  await notifyHelpEvent(action, updated, { actorUser: req.user, note });
+  res.json({
+    message: action === "declined" ? "Help request declined" : toStatus === "Approved" ? "Help request accepted. You're now a helper on the task." : "Help request accepted and sent for review",
+    request: await populateRequest(TeamHelpRequest.findById(updated._id)),
   });
 });
 
 // =====================================
-// MANAGER / HR APPROVE OR REJECT REQUEST
-// Only the assigned manager or admin can respond
+// REVIEWER (the helper's manager, or HR when nobody can) APPROVES OR REJECTS
 // =====================================
 
 export const respondToManagerHelpRequest = wrap(async (req, res) => {
-  if (!isValidId(req.params.id)) {
-    return res.status(400).json({
-      message: "Invalid help request ID",
-    });
-  }
+  const note = text(req.body?.note, { label: "Note", max: 500 }) || "";
+  const decision = decisionOf(req.body?.decision);
+  const request = await loadRequest(req.params.id);
+  const { viaFallback } = assertCanReview({ request, user: req.user, employee: req.employee, isHr: isHrReviewer(req.permissions) });
+  const { toStatus, action } = reviewDecision({ request, decision });
 
-  if (!["hr", "manager"].includes(req.user.role)) {
-    return res.status(403).json({
-      message: "You are not authorized to review help requests",
-    });
-  }
-
-  const { decision, note = "" } = req.body || {};
-
-  if (!["approved", "rejected"].includes(decision)) {
-    return res.status(400).json({
-      message: "Decision must be approved or rejected",
-    });
-  }
-
-  if (!isStr(note) || note.trim().length > 500) {
-    return res.status(400).json({
-      message: "Manager note must be a string of up to 500 characters",
-    });
-  }
-
-  const helpRequest = await TeamHelpRequest.findOne({
-    _id: req.params.id,
-    status: "Pending Manager",
-  });
-
-  if (!helpRequest) {
-    return res.status(404).json({
-      message: "Pending manager approval request not found",
-    });
-  }
-
-  if (
-    req.user.role === "manager" &&
-    String(helpRequest.manager) !== String(req.user._id)
-  ) {
-    return res.status(403).json({
-      message: "You can review only requests assigned to you",
-    });
-  }
-
-  if (decision === "rejected") {
-    const rejectedRequest = await TeamHelpRequest.findOneAndUpdate(
-      {
-        _id: helpRequest._id,
-        status: "Pending Manager",
-      },
-      {
-        $set: {
-          status: "Rejected by Manager",
-          "managerResponse.decision": "rejected",
-          "managerResponse.note": note.trim(),
-          "managerResponse.respondedBy": req.user._id,
-          "managerResponse.respondedAt": new Date(),
-        },
-      },
-      { returnDocument: "after", runValidators: true }
-    );
-
-    if (!rejectedRequest) {
-      return res.status(409).json({
-        message: "This request has already been reviewed",
-      });
-    }
-
-    return res.status(200).json({
-      message: "Help request rejected",
-      request: rejectedRequest,
-    });
-  }
-
-  // Verify the task and helper again at approval time.
-const requester = await Employee.findOne({
-  _id: helpRequest.requestedBy,
-  manager: { $exists: true, $ne: null },
-}).select("_id manager");
-
-if (!requester) {
-  return res.status(400).json({
-    message: "The original requester is no longer eligible",
-  });
-}
-
-
-
-const managerEmployee = await Employee.findOne({
-  _id: requester.manager,
-  user: req.user._id,
-}).select("_id");
-
-if (!managerEmployee) {
-  return res.status(400).json({
-    message: "The requester no longer reports to this manager",
-  });
-}
-
-const assignment = await TaskAssignment.findOne({
-  _id: helpRequest.task,
-  assignedTo: requester._id,
-  isActive: true,
-  status: { $ne: "Completed" },
-});
-
-if (!assignment) {
-  return res.status(400).json({
-    message: "The task is no longer active or assigned to the original requester",
-  });
-}
-
-const helper = await Employee.findOne({
-  _id: helpRequest.helper,
-  manager: requester.manager,
-  employmentStatus: { $in: ELIGIBLE_STATUSES },
-});
-
-if (!helper) {
-  return res.status(400).json({
-    message: "The selected helper is no longer eligible or in the same reporting group",
-  });
-}
-  const alreadyAdded = assignment.helpers.some(
-    (item) => String(item.employee) === String(helper._id)
+  const updated = await transition(
+    request._id,
+    ["Pending Manager"],
+    { status: toStatus, "managerResponse.decision": decision, "managerResponse.note": note, "managerResponse.respondedBy": req.user._id, "managerResponse.respondedAt": new Date() },
+    entry(req, action, "Pending Manager", toStatus, { note, viaFallback })
   );
+  if (!updated) throw conflict("This request has already been reviewed");
 
-  // Change the request state first, so competing manager decisions
-  // cannot both succeed.
-  const approvedRequest = await TeamHelpRequest.findOneAndUpdate(
-    {
-      _id: helpRequest._id,
-      status: "Pending Manager",
-    },
-    {
-      $set: {
-        status: "Approved",
-        "managerResponse.decision": "approved",
-        "managerResponse.note": note.trim(),
-        "managerResponse.respondedBy": req.user._id,
-        "managerResponse.respondedAt": new Date(),
-      },
-    },
-    { returnDocument: "after", runValidators: true }
-  );
-
-  if (!approvedRequest) {
-    return res.status(409).json({
-      message: "This request has already been reviewed",
-    });
+  if (toStatus === "Approved" && !(await grantHelper(updated, req.user._id))) {
+    // Back to waiting: the task closed in the meantime.
+    await TeamHelpRequest.updateOne({ _id: updated._id, status: "Approved" }, { $set: { status: "Pending Manager", "managerResponse.decision": null }, $pop: { history: 1 } });
+    throw conflict("The task is no longer active or is completed, so help can't be approved.");
   }
 
-  try {
-    if (!alreadyAdded) {
-      const updateResult = await TaskAssignment.updateOne(
-        {
-          _id: assignment._id,
-          isActive: true,
-          status: { $ne: "Completed" },
-          "helpers.employee": { $ne: helper._id },
-        },
-        {
-          $push: {
-            helpers: {
-              employee: helper._id,
-              approvedBy: req.user._id,
-              approvedAt: new Date(),
-            },
-          },
-        }
-      );
-
-      // A concurrent update may have changed the assignment.
-      if (updateResult.matchedCount === 0) {
-        const latestAssignment = await TaskAssignment.findOne({
-          _id: assignment._id,
-          isActive: true,
-          status: { $ne: "Completed" },
-          "helpers.employee": helper._id,
-        }).select("_id");
-
-        if (!latestAssignment) {
-          throw new Error(
-            "Task changed before helper access could be granted"
-          );
-        }
-      }
-    }
-  } catch (error) {
-    // Roll back the request state if helper access could not be granted.
-    await TeamHelpRequest.updateOne(
-      {
-        _id: approvedRequest._id,
-        status: "Approved",
-      },
-      {
-        $set: {
-          status: "Pending Manager",
-          "managerResponse.decision": null,
-          "managerResponse.note": "",
-          "managerResponse.respondedBy": null,
-          "managerResponse.respondedAt": null,
-        },
-      }
-    );
-
-    throw error;
-  }
-
-  const populatedRequest = await TeamHelpRequest.findById(
-    approvedRequest._id
-  )
-    .populate("task", "title status progress")
-    .populate("requestedBy", "employeeId personal")
-    .populate("helper", "employeeId personal")
-    .populate("manager", "name email")
-    .populate("managerResponse.respondedBy", "name email");
-
-  return res.status(200).json({
-    message: "Help request approved. Helper access has been granted.",
-    request: populatedRequest,
+  await notifyHelpEvent(action, updated, { actorUser: req.user, note });
+  res.json({
+    message: action === "approved" ? "Help request approved. Helper access has been granted." : "Help request rejected",
+    request: await populateRequest(TeamHelpRequest.findById(updated._id)),
   });
 });
 
 // =====================================
-// REVOKE APPROVED HELPER
-// HR: Any approved request
-// Manager: Only requests for current reports
+// HELPER REPORTS PROGRESS (100 = completed): the contribution history
 // =====================================
 
-export const revokeHelpRequest = wrap(async (req, res) => {
-  if (!isValidId(req.params.id)) {
-    return res.status(400).json({
-      message: "Invalid help request ID",
-    });
-  }
+export const updateHelpProgress = wrap(async (req, res) => {
+  const progress = number(req.body?.progress, { label: "Progress", min: 0, max: 100, required: true });
+  const hours = number(req.body?.hours, { label: "Hours", min: 0, max: 24, decimals: 2 }) ?? 0;
+  const note = text(req.body?.note, { label: "Note", max: 1000 }) || "";
+  const request = await loadRequest(req.params.id);
+  const { toStatus, action } = helperProgress({ request, employee: req.employee, progress });
 
-  if (!["hr", "manager"].includes(req.user.role)) {
-    return res.status(403).json({
-      message: "You are not authorized to revoke helper access",
-    });
-  }
-
-  const { note = "" } = req.body || {};
-
-  if (!isStr(note) || note.trim().length > 500) {
-    return res.status(400).json({
-      message: "Revocation note must be a string of up to 500 characters",
-    });
-  }
-
-  const helpRequest = await TeamHelpRequest.findOne({
-    _id: req.params.id,
-    status: "Approved",
-  });
-
-  if (!helpRequest) {
-    return res.status(404).json({
-      message: "Approved help request not found",
-    });
-  }
-
-  // A manager can revoke only while the requester
-  // still reports to that same manager.
-  if (req.user.role === "manager") {
-    const requester = await Employee.findOne({
-      _id: helpRequest.requestedBy,
-      manager: { $exists: true, $ne: null },
-      employmentStatus: { $in: ELIGIBLE_STATUSES },
-    }).select("_id manager");
-
-    if (!requester) {
-      return res.status(403).json({
-        message: "The original requester is no longer eligible",
-      });
-    }
-
-    const managerEmployee = await Employee.findOne({
-      _id: requester.manager,
-      user: req.user._id,
-      employmentStatus: { $in: ELIGIBLE_STATUSES },
-    }).select("_id");
-
-if (!managerEmployee) {
-      return res.status(403).json({
-        message: "You can revoke helpers only for employees who currently report to you",
-      });
-    }
-  }
-
-  // Confirm the task record still exists.
-  const assignment = await TaskAssignment.findById(
-    helpRequest.task
-  ).select("_id");
-
-  if (!assignment) {
-    return res.status(404).json({
-      message: "The associated task assignment was not found",
-    });
-  }
-
-  // Claim the revocation so another request cannot
-  // process the same approved request simultaneously.
-  const revokedRequest = await TeamHelpRequest.findOneAndUpdate(
-    {
-      _id: helpRequest._id,
-      status: "Approved",
-    },
-    {
-      $set: {
-        status: "Revoked",
-        "revocation.note": note.trim(),
-        "revocation.revokedBy": req.user._id,
-        "revocation.revokedAt": new Date(),
-      },
-    },
-    { returnDocument: "after", runValidators: true }
+  const updated = await transition(
+    request._id,
+    [request.status],
+    { status: toStatus, progress, ...(toStatus === "Completed" ? { completedAt: new Date() } : {}) },
+    entry(req, action, request.status, toStatus, { note }),
+    { contribution: { by: req.employee._id, progress, hours, note, at: new Date() } }
   );
+  if (!updated) throw conflict("The request changed; reload and try again.");
 
-  if (!revokedRequest) {
-    return res.status(409).json({
-      message: "This help request has already been processed",
-    });
-  }
-
-  try {
-    // Remove only this helper. The original task owner
-    // and all other approved helpers remain unchanged.
-    const updateResult = await TaskAssignment.updateOne(
-      { _id: helpRequest.task },
-      {
-        $pull: {
-          helpers: {
-            employee: helpRequest.helper,
-          },
-        },
-      }
-    );
-
-    if (updateResult.matchedCount === 0) {
-      throw new Error("Task assignment was not found during revocation");
-    }
-  } catch (error) {
-    // Restore the request if helper removal fails.
-    await TeamHelpRequest.updateOne(
-      {
-        _id: revokedRequest._id,
-        status: "Revoked",
-      },
-      {
-        $set: {
-          status: "Approved",
-          "revocation.note": "",
-          "revocation.revokedBy": null,
-          "revocation.revokedAt": null,
-        },
-      }
-    );
-
-    throw error;
-  }
-
-  const populatedRequest = await TeamHelpRequest.findById(
-    revokedRequest._id
-  )
-    .populate("task", "title status progress")
-    .populate("requestedBy", "employeeId personal")
-    .populate("helper", "employeeId personal")
-    .populate("manager", "name email")
-    .populate("managerResponse.respondedBy", "name email")
-    .populate("revocation.revokedBy", "name email");
-
-  return res.status(200).json({
-    message: "Helper access revoked successfully",
-    request: populatedRequest,
-  });
+  await notifyHelpEvent(action, updated, { actorUser: req.user, note });
+  res.json({ message: toStatus === "Completed" ? "Help marked completed" : "Progress saved", request: await populateRequest(TeamHelpRequest.findById(updated._id)) });
 });
 
 // =====================================
-// CANCEL HELP REQUEST
-// Only requester can cancel pending requests
+// REQUESTER CANCELS (while open)
 // =====================================
 
 export const cancelHelpRequest = wrap(async (req, res) => {
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Employee profile not found",
-    });
-  }
+  const request = await loadRequest(req.params.id);
+  assertCanCancel({ request, employee: req.employee });
+  const from = request.status;
 
-  if (!isValidId(req.params.id)) {
-    return res.status(400).json({
-      message: "Invalid help request ID",
-    });
-  }
+  const updated = await transition(request._id, [from], { status: "Cancelled" }, entry(req, "cancelled", from, "Cancelled"));
+  if (!updated) throw conflict("The request changed; reload and try again.");
+  if (["Approved", "In Progress"].includes(from)) await removeHelper(updated, req.user._id);
 
-  const cancelledRequest = await TeamHelpRequest.findOneAndUpdate(
-    {
-      _id: req.params.id,
-      requestedBy: req.employee._id,
-      status: { $in: OPEN_STATUSES },
-    },
-    {
-      $set: {
-        status: "Cancelled",
-      },
-    },
-    { returnDocument: "after", runValidators: true }
-  )
-    .populate("task", "title status")
-    .populate("requestedBy", "employeeId personal")
-    .populate("helper", "employeeId personal")
-    .populate("manager", "name email");
+  await notifyHelpEvent("cancelled", updated, { actorUser: req.user, waitedForReview: from === "Pending Manager" });
+  res.json({ message: "Help request cancelled", request: updated });
+});
 
-  if (!cancelledRequest) {
-    return res.status(404).json({
-      message:
-        "Pending help request not found, or you are not its requester",
-    });
-  }
+// =====================================
+// REVIEWER OR HR REVOKES APPROVED HELP
+// =====================================
 
-  return res.status(200).json({
-    message: "Help request cancelled successfully",
-    request: cancelledRequest,
+export const revokeHelpRequest = wrap(async (req, res) => {
+  const note = text(req.body?.note, { label: "Note", max: 500 }) || "";
+  const request = await loadRequest(req.params.id);
+  assertCanRevoke({ request });
+  // The assigned reviewer, or HR in their place.
+  const { viaFallback } = assertCanReview({ request, user: req.user, employee: req.employee, isHr: isHrReviewer(req.permissions) });
+  const from = request.status;
+
+  const updated = await transition(
+    request._id,
+    [from],
+    { status: "Revoked", "revocation.note": note, "revocation.revokedBy": req.user._id, "revocation.revokedAt": new Date() },
+    entry(req, "revoked", from, "Revoked", { note, viaFallback })
+  );
+  if (!updated) throw conflict("The request changed; reload and try again.");
+  await removeHelper(updated, req.user._id);
+
+  await notifyHelpEvent("revoked", updated, { actorUser: req.user, note });
+  res.json({ message: "Helper access revoked", request: updated });
+});
+
+// =====================================
+// A HELPER'S CONTRIBUTIONS: the help they gave and their updates.
+// Own; a manager their team's; HR everyone's.
+// =====================================
+
+export const helperContributions = wrap(async (req, res) => {
+  const employeeId = objectId(req.query?.employee, { label: "Employee" }) || String(req.employee?._id || "");
+  if (!employeeId) return res.status(400).json({ message: "Choose an employee." });
+  const { employeeIds } = await scopedEmployeeIds({ permissions: req.permissions, employee: req.employee, org: "help_request.org.read", team: "task_assignment.team.read", includeInactive: true });
+  assertInScope(employeeIds, employeeId, "You can see only your own help and your team's.");
+
+  const requests = await TeamHelpRequest.find({ helper: employeeId, status: { $in: ["Approved", "In Progress", "Completed", "Revoked", "Cancelled"] } })
+    .populate({ path: "task", select: "title status dueDate" })
+    .populate({ path: "requestedBy", ...person })
+    .sort({ createdAt: -1 })
+    .limit(500)
+    .lean();
+
+  const hours = requests.reduce((sum, r) => sum + (r.contributions || []).reduce((s, c) => s + (c.hours || 0), 0), 0);
+  res.json({
+    employee: employeeId,
+    completed: requests.filter((r) => r.status === "Completed").length,
+    hours: Math.round(hours * 100) / 100,
+    requests,
   });
 });

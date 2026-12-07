@@ -37,6 +37,20 @@ export const TASK_NOTIFICATION_TYPES = Object.freeze([
   "TASK_HELPER_ADDED",
 ]);
 
+// Team help requests (tasks/services/helpRequestNotifications.js).
+export const HELP_NOTIFICATION_TYPES = Object.freeze([
+  "HELP_REQUESTED",
+  "HELP_ACCEPTED",
+  "HELP_DECLINED",
+  "HELP_REVIEW_NEEDED",
+  "HELP_APPROVED",
+  "HELP_REJECTED",
+  "HELP_PROGRESS",
+  "HELP_COMPLETED",
+  "HELP_CANCELLED",
+  "HELP_REVOKED",
+]);
+
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
 };
@@ -73,9 +87,15 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES],
       required: true,
       index: true,
+    },
+
+    helpRequest: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TeamHelpRequest",
+      default: null,
     },
 
     taskAssignment: {

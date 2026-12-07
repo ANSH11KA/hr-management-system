@@ -197,6 +197,10 @@ const companySchema = new mongoose.Schema(
       type: [{ _id: false, key: String, label: String, active: { type: Boolean, default: true } }],
       default: undefined,
     },
+    // Team help requests (tasks/services/helpRequestRules.js): when true,
+    // every request is reviewed by the helper's manager, even within one
+    // team. Off: only when the helper reports to someone else.
+    helpRequestAlwaysReview: { type: Boolean, default: false },
     // Set on the first Settings save; until then the section is "not started"
     // even though its fields have defaults.
     settingsSavedAt: { type: Date, default: null },

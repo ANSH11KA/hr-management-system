@@ -335,6 +335,7 @@ const SETTINGS_FIELDS = [
   "bankAccountPurposes",
   "optionalHolidaysPerYear",
   "exitClearanceItems",
+  "helpRequestAlwaysReview",
 ];
 
 const isIndia = (country) => /^(india|in|ind)$/i.test(String(country || "").trim());
@@ -398,6 +399,12 @@ export const normaliseSettings = (body = {}) => {
     } else {
       values.optionalHolidaysPerYear = quota;
     }
+  }
+
+  // Help requests always reviewed by a manager: only when sent.
+  if (body.helpRequestAlwaysReview !== undefined) {
+    if (typeof body.helpRequestAlwaysReview !== "boolean") errors.helpRequestAlwaysReview = "Choose yes or no.";
+    else values.helpRequestAlwaysReview = body.helpRequestAlwaysReview;
   }
 
   return { errors, values };
