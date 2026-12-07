@@ -13,7 +13,8 @@ import {
  FileSpreadsheet,
  IndianRupee,
  ShieldCheck,
- UserCog
+ UserCog,
+ History
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
@@ -47,6 +48,7 @@ const adminLinks = [
   ["/hr-performance", "Monthly Ratings", Award, ["performance.hr.manage"]],
   ["/access/roles", "Roles", ShieldCheck, ["role.read"]],
   ["/access/users", "User Access", UserCog, ["user.access.manage"]],
+  ["/access/audit", "Access Audit", History, ["role.read"]],
 ];
 
 const managerLinks = [
