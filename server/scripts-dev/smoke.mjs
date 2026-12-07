@@ -1,4 +1,4 @@
-// API smoke test of Company Profile and the Day 4 flows, against the dev
+// API smoke test of Company Profile and the Day 4-6 flows, against the dev
 // database only:
 //
 //   npm run dev          (in another terminal; the API on hrms_dev)
@@ -22,6 +22,8 @@ import User from "../src/modules/users/models/User.js";
 import Role from "../src/modules/users/models/Role.js";
 import Employee from "../src/modules/employees/models/Employee.js";
 import Attendance from "../src/modules/attendance/models/Attendance.js";
+import Policy from "../src/modules/policies/models/Policy.js";
+import Announcement from "../src/modules/announcements/models/Announcement.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
 import { todayStr } from "../src/shared/utils/time.js";
@@ -1771,6 +1773,231 @@ await check("Permissions", "announcements and policies: everyone reads the publi
     await call("GET", "/policies", hr),
   ];
   return { pass: ea.status === 200 && ep.status === 200 && eAll.status === 403 && pAll.status === 403 && hAll.status === 200 && hp.status === 200, detail: [ea, ep, eAll, pAll, hAll, hp].map((x) => x.status).join(" ") };
+});
+
+// ====================================================================
+// Day 6 Part 1: policies, announcements, notifications
+// ====================================================================
+
+// The notification of `type` whose link mentions `id`, waiting briefly for
+// ones sent after the response (publishing notifies in the background).
+const inboxHas = async (token, type, id, { tries = 10 } = {}) => {
+  for (let i = 0; i < tries; i += 1) {
+    const list = (await call("GET", "/notifications", token)).data?.notifications || [];
+    const found = list.filter((n) => n.type === type && String(n.link || "").includes(String(id)));
+    if (found.length) return found;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return [];
+};
+// Raw response (CSV, PDF).
+const rawGet = async (path, token) => {
+  const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } });
+  return { status: res.status, type: res.headers.get("content-type") || "", text: await res.text() };
+};
+const pdfUpload = async (method, path, token, fields, name, content) => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, typeof value === "string" ? value : JSON.stringify(value));
+  if (content !== undefined) form.append("document", new Blob([content], { type: "application/pdf" }), name);
+  const res = await fetch(API + path, { method, headers: { Authorization: `Bearer ${token}` }, body: form });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* empty body */
+  }
+  return { status: res.status, data };
+};
+// The run's people are in companyId / Engineering; whether the seeded
+// employee is too decides what they should see.
+const AUDIENCE = { companies: [companyId], departments: ["Engineering"] };
+const seededInAudience = String(seededEmp?.company || "") === String(companyId) && String(seededEmp?.department || "").toLowerCase() === "engineering";
+const sees = (r, id) => (r.data?.policies || r.data?.announcements || []).find((x) => x._id === id);
+
+// ---------- Policies ----------
+let policyId;
+await check("Policies", "a legacy category can't be used for a new policy; a fake PDF is refused", async () => {
+  const legacy = await call("POST", "/policies", hr, { title: `Old ${RUN}`, content: "x", category: "HR Policies" });
+  const fake = await pdfUpload("POST", "/policies", hr, { title: `Fake ${RUN}`, category: "Other" }, "fake.pdf", "not a pdf at all");
+  return { pass: legacy.status === 400 && fake.status === 400 && /valid PDF/.test(fake.data?.message || ""), detail: `${msg(legacy)} | ${msg(fake)}` };
+});
+await check("Policies", "HR creates a WFH draft with a PDF for one company and department; employees don't see drafts", async () => {
+  const r = await pdfUpload("POST", "/policies", hr, { title: `WFH ${RUN}`, category: "WFH", content: "Two days a week.", audience: AUDIENCE }, "wfh.pdf", "%PDF-1.4\n%smoke\n");
+  policyId = r.data?.policy?._id;
+  const list = await call("GET", "/policies/employee", emp2.token);
+  return { pass: r.status === 201 && r.data.policy.status === "Draft" && !sees(list, policyId), detail: msg(r) };
+});
+await check("Policies", "publishing makes version 1; the audience sees it to acknowledge, others per audience", async () => {
+  const r = await call("POST", `/policies/${policyId}/publish`, hr, { changeNote: "Launch" });
+  const [mine, seeded] = [await call("GET", "/policies/employee", emp2.token), await call("GET", "/policies/employee", emp)];
+  const p = sees(mine, policyId);
+  return {
+    pass: r.status === 200 && r.data.policy.version === 1 && p?.needsAcknowledgement === true && Boolean(sees(seeded, policyId)) === seededInAudience,
+    detail: `${msg(r)} v=${r.data?.policy?.version} need=${p?.needsAcknowledgement} seeded=${Boolean(sees(seeded, policyId))}/${seededInAudience}`,
+  };
+});
+await check("Policies", "the audience is notified (bell) of the new policy", async () => {
+  const found = await inboxHas(emp2.token, "POLICY_PUBLISHED", policyId);
+  return { pass: found.length === 1, detail: `found ${found.length}` };
+});
+await check("Policies", "the employee opens the PDF of a policy meant for them", async () => {
+  const r = await rawGet(`/policies/${policyId}/document`, emp2.token);
+  return { pass: r.status === 200 && r.type.includes("application/pdf") && r.text.startsWith("%PDF-"), detail: `${r.status} ${r.type}` };
+});
+await check("Policies", "acknowledge once per version (again: 200, not a second record)", async () => {
+  const first = await call("POST", `/policies/${policyId}/acknowledge`, emp2.token);
+  const again = await call("POST", `/policies/${policyId}/acknowledge`, emp2.token);
+  const list = sees(await call("GET", "/policies/employee", emp2.token), policyId);
+  return { pass: first.status === 201 && again.status === 200 && again.data.created === false && list?.needsAcknowledgement === false, detail: `${msg(first)} | ${msg(again)}` };
+});
+await check("Policies", "report: who has / hasn't acknowledged, with CSV", async () => {
+  const r = await call("GET", `/policies/${policyId}/acknowledgements`, hr);
+  const row = (id) => (r.data?.rows || []).find((x) => String(x.employeeId) === String(id));
+  const csv = await rawGet(`/policies/${policyId}/acknowledgements?format=csv`, hr);
+  const asEmp = await call("GET", `/policies/${policyId}/acknowledgements`, emp2.token);
+  return {
+    pass: r.status === 200 && row(emp2.id)?.acknowledged === true && row(mgr.id)?.acknowledged === false && csv.status === 200 && csv.type.includes("text/csv") && csv.text.includes("Acknowledged on") && asEmp.status === 403,
+    detail: `${r.status} total=${r.data?.total} ack=${r.data?.acknowledged} csv=${csv.status} emp=${asEmp.status}`,
+  };
+});
+await check("Policies", "a published policy's text changes only by a new version", async () => {
+  const r = await call("PUT", `/policies/${policyId}`, hr, { content: "Three days a week." });
+  const title = await call("PUT", `/policies/${policyId}`, hr, { description: "Edited in place" });
+  return { pass: r.status === 409 && title.status === 200, detail: `${msg(r)} | ${msg(title)}` };
+});
+await check("Policies", "a new version needs acknowledging again; version 1's report keeps the first acknowledgement", async () => {
+  const r = await call("POST", `/policies/${policyId}/versions`, hr, { changeNote: "Three days", content: "Three days a week." });
+  const p = sees(await call("GET", "/policies/employee", emp2.token), policyId);
+  const [v2, v1] = [await call("GET", `/policies/${policyId}/acknowledgements`, hr), await call("GET", `/policies/${policyId}/acknowledgements?version=1`, hr)];
+  const ack = (rep) => (rep.data?.rows || []).find((x) => String(x.employeeId) === String(emp2.id))?.acknowledged;
+  const notified = await inboxHas(emp2.token, "POLICY_NEW_VERSION", policyId);
+  return {
+    pass: r.status === 201 && r.data.policy.version === 2 && p?.needsAcknowledgement === true && ack(v2) === false && ack(v1) === true && notified.length === 1,
+    detail: `${msg(r)} need=${p?.needsAcknowledgement} v2=${ack(v2)} v1=${ack(v1)} bell=${notified.length}`,
+  };
+});
+await check("Policies", "archived: gone for employees, read-only, history recorded", async () => {
+  const r = await call("PATCH", `/policies/${policyId}/archive`, hr, { reason: "Smoke" });
+  const list = await call("GET", "/policies/employee", emp2.token);
+  const edit = await call("PUT", `/policies/${policyId}`, hr, { title: "x" });
+  const one = await call("GET", `/policies/${policyId}`, hr);
+  const actions = (one.data?.policy?.history || []).map((h) => h.action);
+  const want = ["created", "published", "edited", "new_version", "archived"];
+  return { pass: r.status === 200 && !sees(list, policyId) && edit.status === 409 && want.every((a) => actions.includes(a)), detail: `${msg(r)} edit=${edit.status} ${actions.join(",")}` };
+});
+
+// ---------- Announcements ----------
+let annId;
+await check("Announcements", "a Department announcement must name a department; expiry must be ahead", async () => {
+  const r = await call("POST", "/announcements", hr, { title: `Dept ${RUN}`, description: "x", type: "Department" });
+  const past = await call("POST", "/announcements", hr, { title: `Past ${RUN}`, description: "x", status: "Published", expiresAt: addDays(TODAY, -1) });
+  return { pass: r.status === 400 && /at least one department/.test(r.data?.message || "") && past.status === 400, detail: `${msg(r)} | ${msg(past)}` };
+});
+await check("Announcements", "an important Department announcement reaches its audience unread, important first", async () => {
+  const r = await call("POST", "/announcements", hr, { title: `Townhall ${RUN}`, description: "Friday 4pm", type: "Department", important: true, audience: AUDIENCE, status: "Published" });
+  annId = r.data?.announcement?._id;
+  const [mine, seeded] = [await call("GET", "/announcements/employee", emp2.token), await call("GET", "/announcements/employee", emp)];
+  const a = sees(mine, annId);
+  const firstImportant = (mine.data?.announcements || [])[0]?.important === true;
+  return {
+    pass: r.status === 201 && a?.read === false && a?.important === true && firstImportant && mine.data.unreadCount >= 1 && Boolean(sees(seeded, annId)) === seededInAudience,
+    detail: `${msg(r)} read=${a?.read} unread=${mine.data?.unreadCount} seeded=${Boolean(sees(seeded, annId))}/${seededInAudience}`,
+  };
+});
+await check("Announcements", "the audience gets one bell notification (important)", async () => {
+  const found = await inboxHas(emp2.token, "ANNOUNCEMENT_IMPORTANT", annId);
+  return { pass: found.length === 1, detail: `found ${found.length}` };
+});
+await check("Announcements", "marking read; HR sees who has and hasn't read it (CSV)", async () => {
+  const read = await call("POST", `/announcements/${annId}/read`, emp2.token);
+  const again = await call("POST", `/announcements/${annId}/read`, emp2.token);
+  const a = sees(await call("GET", "/announcements/employee", emp2.token), annId);
+  const rep = await call("GET", `/announcements/${annId}/reads`, hr);
+  const row = (id) => (rep.data?.rows || []).find((x) => String(x.employeeId) === String(id));
+  const csv = await rawGet(`/announcements/${annId}/reads?format=csv`, hr);
+  return {
+    pass: read.status === 201 && again.status === 200 && a?.read === true && row(emp2.id)?.read === true && row(mgr.id)?.read === false && csv.status === 200 && csv.text.includes("Read on"),
+    detail: `${read.status}/${again.status} read=${a?.read} report=${rep.status} ${rep.data?.read}/${rep.data?.total} csv=${csv.status}`,
+  };
+});
+let scheduledId;
+await check("Announcements", "scheduled for tomorrow: HR sees Scheduled; employees don't see it yet", async () => {
+  const r = await call("POST", "/announcements", hr, { title: `Later ${RUN}`, description: "Soon", important: true, audience: AUDIENCE, status: "Published", publishAt: addDays(TODAY, 1) });
+  scheduledId = r.data?.announcement?._id;
+  const hrList = (await call("GET", "/announcements", hr)).data?.announcements || [];
+  const mine = await call("GET", "/announcements/employee", emp2.token);
+  const read = await call("POST", `/announcements/${scheduledId}/read`, emp2.token);
+  return { pass: r.status === 201 && hrList.find((x) => x._id === scheduledId)?.state === "Scheduled" && !sees(mine, scheduledId) && read.status === 404, detail: `${msg(r)} read=${read.status}` };
+});
+await check("Announcements", "drafts and archived ones are HR-only", async () => {
+  const draft = await call("POST", "/announcements", hr, { title: `Draft ${RUN}`, description: "x", audience: AUDIENCE });
+  const one = await call("GET", `/announcements/${draft.data?.announcement?._id}`, emp2.token);
+  const arch = await call("PATCH", `/announcements/${annId}/archive`, hr, { reason: "Smoke" });
+  const mine = await call("GET", "/announcements/employee", emp2.token);
+  const hist = (await call("GET", `/announcements/${annId}`, hr)).data?.announcement?.history || [];
+  return {
+    pass: draft.status === 201 && one.status === 404 && arch.status === 200 && !sees(mine, annId) && hist.map((h) => h.action).join(",") === "created,published,archived",
+    detail: `${one.status} ${arch.status} ${hist.map((h) => h.action).join(",")}`,
+  };
+});
+
+// ---------- Notification preferences ----------
+await check("Notifications", "preferences: email per category; payslip email can't be switched off", async () => {
+  const get = await call("GET", "/notifications/preferences", emp2.token);
+  const payslip = (get.data?.preferences || get.data?.categories || []).find?.((c) => c.key === "payslip");
+  const locked = await call("PUT", "/notifications/preferences", emp2.token, { categories: { payslip: { email: false } } });
+  const tasks = await call("PUT", "/notifications/preferences", emp2.token, { categories: { tasks: { email: false } } });
+  const after = await call("GET", "/notifications/preferences", emp2.token);
+  const t = (after.data?.preferences || after.data?.categories || []).find?.((c) => c.key === "tasks");
+  return {
+    pass: get.status === 200 && payslip?.emailLocked === true && locked.status === 400 && tasks.status === 200 && t?.email === false && t?.inApp === true,
+    detail: `${get.status} locked=${payslip?.emailLocked} ${msg(locked)} tasks=${tasks.status} email=${t?.email}`,
+  };
+});
+
+// ---------- Reminder jobs (not scheduled; run by hand) ----------
+await check("Reminders", "only holders of notification.jobs.run can see or run jobs; none is scheduled", async () => {
+  const [asEmp, asMgr, list] = [await call("GET", "/notifications/jobs", emp2.token), await call("POST", "/notifications/jobs/dar-reminders/run", mgr.token), await call("GET", "/notifications/jobs", hr)];
+  const keys = (list.data?.jobs || []).map((j) => j.key);
+  return {
+    pass: asEmp.status === 403 && asMgr.status === 403 && list.status === 200 && ["dar-reminders", "task-deadlines", "policy-acks", "announcements-due"].every((k) => keys.includes(k)) && list.data.jobs.every((j) => j.scheduled === false),
+    detail: `${asEmp.status} ${asMgr.status} ${list.status} ${keys.join(",")}`,
+  };
+});
+// Fixture: a policy published 3 days ago (past the 2-day grace).
+let oldPolicyId;
+{
+  const r = await call("POST", "/policies", hr, { title: `Conduct ${RUN}`, category: "Code of Conduct", content: "Be kind.", audience: AUDIENCE, status: "Published" });
+  oldPolicyId = r.data?.policy?._id;
+  const threeDaysAgo = new Date(Date.now() - 3 * 86400000);
+  await Policy.updateOne({ _id: oldPolicyId }, { $set: { publishedAt: threeDaysAgo, "versions.0.publishedAt": threeDaysAgo } });
+}
+await check("Reminders", "policy-acks: reminds the audience once; running again sends nothing new", async () => {
+  const first = await call("POST", "/notifications/jobs/policy-acks/run", hr);
+  const second = await call("POST", "/notifications/jobs/policy-acks/run", hr);
+  const mine = await inboxHas(emp2.token, "POLICY_ACK_REMINDER", oldPolicyId, { tries: 1 });
+  return { pass: first.status === 200 && first.data.result.sent >= 1 && second.status === 200 && second.data.result.sent === 0 && mine.length === 1, detail: `sent ${first.data?.result?.sent}/${second.data?.result?.sent} emp2=${mine.length}` };
+});
+await check("Reminders", "announcements-due: a scheduled important announcement is announced once when live", async () => {
+  await Announcement.updateOne({ _id: scheduledId }, { $set: { publishAt: new Date(Date.now() - 60000) } });
+  const first = await call("POST", "/notifications/jobs/announcements-due/run", hr);
+  const second = await call("POST", "/notifications/jobs/announcements-due/run", hr);
+  const mine = await inboxHas(emp2.token, "ANNOUNCEMENT_IMPORTANT", scheduledId, { tries: 1 });
+  return { pass: first.status === 200 && first.data.result.sent >= 1 && second.data?.result?.sent === 0 && mine.length === 1, detail: `sent ${first.data?.result?.sent}/${second.data?.result?.sent} emp2=${mine.length}` };
+});
+await check("Reminders", "dar-reminders and task-deadlines run, and a second run sends nothing new", async () => {
+  const out = [];
+  for (const job of ["dar-reminders", "task-deadlines"]) {
+    const a = await call("POST", `/notifications/jobs/${job}/run`, hr);
+    const b = await call("POST", `/notifications/jobs/${job}/run`, hr);
+    out.push({ job, ok: a.status === 200 && b.status === 200 && b.data.result.sent === 0, detail: `${job} ${a.status}:${a.data?.result?.sent} ${b.status}:${b.data?.result?.sent}` });
+  }
+  return { pass: out.every((o) => o.ok), detail: out.map((o) => o.detail).join(" | ") };
+});
+await check("Reminders", "each run is recorded with who ran it", async () => {
+  const list = await call("GET", "/notifications/jobs", hr);
+  const last = (list.data?.jobs || []).find((j) => j.key === "policy-acks")?.lastRuns?.[0];
+  return { pass: last?.status === "done" && Boolean(last?.by?.name) && typeof last?.result?.sent === "number", detail: `${last?.status} by ${last?.by?.name}` };
 });
 
 // ---------- Report ----------
