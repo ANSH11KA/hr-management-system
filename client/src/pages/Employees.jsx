@@ -179,7 +179,6 @@ const emptyForm = {
   employmentType: "Full-time",
   workLocation: "",
   probationMonths: "",
-  salary: "",
   manager: "",
   functionalManager: "",
   projectManagers: [],
@@ -630,7 +629,6 @@ const normalizeEmployee = employee => {
       employee.siteManager?._id ||
       employee.siteManager ||
       "",
-    salary: employee.salary ?? "",
     manager: employee.manager?._id || employee.manager || "",
 
     personal: {
@@ -699,7 +697,6 @@ const buildFormData = (form, files, editing) => {
     "employmentType",
     "workLocation",
     "probationMonths",
-    "salary",
   ];
 
   if (!editing) {
@@ -2621,7 +2618,6 @@ export default function Employees() {
 
                         {field("Work location", "workLocation")}
                         {field("Probation months", "probationMonths", { type: "number", min: 0 })}
-                        {field("Salary", "salary", { type: "number", min: 0 })}
 
                         <SelectField
                           label="Reporting manager"

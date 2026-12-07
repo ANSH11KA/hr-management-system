@@ -24,6 +24,7 @@ import * as payroll from "../modules/payroll/controllers/payroll.js";
 import * as payrollSettings from "../modules/payroll/controllers/payrollSettings.js";
 import * as salaryComponents from "../modules/payroll/controllers/salaryComponents.js";
 import * as statutoryRules from "../modules/payroll/controllers/statutoryRules.js";
+import * as salaryStructures from "../modules/payroll/controllers/salaryStructures.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
@@ -530,6 +531,22 @@ r.get("/payroll/statutory/:id", protect, viewPayrollSetup, statutoryRules.get);
 r.post("/payroll/statutory", protect, requirePermission("payroll.manage"), statutoryRules.create);
 r.put("/payroll/statutory/:id", protect, requirePermission("payroll.manage"), statutoryRules.update);
 r.post("/payroll/statutory/:id/verify", protect, requireAnyPermission("payroll.manage", "payroll.approve"), statutoryRules.verify);
+
+// Salary structure templates
+r.get("/payroll/templates/:companyId", protect, viewPayrollSetup, salaryStructures.listTemplates);
+r.post("/payroll/templates/:companyId", protect, requirePermission("salary.manage"), salaryStructures.createTemplate);
+r.get("/payroll/template/:id", protect, viewPayrollSetup, salaryStructures.getTemplate);
+r.put("/payroll/template/:id", protect, requirePermission("salary.manage"), salaryStructures.updateTemplate);
+r.post("/payroll/template/:id/state", protect, requirePermission("salary.manage"), salaryStructures.templateAction);
+
+// Employee salaries (assignments): never in general employee lists
+r.get("/payroll/assignments", protect, requirePermission("salary.read"), salaryStructures.roster);
+r.get("/payroll/assignments/employee/:employeeId", protect, requirePermission("salary.read"), salaryStructures.history);
+r.post("/payroll/assignments/preview", protect, requireAnyPermission("salary.manage", "salary.read"), salaryStructures.preview);
+r.post("/payroll/assignments", protect, requirePermission("salary.manage"), salaryStructures.assign);
+r.get("/payroll/proposals", protect, requirePermission("salary.read"), salaryStructures.proposals);
+r.post("/payroll/proposals/:id/confirm", protect, requirePermission("salary.manage"), salaryStructures.confirmProposal);
+r.post("/payroll/proposals/:id/reject", protect, requirePermission("salary.manage"), salaryStructures.rejectProposal);
 
 // Own salary and salary history
 r.get("/payroll/me", protect, requirePermission("payroll.own.read"), requireEmployeeProfile, payroll.getMySalary);

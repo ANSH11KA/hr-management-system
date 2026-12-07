@@ -169,6 +169,16 @@ export const createEmployee = wrap(async (req, res) => {
     );
   }
 
+  // Employee.salary is retired: salaries are salary assignments (Day 6).
+  // The offered annual CTC may still be recorded, by someone with
+  // salary.manage; it becomes a salary only when an assignment is made.
+  if (salary !== undefined && salary !== "" && salary !== null) {
+    return rejectWithCleanup(req, res, 400, "Salary is set with a salary assignment (Payroll > Salaries), not here.");
+  }
+  if (annualCtc !== undefined && annualCtc !== "" && annualCtc !== null && !req.permissions?.includes("salary.manage")) {
+    return rejectWithCleanup(req, res, 403, "Only someone with salary.manage can record the annual CTC.");
+  }
+
   if (
     !isStr(email) ||
     !email.trim() ||
@@ -422,11 +432,6 @@ export const createEmployee = wrap(async (req, res) => {
           probationMonths,
         }),
 
-        salary:
-          salary === "" || salary == null
-            ? null
-            : Number(salary),
-
         noticePeriodDays:
           noticePeriodDays === "" || noticePeriodDays == null
             ? null
@@ -566,15 +571,7 @@ export const listEmployees = wrap(async (req, res) => {
     "-bank.accountNumber"
   );
 
-  if (orgScope) {
-    employeeQuery = employeeQuery.select(
-      "+salary"
-    );
-  } else {
-    employeeQuery = employeeQuery.select(
-      "-salary"
-    );
-  }
+  // Salary data is never in employee lists (Payroll > Salaries has it).
 
   const [items, total] = await Promise.all([
     employeeQuery
@@ -616,8 +613,7 @@ export const getEmployee = wrap(async (req, res) => {
       "+personal.voterIdNumber " +
       "+personal.passportNumber " +
       "+personal.drivingLicenceNumber " +
-      "+bank.accountNumber " +
-      "+salary"
+      "+bank.accountNumber"
     );
   }
 
@@ -668,8 +664,7 @@ export const updateEmployee = wrap(async (req, res) => {
     "+personal.voterIdNumber " +
     "+personal.passportNumber " +
     "+personal.drivingLicenceNumber " +
-    "+bank.accountNumber " +
-    "+salary"
+    "+bank.accountNumber"
   );
 
   if (!employee) {
@@ -822,18 +817,17 @@ export const updateEmployee = wrap(async (req, res) => {
     "employmentType",
     "workLocation",
     "probationMonths",
-    "salary",
   ];
+
+  const sent = (value) => value !== undefined && value !== "" && value !== null;
+  if (sent(body.salary) || sent(body.annualCtc)) {
+    return rejectWithCleanup(req, res, 400, "Salary and CTC are set with a salary assignment (Payroll > Salaries), not here.");
+  }
 
   for (const key of allowed) {
     if (body[key] === undefined) continue;
 
-    if (key === "salary") {
-      employee.salary =
-        body.salary === "" || body.salary === null
-          ? null
-          : Number(body.salary);
-    } else if (key === "probationMonths") {
+    if (key === "probationMonths") {
       employee.probationMonths =
         Number(body.probationMonths);
     } else {

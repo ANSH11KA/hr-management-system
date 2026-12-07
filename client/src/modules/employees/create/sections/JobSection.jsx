@@ -8,6 +8,7 @@ import { listDesignations } from "../../../organization/services/designationServ
 import { listManagers } from "../employeeCreateService";
 import { EMPLOYMENT_TYPES } from "../formModel";
 import { SectionCard, StillNeeded } from "./SectionCard";
+import { useAuth } from "../../../../hooks/useAuth";
 
 const nameOf = (employee) =>
   [employee.personal?.firstName, employee.personal?.lastName].filter(Boolean).join(" ") || employee.user?.name || employee.employeeId;
@@ -15,6 +16,10 @@ const nameOf = (employee) =>
 // 4 Job & employment. Department and designation are free text with the
 // company's records as suggestions (the employee record keeps names).
 export default function JobSection({ form, bind, update, needed }) {
+  // The offered CTC is salary data: only for salary.manage holders. The
+  // salary itself is set later as a salary assignment (Payroll > Salaries).
+  const { user } = useAuth() || {};
+  const canSetCtc = Array.isArray(user?.permissions) && user.permissions.includes("salary.manage");
   const { job } = form;
   const [companies, setCompanies] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -99,7 +104,7 @@ export default function JobSection({ form, bind, update, needed }) {
       </SectionCard>
 
       <SectionCard title="Pay" description="Only HR and payroll can see it.">
-        <FieldGrid>{field("annualCtc", "Annual CTC (₹)", { size: "s", hint: "Whole rupees, e.g. 600000" })}</FieldGrid>
+        {canSetCtc && <FieldGrid>{field("annualCtc", "Offered annual CTC (₹)", { size: "s", hint: "Whole rupees, e.g. 600000. The salary is set later under Payroll > Salaries." })}</FieldGrid>}
       </SectionCard>
 
       <StillNeeded items={needed} />
