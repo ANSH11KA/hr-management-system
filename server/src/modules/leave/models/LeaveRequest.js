@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 
 import { LEAVE_TYPE_CODE_PATTERN, isLegacyLeaveTypeName } from "../services/leaveTypeRules.js";
+import { LEVEL_KINDS } from "../services/approvalChainRules.js";
 
 
 const leaveReviewSchema = new mongoose.Schema(
@@ -40,8 +41,37 @@ const leaveReviewSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // With an approval chain: the stage decided (label), and whether HR
+    // decided it in place of its approver.
+    stageLabel: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    viaFallback: {
+      type: Boolean,
+      default: false,
+    },
   },
   { _id: true }
+);
+
+// A level of the approval chain the request was created with
+// (services/approvalChainRules.js).
+const approvalStageSchema = new mongoose.Schema(
+  {
+    kind: { type: String, enum: LEVEL_KINDS, required: true },
+    role: { type: mongoose.Schema.Types.ObjectId, ref: "Role", default: null },
+    label: { type: String, trim: true, default: "" },
+    status: { type: String, enum: ["Pending", "Approved", "Rejected", "Skipped"], default: "Pending" },
+    decidedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    decidedAt: { type: Date, default: null },
+    note: { type: String, trim: true, maxlength: 1000, default: "" },
+    viaFallback: { type: Boolean, default: false },
+  },
+  { _id: false }
 );
 
 const leaveSchema = new mongoose.Schema(
@@ -173,6 +203,21 @@ const leaveSchema = new mongoose.Schema(
     reviewHistory: {
       type: [leaveReviewSchema],
       default: [],
+    },
+
+    // Approval chain snapshot; empty: the one-step review (manager, or HR
+    // when there is none).
+    approvalStages: {
+      type: [approvalStageSchema],
+      default: [],
+    },
+
+    // Users the current stage waits for (to list and notify; who may
+    // decide is checked live). Empty with a pending stage: HR.
+    currentApprovers: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+      default: [],
+      index: true,
     },
 
     // Set when the applicant cancels (pending, or approved before it starts).
