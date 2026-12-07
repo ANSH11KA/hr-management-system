@@ -38,7 +38,7 @@ import * as location from "../modules/organization/controllers/location.js";
 import * as employeeTransfer from "../modules/organization/controllers/employeeTransfer.js";
 import { requireAnyPermission, requirePermission } from "../middleware/permission.js";
 
-import { policyUpload } from "../middleware/policyUpload.js";
+import { POLICY_UPLOAD_DIR } from "../modules/policies/services/policyService.js";
 import { dashboard, workDashboard } from "../modules/dashboard/controllers/dashboard.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
 
@@ -414,6 +414,8 @@ r.post("/reports/:id/review", protect, requirePermission("dar.review"), requireA
 // Files: the owner adds them until the report is decided and removes their
 // own while it is editable; anyone who can see the report downloads them.
 const darAttachmentUpload = createUpload({ subdir: darReview.DAR_ATTACHMENT_DIR }).single("file");
+// Policy documents: PDF only, field "document" (as before).
+const policyUpload = createUpload({ subdir: POLICY_UPLOAD_DIR, allowedTypes: ["application/pdf"], typeError: "Only PDF documents are allowed." }).single("document");
 r.post("/reports/:id/attachments", protect, requirePermission("dar.update"), requireEmployeeProfile, darAttachmentUpload, darReview.uploadReportAttachment);
 r.get("/reports/:id/attachments/:attachmentId", protect, readDar, darReview.downloadReportAttachment);
 r.delete("/reports/:id/attachments/:attachmentId", protect, requirePermission("dar.update"), darReview.removeReportAttachment);
@@ -680,8 +682,14 @@ r.patch(
   "/policies/:id/deactivate",
   protect,
   managePolicies,
-  policy.deactivatePolicy
+  policy.archivePolicy
 );
+
+// HR: publish a draft, publish a new version (employees acknowledge it
+// again), archive
+r.post("/policies/:id/publish", protect, managePolicies, policy.publishPolicy);
+r.post("/policies/:id/versions", protect, managePolicies, policyUpload, policy.publishNewVersion);
+r.patch("/policies/:id/archive", protect, managePolicies, policy.archivePolicy);
 
 // =====================================
 // PERFORMANCE MANAGEMENT
