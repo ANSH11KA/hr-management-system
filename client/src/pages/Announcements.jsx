@@ -1,848 +1,382 @@
-
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Megaphone,
-  Plus,
-  Pencil,
-  Search,
-  RefreshCw,
-  X,
-  AlertCircle,
-  CheckCircle2,
-  CalendarDays,
-  Clock,
-  AlertTriangle,
-  Bell,
-  Eye,
-  Power,
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, Archive, CheckCircle2, Eye, Megaphone, Pencil, Plus, RefreshCw, Search, Send, Star, X } from "lucide-react";
 
 import api, { errMsg } from "../api";
+import AudiencePicker from "../components/policies/AudiencePicker";
+import AnnouncementDetailPanel from "../components/announcements/AnnouncementDetailPanel";
+import { ANNOUNCEMENT_AUDIENCE_KEYS, audienceSummary, normaliseAudience, useAudienceOptions } from "../components/policies/audience";
+import { formatDateTime, toDateInput } from "../components/policies/policyFiles";
 
-// =====================================
-// HELPERS
-// =====================================
-
-const emptyForm = {
-  title: "",
-  description: "",
-  priority: "Normal",
-  status: "Draft",
-  expiresAt: "",
+// Company, HR, Department, Business unit, Location. The last three must
+// name at least one in the audience.
+const TYPES = ["Company", "HR", "Department", "Business unit", "Location"];
+const TYPE_NEEDS = { Department: "departments", "Business unit": "businessUnits", Location: "locations" };
+const PRIORITIES = ["Normal", "High", "Urgent"];
+const STATES = ["Draft", "Scheduled", "Live", "Expired", "Archived"];
+const STATE_STYLE = {
+  Draft: "bg-amber-100 text-amber-700",
+  Scheduled: "bg-sky-100 text-sky-700",
+  Live: "bg-green-100 text-green-700",
+  Expired: "bg-gray-100 text-gray-600",
+  Archived: "bg-gray-100 text-gray-500",
 };
 
-const formatDate = (date) => {
-  if (!date) return "No expiry";
-
-  const parsed = new Date(date);
-
-  if (Number.isNaN(parsed.getTime())) return "—";
-
-  return parsed.toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-};
-
-const getArray = (data) => {
-  if (Array.isArray(data)) return data;
-  return data?.announcements || [];
-};
-
-const getPriorityStyle = (priority) => {
-  switch (priority) {
-    case "Urgent":
-      return "bg-red-50 text-red-700 border-red-200";
-    case "High":
-      return "bg-orange-50 text-orange-700 border-orange-200";
-    default:
-      return "bg-blue-50 text-blue-700 border-blue-200";
-  }
-};
-
-const getStatusStyle = (status) => {
-  switch (status) {
-    case "Published":
-      return "bg-green-50 text-green-700";
-    case "Draft":
-      return "bg-amber-50 text-amber-700";
-    default:
-      return "bg-slate-100 text-slate-600";
-  }
-};
-
-// =====================================
-// MAIN COMPONENT
-// =====================================
+const emptyAudience = normaliseAudience({}, ANNOUNCEMENT_AUDIENCE_KEYS);
+const emptyForm = { title: "", description: "", type: "Company", priority: "Normal", important: false, publishAt: "", expiresAt: "", status: "Draft", audience: emptyAudience };
+const inputClass = "w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
 
 export default function Announcements() {
-  const [announcements, setAnnouncements] = useState([]);
-
+  const audienceOptions = useAudienceOptions();
+  const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [actionLoading, setActionLoading] = useState("");
-
+  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
-
-  const [showForm, setShowForm] = useState(false);
-  const [editingAnnouncement, setEditingAnnouncement] = useState(null);
-
+  const [stateFilter, setStateFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("All");
+  const [editing, setEditing] = useState(null); // null: closed; {}: new; announcement: edit
   const [form, setForm] = useState(emptyForm);
+  const [detailId, setDetailId] = useState(null);
 
-  // =====================================
-  // LOAD ANNOUNCEMENTS
-  // =====================================
-
-  const loadAnnouncements = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
+  const load = async () => {
     try {
-      const response = await api.get("/announcements");
-
-      setAnnouncements(getArray(response.data));
+      setLoading(true);
+      const { data } = await api.get("/announcements");
+      setItems(Array.isArray(data?.announcements) ? data.announcements : []);
+      setError("");
     } catch (err) {
-      console.error("Announcement loading error:", err);
       setError(errMsg(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  };
 
   useEffect(() => {
-    loadAnnouncements();
-  }, [loadAnnouncements]);
+    api
+      .get("/announcements")
+      .then(({ data }) => setItems(Array.isArray(data?.announcements) ? data.announcements : []))
+      .catch((err) => setError(errMsg(err)))
+      .finally(() => setLoading(false));
+  }, []);
 
-  // =====================================
-  // SUMMARY
-  // =====================================
+  const counts = useMemo(() => Object.fromEntries(STATES.map((s) => [s, items.filter((a) => a.state === s).length])), [items]);
 
-  const summary = useMemo(() => {
-    return {
-      total: announcements.length,
-      published: announcements.filter(
-        (item) => item.status === "Published"
-      ).length,
-      drafts: announcements.filter(
-        (item) => item.status === "Draft"
-      ).length,
-      inactive: announcements.filter(
-        (item) => item.status === "Inactive"
-      ).length,
-    };
-  }, [announcements]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter(
+      (a) =>
+        (!q || [a.title, a.description].some((v) => v?.toLowerCase().includes(q))) &&
+        (stateFilter === "All" || a.state === stateFilter) &&
+        (typeFilter === "All" || a.type === typeFilter)
+    );
+  }, [items, search, stateFilter, typeFilter]);
 
-  // =====================================
-  // FILTER ANNOUNCEMENTS
-  // =====================================
-
-  const filteredAnnouncements = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    return announcements.filter((item) => {
-      const matchesSearch =
-        !query ||
-        item.title?.toLowerCase().includes(query) ||
-        item.description?.toLowerCase().includes(query) ||
-        item.priority?.toLowerCase().includes(query);
-
-      const matchesStatus =
-        statusFilter === "All" ||
-        item.status === statusFilter;
-
-      return matchesSearch && matchesStatus;
-    });
-  }, [announcements, search, statusFilter]);
-
-  // =====================================
-  // FORM HELPERS
-  // =====================================
-
-  const updateField = (field, value) => {
-    setForm((previous) => ({
-      ...previous,
-      [field]: value,
-    }));
-  };
-
-  const openCreateForm = () => {
-    setEditingAnnouncement(null);
-    setForm(emptyForm);
+  const openForm = (a = null) => {
+    setEditing(a || {});
+    setForm(
+      a
+        ? {
+            title: a.title || "",
+            description: a.description || "",
+            type: a.type || "HR",
+            priority: a.priority || "Normal",
+            important: Boolean(a.important),
+            publishAt: toDateInput(a.publishAt),
+            expiresAt: toDateInput(a.expiresAt),
+            status: a.status,
+            audience: normaliseAudience(a.audience, ANNOUNCEMENT_AUDIENCE_KEYS),
+          }
+        : emptyForm
+    );
+    setDetailId(null);
     setError("");
     setSuccess("");
-    setShowForm(true);
   };
 
-  const openEditForm = (announcement) => {
-    setEditingAnnouncement(announcement);
+  const change = (e) => {
+    const { name, value, type, checked } = e.target;
+    setForm((prev) => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
+  };
 
-    setForm({
-      title: announcement.title || "",
-      description: announcement.description || "",
-      priority: announcement.priority || "Normal",
-      status: announcement.status || "Draft",
-      expiresAt: announcement.expiresAt
-        ? new Date(announcement.expiresAt)
-            .toISOString()
-            .slice(0, 10)
-        : "",
-    });
-
+  const submit = async (e) => {
+    e.preventDefault();
     setError("");
     setSuccess("");
-    setShowForm(true);
-  };
-
-  const closeForm = () => {
-    if (saving) return;
-
-    setShowForm(false);
-    setEditingAnnouncement(null);
-    setForm(emptyForm);
-    setError("");
-  };
-
-  // =====================================
-  // VALIDATE FORM
-  // =====================================
-
-  const validateForm = () => {
-    if (!form.title.trim()) {
-      return "Announcement title is required.";
-    }
-
-    if (form.title.trim().length > 150) {
-      return "Title cannot exceed 150 characters.";
-    }
-
-    if (!form.description.trim()) {
-      return "Announcement description is required.";
-    }
-
-    if (
-      !["Urgent", "High", "Normal"].includes(form.priority)
-    ) {
-      return "Please select a valid priority.";
-    }
-
-    if (
-      !["Draft", "Published", "Inactive"].includes(form.status)
-    ) {
-      return "Please select a valid status.";
-    }
-
-    if (form.expiresAt) {
-      const expiry = new Date(`${form.expiresAt}T23:59:59`);
-
-      if (Number.isNaN(expiry.getTime())) {
-        return "Please select a valid expiry date.";
-      }
-
-      if (
-        form.status === "Published" &&
-        expiry <= new Date()
-      ) {
-        return "Expiry date must be in the future.";
-      }
-    }
-
-    return "";
-  };
-
-  // =====================================
-  // SAVE ANNOUNCEMENT
-  // =====================================
-
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-
-    setError("");
-    setSuccess("");
-
-    const validationError = validateForm();
-
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
+    if (!form.title.trim() || !form.description.trim()) return setError("Please enter a title and the announcement text.");
+    const need = TYPE_NEEDS[form.type];
+    if (need && !form.audience[need].length) return setError(`A ${form.type} announcement needs at least one ${form.type.toLowerCase()} ticked in the audience.`);
+    if (form.publishAt && form.expiresAt && form.expiresAt < form.publishAt) return setError("The expiry date must be on or after the publish date.");
 
     const payload = {
       title: form.title.trim(),
       description: form.description.trim(),
+      type: form.type,
       priority: form.priority,
-      status: form.status,
+      important: form.important,
+      publishAt: form.publishAt || null,
       expiresAt: form.expiresAt || null,
+      audience: form.audience,
     };
-
-    setSaving(true);
-
     try {
-      if (editingAnnouncement) {
-        await api.put(
-          `/announcements/${editingAnnouncement._id}`,
-          payload
-        );
-
-        setSuccess("Announcement updated successfully.");
+      setSaving(true);
+      if (editing?._id) {
+        await api.put(`/announcements/${editing._id}`, payload);
+        setSuccess("Announcement updated.");
       } else {
-        await api.post("/announcements", payload);
-
-        setSuccess("Announcement created successfully.");
+        await api.post("/announcements", { ...payload, status: form.status });
+        setSuccess(form.status === "Published" ? "Announcement published." : "Draft saved.");
       }
-
-      setShowForm(false);
-      setEditingAnnouncement(null);
-      setForm(emptyForm);
-
-      await loadAnnouncements();
+      setEditing(null);
+      await load();
     } catch (err) {
-      console.error("Announcement save error:", err);
       setError(errMsg(err));
     } finally {
       setSaving(false);
     }
   };
 
-  // =====================================
-  // DEACTIVATE ANNOUNCEMENT
-  // =====================================
-
-  const deactivateAnnouncement = async (announcement) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to deactivate "${announcement.title}"?`
-    );
-
-    if (!confirmed) return;
-
-    setActionLoading(announcement._id);
-    setError("");
-    setSuccess("");
-
+  const act = async (a, run, message) => {
     try {
-      await api.patch(
-        `/announcements/${announcement._id}/deactivate`
-      );
-
-      setSuccess("Announcement deactivated successfully.");
-
-      await loadAnnouncements();
+      setBusy(a._id);
+      setError("");
+      setSuccess("");
+      await run();
+      setSuccess(message);
+      await load();
     } catch (err) {
-      console.error("Announcement deactivation error:", err);
       setError(errMsg(err));
     } finally {
-      setActionLoading("");
+      setBusy("");
     }
   };
 
-  // =====================================
-  // UI
-  // =====================================
+  const publish = (a) => {
+    const when = a.publishAt && new Date(a.publishAt) > new Date() ? ` It goes live on ${formatDateTime(a.publishAt)}.` : "";
+    if (!window.confirm(`Publish "${a.title}"?${when}${a.important ? " Everyone in its audience will be notified." : ""}`)) return;
+    act(a, () => api.post(`/announcements/${a._id}/publish`), "Announcement published.");
+  };
+
+  const archive = (a) => {
+    const reason = window.prompt(`Archive "${a.title}"? It will no longer be shown. Reason (optional):`, "");
+    if (reason === null) return;
+    act(a, () => api.patch(`/announcements/${a._id}/archive`, { reason }), "Announcement archived.");
+  };
 
   return (
-    <div className="space-y-6">
-
-      {/* HEADER */}
-
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 place-items-center rounded-xl bg-indigo-100 text-indigo-600">
+    <div className="space-y-6 pb-10">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2">
+          <div className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700">
             <Megaphone size={23} />
           </div>
-
           <div>
-            <h1 className="text-2xl font-bold text-slate-800">
-              Announcement Management
-            </h1>
-
-            <p className="text-sm text-slate-500">
-              Create and manage company announcements for employees.
-            </p>
+            <h1 className="text-2xl font-bold text-gray-900">Announcements</h1>
+            <p className="text-sm text-gray-500">Publish to everyone or to a company, business unit, department or location, and see who has read them.</p>
           </div>
         </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={loadAnnouncements}
-            disabled={loading}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            <RefreshCw
-              size={16}
-              className={loading ? "animate-spin" : ""}
-            />
-            Refresh
+        <div className="flex gap-2">
+          <button onClick={load} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+            <RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Refresh
           </button>
-
-          <button
-            type="button"
-            onClick={openCreateForm}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
-          >
-            <Plus size={17} />
-            Add Announcement
+          <button onClick={() => openForm()} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
+            <Plus size={18} /> New Announcement
           </button>
         </div>
       </div>
 
-      {/* ERROR */}
-
-      {error && !showForm && (
-        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          <AlertCircle size={18} className="mt-0.5 shrink-0" />
-          {error}
+      {error && (
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertCircle size={19} className="mt-0.5 shrink-0" />
+          <div className="flex-1">{error}</div>
+          <button onClick={() => setError("")} aria-label="Dismiss">
+            <X size={18} />
+          </button>
         </div>
       )}
-
-      {/* SUCCESS */}
-
       {success && (
-        <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-          <CheckCircle2 size={18} />
-          {success}
-
-          <button
-            type="button"
-            onClick={() => setSuccess("")}
-            className="ml-auto"
-          >
-            <X size={16} />
+        <div className="flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
+          <CheckCircle2 size={19} /> {success}
+          <button onClick={() => setSuccess("")} className="ml-auto" aria-label="Dismiss">
+            <X size={18} />
           </button>
         </div>
       )}
 
-      {/* SUMMARY CARDS */}
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {[
-          {
-            label: "Total Announcements",
-            value: summary.total,
-            icon: Bell,
-            color: "bg-indigo-50 text-indigo-600",
-          },
-          {
-            label: "Published",
-            value: summary.published,
-            icon: CheckCircle2,
-            color: "bg-green-50 text-green-600",
-          },
-          {
-            label: "Drafts",
-            value: summary.drafts,
-            icon: Clock,
-            color: "bg-amber-50 text-amber-600",
-          },
-          {
-            label: "Inactive",
-            value: summary.inactive,
-            icon: Power,
-            color: "bg-slate-100 text-slate-600",
-          },
-        ].map((card) => {
-          const Icon = card.icon;
-
-          return (
-            <div
-              key={card.label}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs text-slate-500 sm:text-sm">
-                    {card.label}
-                  </p>
-
-                  <h2 className="mt-2 text-2xl font-bold text-slate-800">
-                    {loading ? "—" : card.value}
-                  </h2>
-                </div>
-
-                <div className={`rounded-xl p-3 ${card.color}`}>
-                  <Icon size={22} />
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {STATES.map((s) => (
+          <button
+            key={s}
+            onClick={() => setStateFilter(stateFilter === s ? "All" : s)}
+            className={`rounded-xl border bg-white p-4 text-left shadow-sm ${stateFilter === s ? "border-indigo-400 ring-2 ring-indigo-100" : "border-gray-200"}`}
+          >
+            <p className="text-sm text-gray-500">{s}</p>
+            <p className="mt-1 text-2xl font-bold text-gray-900">{counts[s] || 0}</p>
+          </button>
+        ))}
       </div>
 
-      {/* FORM */}
-
-      {showForm && (
-        <div className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm sm:p-6">
-          <div className="mb-5 flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">
-                {editingAnnouncement
-                  ? "Edit Announcement"
-                  : "Create Announcement"}
-              </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Enter the announcement details and publishing status.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={closeForm}
-              disabled={saving}
-              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-            >
+      {editing && (
+        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
+            <h2 className="text-lg font-semibold text-gray-900">{editing._id ? "Edit Announcement" : "New Announcement"}</h2>
+            <button onClick={() => !saving && setEditing(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100" aria-label="Close">
               <X size={20} />
             </button>
           </div>
-
-          {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              <AlertCircle size={18} className="mt-0.5 shrink-0" />
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-
-            {/* TITLE */}
-
-            <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                Announcement Title *
-              </label>
-
-              <input
-                type="text"
-                maxLength={150}
-                value={form.title}
-                onChange={(e) => updateField("title", e.target.value)}
-                placeholder="Enter announcement title"
-                required
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-              />
-
-              <p className="mt-1 text-right text-xs text-slate-400">
-                {form.title.length}/150
-              </p>
-            </div>
-
-            {/* DESCRIPTION */}
-
-            <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                Description *
-              </label>
-
-              <textarea
-                rows={5}
-                value={form.description}
-                onChange={(e) =>
-                  updateField("description", e.target.value)
-                }
-                placeholder="Write the announcement details..."
-                required
-                className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-              />
-            </div>
-
-            {/* PRIORITY, STATUS AND EXPIRY */}
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Priority
+          <form onSubmit={submit} className="space-y-5 p-5">
+            <div className="grid gap-5 md:grid-cols-2">
+              <div className="md:col-span-2">
+                <label className="mb-2 block text-sm font-medium text-gray-700">
+                  Title <span className="text-red-500">*</span>
                 </label>
-
-                <select
-                  value={form.priority}
-                  onChange={(e) =>
-                    updateField("priority", e.target.value)
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-                >
-                  <option value="Urgent">Urgent</option>
-                  <option value="High">High</option>
-                  <option value="Normal">Normal</option>
+                <input name="title" value={form.title} onChange={change} maxLength={150} required className={inputClass} />
+              </div>
+              <div className="md:col-span-2">
+                <label className="mb-2 block text-sm font-medium text-gray-700">
+                  Announcement <span className="text-red-500">*</span>
+                </label>
+                <textarea name="description" value={form.description} onChange={change} rows={6} maxLength={10000} required className={inputClass} />
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700">Type</label>
+                <select name="type" value={form.type} onChange={change} className={inputClass}>
+                  {TYPES.map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
                 </select>
               </div>
-
               <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Status
-                </label>
-
-                <select
-                  value={form.status}
-                  onChange={(e) =>
-                    updateField("status", e.target.value)
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-                >
-                  <option value="Draft">Save as Draft</option>
-                  <option value="Published">Publish Now</option>
-                  <option value="Inactive">Inactive</option>
+                <label className="mb-2 block text-sm font-medium text-gray-700">Priority</label>
+                <select name="priority" value={form.priority} onChange={change} className={inputClass}>
+                  {PRIORITIES.map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
                 </select>
               </div>
-
               <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Expiry Date
-                </label>
-
-                <input
-                  type="date"
-                  value={form.expiresAt}
-                  onChange={(e) =>
-                    updateField("expiresAt", e.target.value)
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-                />
-
-                <p className="mt-1 text-xs text-slate-400">
-                  Optional
-                </p>
+                <label className="mb-2 block text-sm font-medium text-gray-700">Publish date (empty: as soon as it is published)</label>
+                <input type="date" name="publishAt" value={form.publishAt} onChange={change} className={inputClass} />
               </div>
-            </div>
-
-            {/* PREVIEW */}
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="mb-2 flex items-center gap-2">
-                <Eye size={16} className="text-slate-500" />
-                <span className="text-sm font-semibold text-slate-700">
-                  Priority Preview
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700">Expiry date (shown until the end of that day)</label>
+                <input type="date" name="expiresAt" value={form.expiresAt} onChange={change} className={inputClass} />
+              </div>
+              <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 md:col-span-2">
+                <input type="checkbox" name="important" checked={form.important} onChange={change} className="mt-1" />
+                <span>
+                  <b>Important.</b> Shown first, and everyone in the audience gets a notification (in the app, and by email if they keep it on) when it goes
+                  live.
                 </span>
+              </label>
+              {!editing._id && (
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700">Save as</label>
+                  <select name="status" value={form.status} onChange={change} className={inputClass}>
+                    <option value="Draft">Draft</option>
+                    <option value="Published">Published</option>
+                  </select>
+                </div>
+              )}
+              <div className="md:col-span-2">
+                <label className="mb-2 block text-sm font-medium text-gray-700">Audience</label>
+                <AudiencePicker value={form.audience} onChange={(audience) => setForm((prev) => ({ ...prev, audience }))} options={audienceOptions} keys={ANNOUNCEMENT_AUDIENCE_KEYS} />
               </div>
-
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${getPriorityStyle(form.priority)}`}
-              >
-                {form.priority === "Urgent" && (
-                  <AlertTriangle size={13} />
-                )}
-                {form.priority}
-              </span>
-
-              <p className="mt-2 text-sm text-slate-500">
-                {form.status === "Published"
-                  ? "This announcement will be visible to employees."
-                  : form.status === "Draft"
-                    ? "This announcement will remain hidden until published."
-                    : "This announcement will be hidden from employees."}
-              </p>
             </div>
-
-            {/* ACTIONS */}
-
-            <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-4">
-              <button
-                type="button"
-                onClick={closeForm}
-                disabled={saving}
-                className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
-              >
+            <div className="flex justify-end gap-3 border-t border-gray-200 pt-5">
+              <button type="button" onClick={() => setEditing(null)} disabled={saving} className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
                 Cancel
               </button>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-              >
-                {saving && (
-                  <RefreshCw size={16} className="animate-spin" />
-                )}
-
-                {saving
-                  ? "Saving..."
-                  : editingAnnouncement
-                    ? "Update Announcement"
-                    : "Save Announcement"}
+              <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
+                {saving ? <RefreshCw size={16} className="animate-spin" /> : <CheckCircle2 size={17} />}
+                {editing._id ? "Update" : "Save"}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* SEARCH AND FILTER */}
+      {detailId && <AnnouncementDetailPanel key={detailId} announcementId={detailId} onClose={() => setDetailId(null)} />}
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-5 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h2 className="font-bold text-slate-800">
-              All Announcements
-            </h2>
-
-            <p className="mt-1 text-xs text-slate-500">
-              Manage published announcements, drafts and archived notices.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <div className="relative">
-              <Search
-                size={17}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search announcements..."
-                className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-indigo-500 sm:w-64"
-              />
-            </div>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-            >
-              <option value="All">All Statuses</option>
-              <option value="Published">Published</option>
-              <option value="Draft">Draft</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </div>
+      <div className="grid gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:grid-cols-3">
+        <div className="relative md:col-span-2">
+          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search announcements..." className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-indigo-500" />
         </div>
+        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm">
+          <option value="All">All types</option>
+          {TYPES.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+      </div>
 
-        {/* TABLE */}
-
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-            <RefreshCw size={18} className="animate-spin" />
-            Loading announcements...
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
+            <RefreshCw size={19} className="animate-spin" /> Loading announcements...
           </div>
-        ) : filteredAnnouncements.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400">
-              <Megaphone size={25} />
-            </div>
-
-            <h3 className="font-semibold text-slate-700">
-              No announcements found
-            </h3>
-
-            <p className="mt-1 text-sm text-slate-500">
-              {search || statusFilter !== "All"
-                ? "Try changing your search or filter."
-                : "Create your first company announcement."}
-            </p>
-          </div>
+        ) : filtered.length === 0 ? (
+          <div className="py-16 text-center text-sm text-gray-500">No announcements found.</div>
         ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[850px] text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="px-5 py-3 font-semibold">Announcement</th>
-                    <th className="px-5 py-3 font-semibold">Priority</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
-                    <th className="px-5 py-3 font-semibold">Published</th>
-                    <th className="px-5 py-3 font-semibold">Expires</th>
-                    <th className="px-5 py-3 text-right font-semibold">Actions</th>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[960px] text-left text-sm">
+              <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-5 py-3">Announcement</th>
+                  <th className="px-5 py-3">Type</th>
+                  <th className="px-5 py-3">Audience</th>
+                  <th className="px-5 py-3">Live</th>
+                  <th className="px-5 py-3">State</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filtered.map((a) => (
+                  <tr key={a._id} className="hover:bg-gray-50/70">
+                    <td className="max-w-[300px] px-5 py-4">
+                      <p className="flex items-center gap-1.5 font-semibold text-gray-900">
+                        {a.important && <Star size={14} className="shrink-0 fill-amber-400 text-amber-500" aria-label="Important" />}
+                        <span className="truncate">{a.title}</span>
+                      </p>
+                      <p className="mt-1 truncate text-xs text-gray-500">{a.description}</p>
+                    </td>
+                    <td className="px-5 py-4 text-gray-600">{a.type}</td>
+                    <td className="max-w-[220px] px-5 py-4 text-xs text-gray-600">{audienceSummary(a.audience, audienceOptions)}</td>
+                    <td className="px-5 py-4 text-xs text-gray-600">
+                      {a.publishAt ? formatDateTime(a.publishAt) : a.publishedAt ? formatDateTime(a.publishedAt) : "On publishing"}
+                      <br />
+                      <span className="text-gray-400">until {a.expiresAt ? formatDateTime(a.expiresAt) : "archived"}</span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${STATE_STYLE[a.state] || STATE_STYLE.Draft}`}>{a.state}</span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex justify-end gap-1">
+                        {a.status !== "Archived" && <IconButton title="Edit" icon={Pencil} onClick={() => openForm(a)} />}
+                        {a.status === "Draft" && <IconButton title="Publish" icon={Send} onClick={() => publish(a)} disabled={busy === a._id} tone="green" />}
+                        <IconButton title="Who has read it, and history" icon={Eye} onClick={() => setDetailId(a._id)} />
+                        {a.status !== "Archived" && <IconButton title="Archive" icon={Archive} onClick={() => archive(a)} disabled={busy === a._id} tone="red" />}
+                      </div>
+                    </td>
                   </tr>
-                </thead>
-
-                <tbody className="divide-y divide-slate-100">
-                  {filteredAnnouncements.map((item) => (
-                    <tr key={item._id} className="hover:bg-slate-50/70">
-                      <td className="max-w-sm px-5 py-4">
-                        <p className="font-semibold text-slate-800">
-                          {item.title}
-                        </p>
-
-                        <p className="mt-1 line-clamp-2 text-xs text-slate-500">
-                          {item.description}
-                        </p>
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${getPriorityStyle(item.priority)}`}
-                        >
-                          {item.priority === "Urgent" && (
-                            <AlertTriangle size={13} />
-                          )}
-                          {item.priority}
-                        </span>
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${getStatusStyle(item.status)}`}
-                        >
-                          {item.status}
-                        </span>
-                      </td>
-
-                      <td className="px-5 py-4 text-slate-600">
-                        {formatDate(item.publishedAt)}
-                      </td>
-
-                      <td className="px-5 py-4 text-slate-600">
-                        <div className="flex items-center gap-1.5">
-                          <CalendarDays size={14} className="text-slate-400" />
-                          {formatDate(item.expiresAt)}
-                        </div>
-                      </td>
-
-                      <td className="px-5 py-4 text-right">
-                        <div className="flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openEditForm(item)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-                          >
-                            <Pencil size={14} />
-                            Edit
-                          </button>
-
-                          {item.status !== "Inactive" && (
-                            <button
-                              type="button"
-                              onClick={() => deactivateAnnouncement(item)}
-                              disabled={actionLoading === item._id}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                            >
-                              {actionLoading === item._id ? (
-                                <RefreshCw size={14} className="animate-spin" />
-                              ) : (
-                                <Power size={14} />
-                              )}
-                              Deactivate
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-              Showing {filteredAnnouncements.length} of {announcements.length} announcements
-            </div>
-          </>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
-
-      {/* INFORMATION */}
-
-      <div className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-        <Bell size={18} className="mt-0.5 shrink-0" />
-
-        <p>
-          <strong>Note:</strong> Only published and non-expired announcements
-          are visible to employees and managers. Draft and inactive
-          announcements remain available to HR.
-        </p>
-      </div>
     </div>
+  );
+}
+
+const TONES = { indigo: "hover:bg-indigo-50 hover:text-indigo-700", green: "hover:bg-green-50 hover:text-green-700", red: "hover:bg-red-50 hover:text-red-600" };
+
+function IconButton({ title, onClick, icon: Icon, disabled = false, tone = "indigo" }) {
+  return (
+    <button onClick={onClick} disabled={disabled} title={title} aria-label={title} className={`rounded-lg p-2 text-gray-500 disabled:opacity-50 ${TONES[tone]}`}>
+      <Icon size={17} />
+    </button>
   );
 }

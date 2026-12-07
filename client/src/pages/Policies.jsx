@@ -23,7 +23,7 @@ import {
 
 import api, { errMsg } from "../api";
 import AudiencePicker from "../components/policies/AudiencePicker";
-import { EMPTY_AUDIENCE, audienceSummary, normaliseAudience, useAudienceOptions } from "../components/policies/audience";
+import { EMPTY_AUDIENCE, POLICY_AUDIENCE_KEYS, audienceSummary, normaliseAudience, useAudienceOptions } from "../components/policies/audience";
 import PolicyDetailPanel from "../components/policies/PolicyDetailPanel";
 import { formatDate, openPolicyDocument, toDateInput } from "../components/policies/policyFiles";
 
@@ -486,7 +486,7 @@ export default function Policies() {
                     <td className="px-5 py-4 text-gray-600">{p.category}</td>
                     <td className="px-5 py-4 text-gray-600">{p.version ? `v${p.version}` : "-"}</td>
                     <td className="px-5 py-4 text-gray-600">{formatDate(p.effectiveDate)}</td>
-                    <td className="max-w-[220px] px-5 py-4 text-xs text-gray-600">{audienceSummary(p.audience, audienceOptions)}</td>
+                    <td className="max-w-[220px] px-5 py-4 text-xs text-gray-600">{audienceSummary(p.audience, audienceOptions, POLICY_AUDIENCE_KEYS)}</td>
                     <td className="px-5 py-4">
                       <span className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_STYLE[p.status] || STATUS_STYLE.Draft}`}>{p.status}</span>
                     </td>

@@ -1,6 +1,8 @@
-import { audienceSummary, normaliseAudience } from "./audience";
+import { AUDIENCE_LABELS, POLICY_AUDIENCE_KEYS, audienceSummary, normaliseAudience } from "./audience";
 
-// Who a policy (or announcement) is for (audience.js).
+// Who a policy or announcement is for (audience.js). keys: the lists to
+// offer (policies: companies, departments, locations; announcements also
+// business units).
 
 function CheckList({ title, items, selected, onToggle, disabled }) {
   const shown = items.filter((item) => item.active || selected.includes(String(item.id)));
@@ -23,8 +25,8 @@ function CheckList({ title, items, selected, onToggle, disabled }) {
   );
 }
 
-export default function AudiencePicker({ value, onChange, options, disabled = false }) {
-  const audience = normaliseAudience(value);
+export default function AudiencePicker({ value, onChange, options, keys = POLICY_AUDIENCE_KEYS, disabled = false }) {
+  const audience = normaliseAudience(value, keys);
   const toggle = (key) => (id) => {
     const list = audience[key];
     onChange({ ...audience, [key]: list.includes(id) ? list.filter((x) => x !== id) : [...list, id] });
@@ -33,13 +35,13 @@ export default function AudiencePicker({ value, onChange, options, disabled = fa
   return (
     <div className="space-y-2">
       <p className="text-xs text-gray-500">
-        Leave everything unticked for everyone. Ticks in more than one list must all match. Now: <b>{audienceSummary(audience, options)}</b>
+        Leave everything unticked for everyone. Ticks in more than one list must all match. Now: <b>{audienceSummary(audience, options, keys)}</b>
       </p>
       {options.error && <p className="text-xs text-red-600">Couldn't load the lists: {options.error}</p>}
-      <div className="grid gap-3 md:grid-cols-3">
-        <CheckList title="Companies" items={options.companies} selected={audience.companies} onToggle={toggle("companies")} disabled={disabled} />
-        <CheckList title="Departments" items={options.departments} selected={audience.departments} onToggle={toggle("departments")} disabled={disabled} />
-        <CheckList title="Locations" items={options.locations} selected={audience.locations} onToggle={toggle("locations")} disabled={disabled} />
+      <div className={`grid gap-3 ${keys.length > 3 ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
+        {keys.map((key) => (
+          <CheckList key={key} title={AUDIENCE_LABELS[key]} items={options[key] || []} selected={audience[key]} onToggle={toggle(key)} disabled={disabled} />
+        ))}
       </div>
     </div>
   );

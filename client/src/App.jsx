@@ -25,6 +25,7 @@ import EmployeePolicies from "./pages/EmployeePolicies";
 import Payroll from "./pages/Payroll";
 import MyPayroll from "./pages/MyPayroll";
 import Announcements from "./pages/Announcements";
+import MyAnnouncements from "./pages/MyAnnouncements";
 import Policies from "./pages/Policies";
 import ManagerPerformance from "./pages/ManagerPerformance";
 import EmployeePerformance from "./pages/EmployeePerformance";
@@ -81,6 +82,13 @@ export default function App() {
                 <Route path="/performance" element={<Performance />} />
               </Route>
               {/* Earlier single ratings, read-only (HR's monthly rating remains) */}
+              {/* Announcements: HR manages (announcement.manage); everyone reads theirs */}
+              <Route element={<ProtectedRoute permission="announcement.manage" />}>
+                <Route path="/announcements" element={<Announcements />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="announcement.read" />}>
+                <Route path="/my-announcements" element={<MyAnnouncements />} />
+              </Route>
               {/* Policies: HR manages (policy.manage); everyone reads the ones meant for them (policy.read) */}
               <Route element={<ProtectedRoute permission="policy.manage" />}>
                 <Route path="/policies" element={<Policies />} />
@@ -105,10 +113,6 @@ export default function App() {
                 <Route path="/shifts" element={<Shifts />} />
                 <Route path="/leave-policy" element={<LeavePolicyAdmin />} />
                 <Route path="/payroll" element={<Payroll />} />
-                <Route
-                  path="/announcements"
-                  element={<Announcements />}
-                />
                 <Route
                   path="/organization/company"
                   element={<CompanyList />}
