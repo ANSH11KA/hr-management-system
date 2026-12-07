@@ -560,6 +560,11 @@ r.get(
 r.get("/notifications/preferences", protect, requirePermission("notification.own.read"), notification.myPreferences);
 r.put("/notifications/preferences", protect, requirePermission("notification.own.read"), notification.updateMyPreferences);
 
+// Reminder jobs (DAR, task deadlines, policies to acknowledge, announcements
+// that went live): not scheduled; run by hand with notification.jobs.run
+r.get("/notifications/jobs", protect, requirePermission("notification.jobs.run"), notification.reminderJobs);
+r.post("/notifications/jobs/:job/run", protect, requirePermission("notification.jobs.run"), notification.runReminderJob);
+
 // Mark one of them as read
 r.patch(
   "/notifications/:id/read",

@@ -36,6 +36,9 @@ export const TASK_NOTIFICATION_TYPES = Object.freeze([
   "TASK_COMMENTED",
   "TASK_REOPENED",
   "TASK_HELPER_ADDED",
+  // Reminder jobs (notifications/jobs/reminderJobs.js)
+  "TASK_DUE_SOON",
+  "TASK_OVERDUE",
 ]);
 
 // Team help requests (tasks/services/helpRequestNotifications.js).
@@ -59,6 +62,9 @@ export const DAR_NOTIFICATION_TYPES = Object.freeze([
   "DAR_APPROVED",
   "DAR_REJECTED",
   "DAR_REVISION_REQUESTED",
+  // Reminder jobs (notifications/jobs/reminderJobs.js)
+  "DAR_REMINDER_DUE",
+  "DAR_REMINDER_MISSING",
 ]);
 
 // Performance reviews (performance/services/performanceNotifications.js).
@@ -157,6 +163,10 @@ const notificationSchema = new mongoose.Schema(
       ref: "LeaveRequest",
       default: null,
     },
+
+    // Reminder jobs: one notification per recipient and key (e.g. one DAR
+    // reminder per day), so running a job again sends nothing new.
+    dedupeKey: { type: String, default: undefined },
 
     title: {
       type: String,
@@ -282,6 +292,8 @@ notificationSchema.index(
   { type: 1, attendance: 1, "data.compOffWorth": 1 },
   { unique: true, partialFilterExpression: { type: "COMP_OFF_MISMATCH" }, name: "unique_comp_off_mismatch" }
 );
+
+notificationSchema.index({ recipient: 1, dedupeKey: 1 }, { unique: true, partialFilterExpression: { dedupeKey: { $type: "string" } }, name: "one_per_dedupe_key" });
 
 const Notification = mongoose.models.Notification || mongoose.model("Notification", notificationSchema);
 

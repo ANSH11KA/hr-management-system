@@ -5,6 +5,7 @@ import Notification from "../../../modules/notifications/models/Notification.js"
 import { getUserPermissionCodes } from "../../users/services/permissionService.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 import { getPreferences, savePreferences } from "../services/notificationPreferences.js";
+import { listJobs, runJob } from "../jobs/reminderJobs.js";
 
 // The notifications a user may see and mark read:
 //   everyone                 those addressed to them (recipient = their id)
@@ -118,4 +119,17 @@ export const myPreferences = wrap(async (req, res) => {
 
 export const updateMyPreferences = wrap(async (req, res) => {
   res.json(await savePreferences(req.user._id, req.body?.categories));
+});
+
+// GET /notifications/jobs: the reminder jobs (none scheduled) and their
+// last runs.
+export const reminderJobs = wrap(async (req, res) => {
+  res.json({ jobs: await listJobs() });
+});
+
+// POST /notifications/jobs/:job/run: run one now. Each reminder goes out
+// once, so running it again sends only what is new.
+export const runReminderJob = wrap(async (req, res) => {
+  const out = await runJob(req.params.job, { by: req.user._id });
+  res.json({ message: `Sent ${out.result.sent} reminder(s).`, ...out });
 });

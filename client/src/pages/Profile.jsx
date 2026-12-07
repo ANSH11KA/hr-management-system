@@ -6,6 +6,7 @@ import StatusBadge from "../components/shared/StatusBadge";
 import EmployeeHistory from "../components/employees/EmployeeHistory";
 import TeamHistory from "../components/employees/TeamHistory";
 import NotificationSettings from "../components/notifications/NotificationSettings";
+import ReminderJobs from "../components/notifications/ReminderJobs";
 
 const Item = ({ icon: Icon, label, value }) => (
   <div className="flex items-start gap-3 rounded-xl border border-slate-100 p-4">
@@ -19,6 +20,7 @@ const Item = ({ icon: Icon, label, value }) => (
 
 export default function Profile() {
   const { user } = useAuth();
+  const canRunJobs = (user?.permissions || []).includes("notification.jobs.run");
   const [employee, setEmployee] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,6 +41,7 @@ export default function Profile() {
       <div className="max-w-3xl space-y-6">
         <p className="card p-6 text-slate-500">No employee record found for this account.</p>
         <NotificationSettings />
+        {canRunJobs && <ReminderJobs />}
       </div>
     );
   }
@@ -96,6 +99,7 @@ export default function Profile() {
       )}
 
       <NotificationSettings />
+        {canRunJobs && <ReminderJobs />}
     </div>
   );
 }

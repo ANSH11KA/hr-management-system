@@ -87,6 +87,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View HR notifications", "notification.read", "notifications", "read"],
   ["View own notifications and their settings", "notification.own.read", "notifications", "own_read"],
   ["Mark notifications read", "notification.update", "notifications", "update"],
+  ["Run reminder jobs by hand", "notification.jobs.run", "notifications", "jobs_run"],
 
   // Announcements
   ["View announcements", "announcement.read", "announcements", "read"],
