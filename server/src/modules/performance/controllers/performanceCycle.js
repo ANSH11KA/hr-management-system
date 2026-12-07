@@ -10,6 +10,8 @@ import { todayStr } from "../../../shared/utils/time.js";
 import { getSubordinateIds, inScope, sameId, scopedEmployeeIds } from "../../employees/services/teamScope.js";
 import { notifyPerformanceEvent } from "../services/performanceNotifications.js";
 import { loadPerformanceFacts } from "../services/performanceFacts.js";
+import { buildPerformanceReport, performanceReportCsv } from "../services/performanceReport.js";
+import { sendCsv } from "../../../shared/utils/csv.js";
 import {
   CRITERIA,
   OPEN_STATUSES,
@@ -381,4 +383,15 @@ export const updatePlan = wrap(async (req, res) => {
   review.history.push(entry(req, "plan_updated", review.status, review.status, { note: `${status}${note ? `: ${note}` : ""}` }));
   await review.save();
   res.json({ message: "Plan updated.", review: shown(req, review) });
+});
+
+// =====================================
+// REPORT for a period: GET /performance/report ?period= &department=
+// &format=csv (team or organisation)
+// =====================================
+
+export const performanceReport = wrap(async (req, res) => {
+  const report = await buildPerformanceReport(req.query, { permissions: req.permissions, employee: req.employee });
+  if (req.query?.format === "csv") return sendCsv(res, `performance-${report.period}.csv`, performanceReportCsv(report));
+  res.json({ criteria: CRITERIA, ...report });
 });

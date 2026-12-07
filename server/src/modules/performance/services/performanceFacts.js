@@ -77,29 +77,52 @@ export const factsFrom = ({ tasks, attendance, darDays, today, now = new Date() 
   };
 };
 
-// Facts for one employee over [from, to] (the review period, cut at
-// today). employee: the Employee (with company, locationId, joiningDate,
-// employment.lastWorkingDate for the DAR calendar).
-export const loadPerformanceFacts = async (employee, { from, to, now = new Date() }) => {
+const groupBy = (rows, field) => {
+  const map = new Map();
+  for (const row of rows) {
+    const key = idOf(row[field]);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
+  }
+  return map;
+};
+
+// Facts for several employees over [from, to] (the period, cut at
+// today), three reads in all. employees: Employee docs with company,
+// locationId, joiningDate, employment.lastWorkingDate (the DAR calendar).
+// Returns Map(employeeId -> facts).
+export const loadFactsForMany = async (employees, { from, to, now = new Date() }) => {
   const today = todayStr(now);
   const end = to < today ? to : today;
-  if (from > end) return { from, to, ...factsFrom({ tasks: [], attendance: [], darDays: [], today, now }) };
+  const out = new Map();
+  if (!employees.length) return out;
+  if (from > end) {
+    for (const employee of employees) out.set(idOf(employee), { from, to, ...factsFrom({ tasks: [], attendance: [], darDays: [], today, now }) });
+    return out;
+  }
 
-  const [tasks, attendance] = [
-    await TaskAssignment.find({
-      assignedTo: employee._id,
-      dueDate: { $gte: new Date(`${from}T00:00:00+05:30`), $lte: new Date(`${end}T23:59:59.999+05:30`) },
-    })
-      .select("status dueDate completedAt")
-      .lean(),
-    await Attendance.find({ employee: employee._id, date: { $gte: from, $lte: end } })
-      .select("status isLate checkIn earlyDepartureMinutes")
-      .lean(),
-  ];
-  const statuses = await loadDayStatuses([employee], { from, to: end, now });
-  const darDays = statuses.get(idOf(employee)) || [];
-  return { from, to: end, ...factsFrom({ tasks, attendance, darDays, today, now }) };
+  const ids = employees.map((employee) => employee._id);
+  const tasks = await TaskAssignment.find({
+    assignedTo: { $in: ids },
+    dueDate: { $gte: new Date(`${from}T00:00:00+05:30`), $lte: new Date(`${end}T23:59:59.999+05:30`) },
+  })
+    .select("assignedTo status dueDate completedAt")
+    .lean();
+  const attendance = await Attendance.find({ employee: { $in: ids }, date: { $gte: from, $lte: end } })
+    .select("employee status isLate checkIn earlyDepartureMinutes")
+    .lean();
+  const statuses = await loadDayStatuses(employees, { from, to: end, now });
+
+  const tasksBy = groupBy(tasks, "assignedTo");
+  const attendanceBy = groupBy(attendance, "employee");
+  for (const employee of employees) {
+    const key = idOf(employee);
+    out.set(key, { from, to: end, ...factsFrom({ tasks: tasksBy.get(key) || [], attendance: attendanceBy.get(key) || [], darDays: statuses.get(key) || [], today, now }) });
+  }
+  return out;
 };
+
+export const loadPerformanceFacts = async (employee, range) => (await loadFactsForMany([employee], range)).get(idOf(employee));
 
 // CSV / display: a number, or "No data".
 export const orNoData = (value, suffix = "") => (value === null || value === undefined ? "No data" : `${value}${suffix}`);

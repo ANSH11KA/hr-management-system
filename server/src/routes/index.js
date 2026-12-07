@@ -688,6 +688,7 @@ r.get("/performance/me", protect, perfOwn, requireEmployeeProfile, performance.g
 // team (performance.team.read) / organisation (performance.hr.manage).
 const perfRead = requireAnyPermission("performance.own.read", "performance.team.read", "performance.hr.manage");
 const perfOpen = requireAnyPermission("performance.team.submit", "performance.hr.manage");
+r.get("/performance/report", protect, requireAnyPermission("performance.team.read", "performance.hr.manage"), perfCycle.performanceReport);
 r.get("/performance/reviews", protect, perfRead, perfCycle.listReviews);
 r.post("/performance/reviews", protect, perfOpen, perfCycle.openReview);
 r.post("/performance/reviews/bulk", protect, perfOpen, perfCycle.openReviewsInBulk);
