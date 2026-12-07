@@ -145,7 +145,9 @@ function ExpiryNotificationItem({ notification: n, onMarkRead, marking, onOpen }
 }
 
 function NotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
-  if (n.type === "COMPANY_EXPIRY" || n.type === "COMP_OFF_MISMATCH" || n.type?.startsWith("LEAVE_") || n.type?.startsWith("DSC_")) {
+  // Every type except late arrivals: a title, message and link (company
+  // expiry, comp-off, leave, DSC, tasks, help requests, DARs, reviews).
+  if (n.type !== "LATE_ARRIVAL") {
     return <ExpiryNotificationItem notification={n} onMarkRead={onMarkRead} marking={marking} onOpen={onOpen} />;
   }
   const e = n.employee || {}, data = n.data || {};

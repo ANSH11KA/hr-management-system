@@ -6,6 +6,7 @@ import Employee from "../../../modules/employees/models/Employee.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 
 import { todayStr } from "../../../shared/utils/time.js";
+import { notifyTaskEvent } from "../services/taskNotifications.js";
 import { dateStr, objectId, oneOf, text } from "../../../shared/validation/inputs.js";
 import { getSubordinateIds, scopeLevel, scopedEmployeeIds } from "../../employees/services/teamScope.js";
 import {
@@ -111,6 +112,8 @@ export const createAssignment = wrap(async (req, res) => {
       },
     ],
   });
+
+  await notifyTaskEvent("assigned", assignment, { actorUser: req.user, actorEmployee: req.employee });
 
   const populatedAssignment = await TaskAssignment.findById(
     assignment._id
@@ -295,6 +298,10 @@ export const updateProgress = wrap(async (req, res) => {
   }
 
   await assignment.save();
+
+  if (plan.statusChanged) {
+    await notifyTaskEvent("status_changed", assignment, { actorUser: req.user, actorEmployee: req.employee, fromStatus: from, toStatus: plan.status });
+  }
 
   const updatedAssignment = await TaskAssignment.findById(
     assignment._id
@@ -843,6 +850,7 @@ export const reopenAssignment = wrap(async (req, res) => {
     historyEntry(req, "reopened", { fromStatus: "Completed", toStatus: "In Progress", details: reason })
   );
   await assignment.save();
+  await notifyTaskEvent("reopened", assignment, { actorUser: req.user, actorEmployee: req.employee, reason });
 
   const updated = await populateTask(TaskAssignment.findById(assignment._id));
   return res.json({ message: "Task reopened", assignment: updated });
@@ -868,6 +876,7 @@ export const addHelper = wrap(async (req, res) => {
   assignment.helpers.push({ employee: helper._id, approvedBy: req.user._id, approvedAt: new Date() });
   assignment.activityHistory.push(historyEntry(req, "helper_added", { details: `Helper added: ${helper.employeeId || helper._id}` }));
   await assignment.save();
+  await notifyTaskEvent("helper_added", assignment, { actorUser: req.user, actorEmployee: req.employee, newHelperEmployeeId: helper._id });
 
   const updated = await populateTask(TaskAssignment.findById(assignment._id));
   return res.status(201).json({ message: "Helper added", assignment: updated });

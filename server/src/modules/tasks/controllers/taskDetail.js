@@ -6,6 +6,7 @@ import TaskAssignment from "../models/TaskAssignment.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 import { objectId, text } from "../../../shared/validation/inputs.js";
 import { removeUploadedFile, resolveUploadPath } from "../../../middleware/uploadFactory.js";
+import { notifyTaskEvent } from "../services/taskNotifications.js";
 import { scopedEmployeeIds } from "../../employees/services/teamScope.js";
 import {
   TASK_SCOPE,
@@ -65,6 +66,7 @@ export const addComment = wrap(async (req, res) => {
     details: body.length > 120 ? `${body.slice(0, 117)}...` : body,
   });
   await assignment.save();
+  await notifyTaskEvent("commented", assignment, { actorUser: req.user, actorEmployee: req.employee, comment: body });
 
   res.status(201).json({ message: "Comment added", comment: assignment.comments.at(-1) });
 });

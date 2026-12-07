@@ -1,7 +1,7 @@
 // One task's detail, comments and files (tasks/controllers/taskDetail.js
 // and the rules behind it). Models stubbed; no files touch the disk
 // except a temporary one that the failure path must remove.
-import { afterEach, describe, mock, test } from "node:test";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "fs";
 import os from "os";
@@ -18,15 +18,28 @@ import {
 import { addComment, getAssignment, removeAttachment, uploadAttachment } from "../src/modules/tasks/controllers/taskDetail.js";
 import TaskAssignment from "../src/modules/tasks/models/TaskAssignment.js";
 import Employee from "../src/modules/employees/models/Employee.js";
+import Notification from "../src/modules/notifications/models/Notification.js";
+
+const sent = [];
+beforeEach(() => {
+  sent.length = 0;
+  mock.method(Notification, "insertMany", async (docs) => sent.push(...docs));
+  mock.method(Employee, "find", () => chainOf([]));
+});
+
 import { DEFAULT_ROLE_PERMISSIONS } from "../src/modules/users/permissionDefaults.js";
 
 const id = () => new mongoose.Types.ObjectId();
 
+const chainOf = (value) => chain(value);
+
 const chain = (value) => {
+  // lean() for the notification lookup
   const q = {
     populate: () => q,
     select: () => q,
     sort: () => q,
+    lean: () => q,
     session: () => q,
     then: (res, rej) => Promise.resolve(value).then(res, rej),
   };
@@ -133,7 +146,7 @@ describe("task detail controller", () => {
     const report = id();
     const doc = storedTask({ assignedTo: report });
     mock.method(TaskAssignment, "findOne", () => chain(doc));
-    mock.method(Employee, "find", (filter) => chain(filter.manager.$in.some((m) => String(m) === String(me._id)) ? [{ _id: report }] : []));
+    mock.method(Employee, "find", (filter) => chain((filter.manager?.$in || []).some((m) => String(m) === String(me._id)) ? [{ _id: report }] : []));
     const out = await run(addComment, {
       params: { id: String(doc._id) },
       body: { text: "Please add the figures" },

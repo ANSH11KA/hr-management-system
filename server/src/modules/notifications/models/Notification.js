@@ -27,6 +27,16 @@ export const DSC_NOTIFICATION_TYPES = Object.freeze([
 
 export const LEAVE_NOTIFICATION_TYPES = Object.freeze(["LEAVE_SUBMITTED", "LEAVE_STAGE_APPROVED", "LEAVE_APPROVED", "LEAVE_REJECTED", "LEAVE_CANCELLED"]);
 
+// Tasks (tasks/services/taskNotifications.js): to the people on the task,
+// never to whoever did it.
+export const TASK_NOTIFICATION_TYPES = Object.freeze([
+  "TASK_ASSIGNED",
+  "TASK_STATUS_CHANGED",
+  "TASK_COMMENTED",
+  "TASK_REOPENED",
+  "TASK_HELPER_ADDED",
+]);
+
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
 };
@@ -63,9 +73,15 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES],
       required: true,
       index: true,
+    },
+
+    taskAssignment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TaskAssignment",
+      default: null,
     },
 
     leaveRequest: {

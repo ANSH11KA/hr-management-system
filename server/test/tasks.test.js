@@ -1,7 +1,7 @@
 // Task assignments: who may create, assign, see and review them, by
 // permission and scope (tasks/services/taskAssignmentRules.js and the
 // controller). Models are stubbed.
-import { afterEach, describe, mock, test } from "node:test";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
 
@@ -33,9 +33,21 @@ import {
 } from "../src/modules/tasks/controllers/taskAssignment.js";
 import TaskAssignment from "../src/modules/tasks/models/TaskAssignment.js";
 import Employee from "../src/modules/employees/models/Employee.js";
+import Notification from "../src/modules/notifications/models/Notification.js";
+
+// Notifications go nowhere in these tests; sent ones are kept here.
+const sent = [];
+beforeEach(() => {
+  sent.length = 0;
+  mock.method(Notification, "insertMany", async (docs) => sent.push(...docs));
+  mock.method(Employee, "find", () => chainOf([]));
+});
+
 import { DEFAULT_ROLE_PERMISSIONS } from "../src/modules/users/permissionDefaults.js";
 
 const id = () => new mongoose.Types.ObjectId();
+
+const chainOf = (value) => chain(value);
 
 const chain = (value) => {
   const q = {
@@ -146,7 +158,7 @@ describe("task assignment controller", () => {
   };
 
   const stubReports = (reports) =>
-    mock.method(Employee, "find", (filter) => chain(filter.manager.$in.some((m) => String(m) === String(me._id)) ? reports : []));
+    mock.method(Employee, "find", (filter) => chain((filter.manager?.$in || []).some((m) => String(m) === String(me._id)) ? reports : []));
 
   test("an employee self-assigns (no assignee needed)", async () => {
     const created = stubCreate();
