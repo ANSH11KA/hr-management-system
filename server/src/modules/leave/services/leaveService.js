@@ -434,11 +434,10 @@ const decideStagedLeave = async (leave, { status, reviewNote, userId, reviewerRo
   if (index < 0) throw httpError(409, "This request has no stage waiting for a decision.");
   const stage = leave.approvalStages[index];
 
-  const [applicant, context, reviewerUser] = await Promise.all([
-    Employee.findById(leave.employee).select("manager functionalManager").session(session).lean(),
-    leaveApplicantContext(leave.employee, session),
-    User.findById(userId).select("roles").session(session).lean(),
-  ]);
+  // One at a time: this runs inside a transaction.
+  const applicant = await Employee.findById(leave.employee).select("manager functionalManager").session(session).lean();
+  const context = await leaveApplicantContext(leave.employee, session);
+  const reviewerUser = await User.findById(userId).select("roles").session(session).lean();
   const needsReports = stage.kind === "reporting_manager" && reviewerEmployeeId;
   const how = assertCanDecideStage({
     stage,

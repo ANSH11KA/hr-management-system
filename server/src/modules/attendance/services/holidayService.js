@@ -361,19 +361,20 @@ export const chooseOptionalHoliday = async (holidayId, employee, userId) => {
     let result;
     await session.withTransaction(async () => {
       const year = holiday ? Number(holiday.date.slice(0, 4)) : null;
-      const [used, alreadyChosen, hasLeave, checkedIn] = holiday
-        ? await Promise.all([
-            OptionalHolidayChoice.countDocuments({ employee: employee._id, year, status: "Chosen" }).session(session),
-            OptionalHolidayChoice.exists({ employee: employee._id, holiday: holiday._id, status: "Chosen" }).session(session),
-            LeaveRequest.exists({
-              employee: employee._id,
-              status: { $in: ["Approved", "Pending"] },
-              startDate: { $lte: new Date(`${holiday.date}T23:59:59.999+05:30`) },
-              endDate: { $gte: new Date(`${holiday.date}T00:00:00+05:30`) },
-            }).session(session),
-            Attendance.exists({ employee: employee._id, date: holiday.date }).session(session),
-          ])
-        : [0, false, false, false];
+      // One at a time: operations of one transaction can't run in
+      // parallel (MongoDB refuses to start the transaction twice).
+      let [used, alreadyChosen, hasLeave, checkedIn] = [0, false, false, false];
+      if (holiday) {
+        used = await OptionalHolidayChoice.countDocuments({ employee: employee._id, year, status: "Chosen" }).session(session);
+        alreadyChosen = await OptionalHolidayChoice.exists({ employee: employee._id, holiday: holiday._id, status: "Chosen" }).session(session);
+        hasLeave = await LeaveRequest.exists({
+          employee: employee._id,
+          status: { $in: ["Approved", "Pending"] },
+          startDate: { $lte: new Date(`${holiday.date}T23:59:59.999+05:30`) },
+          endDate: { $gte: new Date(`${holiday.date}T00:00:00+05:30`) },
+        }).session(session);
+        checkedIn = await Attendance.exists({ employee: employee._id, date: holiday.date }).session(session);
+      }
 
       assertCanChoose({
         holiday,

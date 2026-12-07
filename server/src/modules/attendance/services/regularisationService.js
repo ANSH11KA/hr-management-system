@@ -225,11 +225,10 @@ const applyTimes = async (request, session) => {
   const employee = await Employee.findById(request.employee).session(session);
   if (!employee) throw httpError(404, "Employee not found.");
 
-  const [record, calendar, leave] = await Promise.all([
-    Attendance.findOne({ employee: employee._id, date: request.date }).session(session),
-    loadEmployeeCalendar(employee, { from: request.date, to: request.date, session }),
-    leaveOn(employee._id, request.date, session),
-  ]);
+  // One at a time: this runs inside a transaction.
+  const record = await Attendance.findOne({ employee: employee._id, date: request.date }).session(session);
+  const calendar = await loadEmployeeCalendar(employee, { from: request.date, to: request.date, session });
+  const leave = await leaveOn(employee._id, request.date, session);
 
   const shift = record?.shiftSnapshot || (await loadShiftForEmployee(employee, session));
   const fields = regularisedFields({

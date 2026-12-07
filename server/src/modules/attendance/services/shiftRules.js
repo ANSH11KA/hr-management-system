@@ -228,13 +228,21 @@ export const loadShiftForEmployee = async (employee, session = null) => {
   if (!employee) return DEFAULT_SHIFT;
   const companyId = idOf(employee.company) || null;
 
-  const [employeeShift, location] = await Promise.all([
-    employee.shift ? Shift.findById(idOf(employee.shift)).session(session).lean() : null,
-    employee.locationId ? Location.findById(idOf(employee.locationId)).select("shift").session(session).lean() : null,
+  // One at a time when in a transaction (its operations can't run in
+  // parallel); otherwise two parallel rounds.
+  const run = async (loaders) => {
+    if (!session) return Promise.all(loaders.map((load) => load()));
+    const results = [];
+    for (const load of loaders) results.push(await load());
+    return results;
+  };
+  const [employeeShift, location] = await run([
+    () => (employee.shift ? Shift.findById(idOf(employee.shift)).session(session).lean() : null),
+    () => (employee.locationId ? Location.findById(idOf(employee.locationId)).select("shift").session(session).lean() : null),
   ]);
-  const [locationShift, companyDefault] = await Promise.all([
-    location?.shift ? Shift.findById(idOf(location.shift)).session(session).lean() : null,
-    companyId ? Shift.findOne({ company: companyId, isDefault: true, isActive: true }).session(session).lean() : null,
+  const [locationShift, companyDefault] = await run([
+    () => (location?.shift ? Shift.findById(idOf(location.shift)).session(session).lean() : null),
+    () => (companyId ? Shift.findOne({ company: companyId, isDefault: true, isActive: true }).session(session).lean() : null),
   ]);
 
   return pickShift({ companyId, employeeShift, locationShift, companyDefault });

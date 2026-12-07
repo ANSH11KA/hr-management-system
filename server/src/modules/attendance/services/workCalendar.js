@@ -144,12 +144,22 @@ export const loadChosenHolidays = async (employeeIds, { from, to, session = null
   return chosen;
 };
 
+// Runs the loaders in parallel, or one after another inside a transaction
+// (its operations can't run in parallel: MongoDB refuses to start it
+// twice).
+const inOrderIfSession = async (session, loaders) => {
+  if (!session) return Promise.all(loaders.map((load) => load()));
+  const results = [];
+  for (const load of loaders) results.push(await load());
+  return results;
+};
+
 // Calendar for a company (or none), location and its state over [from, to].
 //   chosen: the employee's chosen optional holiday ids (Set)
 export const loadCalendar = async ({ companyId = null, state = "", locationId = null, chosen = null, from, to, session = null }) => {
-  const [company, holidays] = await Promise.all([
-    companyId ? Company.findById(companyId).select("workingDays").session(session).lean() : null,
-    loadHolidays({ companyIds: [companyId], from, to, session }),
+  const [company, holidays] = await inOrderIfSession(session, [
+    () => (companyId ? Company.findById(companyId).select("workingDays").session(session).lean() : null),
+    () => loadHolidays({ companyIds: [companyId], from, to, session }),
   ]);
   return makeCalendar({
     workingDays: workingDaysOf(company),
@@ -159,9 +169,9 @@ export const loadCalendar = async ({ companyId = null, state = "", locationId = 
 
 // Calendar for an Employee document (uses ._id, .company and .locationId).
 export const loadEmployeeCalendar = async (employee, { from, to, session = null }) => {
-  const [states, chosen] = await Promise.all([
-    locationStates([employee?.locationId], session),
-    employee?._id ? loadChosenHolidays([employee._id], { from, to, session }) : new Map(),
+  const [states, chosen] = await inOrderIfSession(session, [
+    () => locationStates([employee?.locationId], session),
+    () => (employee?._id ? loadChosenHolidays([employee._id], { from, to, session }) : new Map()),
   ]);
   return loadCalendar({
     companyId: idOf(employee?.company) || null,
