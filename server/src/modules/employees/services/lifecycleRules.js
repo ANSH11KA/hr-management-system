@@ -117,7 +117,8 @@ const ALLOWED_FROM = {
 };
 
 // What an HR action changes. Pure.
-//   employee: { employmentStatus, joiningDate ("YYYY-MM-DD"), employment }
+//   employee: { employmentStatus, joiningDate, originalJoiningDate
+//               ("YYYY-MM-DD" or null), employment }
 //   body: the action and its fields
 // Returns { set, history, userActive, push } where `set` are Employee
 // fields to $set (dotted paths), `history` the entry to push, userActive
@@ -272,6 +273,10 @@ export const planLifecycleAction = ({ employee, body = {}, today, userId = null,
     };
     Object.assign(set, {
       employmentStatus: stage === "probation" ? "probation" : "active",
+      // The first joining date is kept (set at the first rejoin, then
+      // unchanged); joiningDate starts the new stint, and EL credits and
+      // the LOP feed count from it.
+      originalJoiningDate: employee.originalJoiningDate || joiningDate,
       joiningDate: rejoinDate,
       "employment.stage": stage,
       "employment.probationEndDate": probationEndDate,
@@ -302,6 +307,8 @@ export const planLifecycleAction = ({ employee, body = {}, today, userId = null,
 export const lifecycleView = (employee) => ({
   stage: stageOf(employee),
   ...(employee?.employment || {}),
+  joiningDate: employee?.joiningDate || null,
+  originalJoiningDate: employee?.originalJoiningDate || null,
   history: [...(employee?.employment?.history || [])].reverse(),
   actions: LIFECYCLE_ACTIONS.filter((action) => ALLOWED_FROM[action].includes(stageOf(employee))),
 });

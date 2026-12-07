@@ -246,9 +246,18 @@ const employeeSchema = new mongoose.Schema(
       default: "",
     },
 
+    // The current stint's joining date (a rejoin sets it to the rejoining
+    // date; EL credits and LOP count from it).
     joiningDate: {
       type: Date,
       required: true,
+    },
+
+    // The first joining date, set when the employee rejoins (null until
+    // then: joiningDate is the only one).
+    originalJoiningDate: {
+      type: Date,
+      default: null,
     },
 
     manager: {

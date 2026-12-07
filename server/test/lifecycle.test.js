@@ -9,6 +9,7 @@ import {
   planLifecycleAction,
   stageOf,
 } from "../src/modules/employees/services/lifecycleRules.js";
+import { planMonthlyCredits } from "../src/modules/leave/services/leaveRules.js";
 
 const TODAY = "2026-12-10";
 
@@ -184,6 +185,22 @@ describe("rejoin", () => {
     assert.equal(set["employment.lastWorkingDate"], null);
     assert.equal(set["employment.exitType"], null);
     assert.deepEqual([history.action, history.fromStage, history.toStage, history.effectiveDate], ["rejoin", "exited", "probation", "2026-12-01"]);
+  });
+
+  test("the original joining date is kept, and stays the first one after a second rejoin", () => {
+    const body = { action: "rejoin", rejoinDate: TODAY, stage: "confirmed", reason: "Rehired" };
+    assert.equal(plan(exited, body).set.originalJoiningDate, "2024-01-15");
+    const twice = { ...exited, joiningDate: "2025-03-01", originalJoiningDate: "2024-01-15" };
+    assert.equal(plan(twice, body).set.originalJoiningDate, "2024-01-15");
+    const view = lifecycleView({ ...twice, employmentStatus: "active", employment: { stage: "confirmed" } });
+    assert.deepEqual([view.joiningDate, view.originalJoiningDate], ["2025-03-01", "2024-01-15"]);
+  });
+
+  test("EL credits count from the new joining date", () => {
+    // Credited during the first stint: Jan–Jun 2026. Rejoined 1 Dec 2026.
+    const credited = new Set(["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"]);
+    const months = planMonthlyCredits({ joiningDate: "2026-12-01", policyStartDate: "2026-01-01", today: "2026-12-31", creditedMonths: credited });
+    assert.deepEqual(months, ["2026-12"]);
   });
 
   test("straight to confirmed", () => {

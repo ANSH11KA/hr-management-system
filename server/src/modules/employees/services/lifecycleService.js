@@ -16,11 +16,12 @@ const httpError = (statusCode, message) => Object.assign(new Error(message), { s
 
 const isId = (value) => mongoose.isValidObjectId(value) && String(value).length === 24;
 
-const FIELDS = "employmentStatus joiningDate employment user";
+const FIELDS = "employmentStatus joiningDate originalJoiningDate employment user";
 
 const asPlain = (employee) => ({
   ...employee,
   joiningDate: employee.joiningDate ? todayStr(new Date(employee.joiningDate)) : null,
+  originalJoiningDate: employee.originalJoiningDate ? todayStr(new Date(employee.originalJoiningDate)) : null,
 });
 
 // GET /employees/:id/lifecycle

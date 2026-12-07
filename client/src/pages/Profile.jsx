@@ -62,8 +62,12 @@ export default function Profile() {
             <Item icon={ShieldCheck} label="Role" value={user.role === "hr" ? "HR" : user.role === "manager" ? "Manager" : "Employee"} />
             <Item icon={Building2} label="Department" value={employee.department} />
             <Item icon={Briefcase} label="Designation" value={employee.designation} />
-            <Item icon={CalendarDays} label="Joining date"
+            <Item icon={CalendarDays} label={employee.originalJoiningDate ? "Rejoined on" : "Joining date"}
               value={employee.joiningDate && new Date(employee.joiningDate).toLocaleDateString([], { day: "2-digit", month: "long", year: "numeric" })} />
+            {employee.originalJoiningDate && (
+              <Item icon={CalendarDays} label="First joined on"
+                value={new Date(employee.originalJoiningDate).toLocaleDateString([], { day: "2-digit", month: "long", year: "numeric" })} />
+            )}
           </div>
 
           <p className="mt-6 text-sm text-slate-500">To change employment details, please contact HR.</p>
