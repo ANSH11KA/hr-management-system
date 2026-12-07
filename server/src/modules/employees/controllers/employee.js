@@ -3,6 +3,7 @@
 import mongoose from "mongoose";
 import fs from "fs";
 import path from "path";
+import { assertCanDeactivateUser } from "../../users/services/userAccessService.js";
 
 import User from "../../../modules/users/models/User.js";
 import Employee from "../../../modules/employees/models/Employee.js";
@@ -1057,6 +1058,9 @@ export const deactivateEmployee = wrap(async (req, res) => {
       message: "You cannot deactivate your own account.",
     });
   }
+
+  // The last user able to manage roles can't be switched off.
+  await assertCanDeactivateUser(employee.user);
 
   employee.employmentStatus = "inactive";
 

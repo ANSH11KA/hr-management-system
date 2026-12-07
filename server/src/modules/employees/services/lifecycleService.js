@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { assertCanDeactivateUser } from "../../users/services/userAccessService.js";
 
 import Employee from "../models/Employee.js";
 import User from "../../users/models/User.js";
@@ -72,6 +73,8 @@ export const applyLifecycleAction = async (id, body, actingUser) => {
       if (!updated) throw httpError(409, "The employee changed meanwhile. Reload and try again.");
 
       if (userActive !== undefined) {
+        // The last user able to manage roles can't be switched off.
+        if (userActive === false) await assertCanDeactivateUser(employee.user);
         await User.updateOne({ _id: employee.user }, { $set: { isActive: userActive } }, { session });
       }
 

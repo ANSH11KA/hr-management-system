@@ -49,6 +49,7 @@ import { requireAnyPermission, requirePermission } from "../middleware/permissio
 import { POLICY_UPLOAD_DIR } from "../modules/policies/services/policyService.js";
 import { dashboard, workDashboard } from "../modules/dashboard/controllers/dashboard.js";
 import * as roleControllers from "../modules/users/controllers/roles.js";
+import * as userAccessControllers from "../modules/users/controllers/userAccess.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
 
 const r = Router();
@@ -1287,5 +1288,12 @@ r.post("/roles/:id/copy", protect, manageRoles, roleControllers.copyRole);
 r.put("/roles/:id", protect, manageRoles, roleControllers.updateRole);
 r.post("/roles/:id/deactivate", protect, manageRoles, roleControllers.deactivateRole);
 r.post("/roles/:id/activate", protect, manageRoles, roleControllers.activateRole);
+
+// User access: roles, direct grants and denials of one user. Not on
+// yourself; only what you hold; sensitive permissions need a reason.
+const manageUserAccess = requirePermission("user.access.manage");
+r.get("/access/users", protect, manageUserAccess, userAccessControllers.listUsers);
+r.get("/access/users/:id", protect, manageUserAccess, userAccessControllers.getUserAccess);
+r.post("/access/users/:id/changes", protect, manageUserAccess, userAccessControllers.changeUserAccess);
 
 export default r;

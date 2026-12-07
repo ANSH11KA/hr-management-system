@@ -15,6 +15,7 @@ import {
   normaliseClearanceItems,
 } from "../src/modules/employees/services/exitClearanceRules.js";
 import { applyLifecycleAction } from "../src/modules/employees/services/lifecycleService.js";
+import { accessDeps } from "../src/modules/users/services/accessService.js";
 import { normaliseSettings } from "../src/modules/organization/services/companySectionsService.js";
 import Employee from "../src/modules/employees/models/Employee.js";
 import ExitClearance from "../src/modules/employees/models/ExitClearance.js";
@@ -184,6 +185,8 @@ describe("lifecycle with clearance (models stubbed)", () => {
     const close = mock.method(ExitClearance, "updateOne", async () => ({ matchedCount: 0 }));
     const { default: User } = await import("../src/modules/users/models/User.js");
     mock.method(User, "updateOne", async () => ({}));
+    // Not the last role.manage holder (nobody holds it here).
+    mock.method(accessDeps, "holdersOf", async () => []);
 
     const view = await applyLifecycleAction(EMPLOYEE_ID, { action: "exit", clearanceOverride: "Absconding, assets written off" }, HR);
     assert.equal(view.stage, "exited");
