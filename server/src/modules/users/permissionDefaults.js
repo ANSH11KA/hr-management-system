@@ -97,6 +97,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
 
   // Performance
   ["View own performance", "performance.own.read", "performance", "own_read"],
+  ["Submit own self-assessment", "performance.self.submit", "performance", "self_submit"],
   ["View team performance", "performance.team.read", "performance", "team_read"],
   ["Submit team performance", "performance.team.submit", "performance", "team_submit"],
   ["Manage HR performance", "performance.hr.manage", "performance", "hr_manage"],
@@ -187,6 +188,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "announcement.read",
     "policy.read",
     "performance.own.read",
+    "performance.self.submit",
     "performance.team.read",
     "performance.team.submit",
     "dsc.own.manage",
@@ -218,6 +220,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "policy.read",
     "payroll.own.read",
     "performance.own.read",
+    "performance.self.submit",
     "dsc.own.manage",
   ]),
 });

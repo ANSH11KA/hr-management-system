@@ -313,6 +313,13 @@ export const submitHRMonthlyReview = wrap(async (req, res) => {
     });
   }
 
+  // Nobody rates their own record.
+  if (req.employee && String(req.employee._id) === String(targetEmployee._id)) {
+    return res.status(403).json({
+      message: "You can't review, approve or rate your own record.",
+    });
+  }
+
   const review = validateReview(req.body);
 
   if (review.error) {

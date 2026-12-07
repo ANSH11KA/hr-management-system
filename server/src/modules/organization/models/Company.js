@@ -204,6 +204,8 @@ const companySchema = new mongoose.Schema(
     // DAR deadline (daily-reports/services/darRules.js): a DAR for a day is
     // due by this time (IST, "HH:MM") the next day; later is marked late.
     darDeadlineTime: { type: String, trim: true, default: "11:00" },
+    // Performance review cycle (performance/services/performanceRules.js).
+    performanceCycle: { type: String, enum: ["monthly", "quarterly"], default: "monthly" },
     // Set on the first Settings save; until then the section is "not started"
     // even though its fields have defaults.
     settingsSavedAt: { type: Date, default: null },

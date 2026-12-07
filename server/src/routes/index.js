@@ -25,6 +25,7 @@ import * as notification from "../modules/notifications/controllers/notification
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
 import * as performance from "../modules/performance/controllers/performance.js";
+import * as perfCycle from "../modules/performance/controllers/performanceCycle.js";
 import * as teamHelpRequest from "../modules/tasks/controllers/teamHelpRequest.js";
 import * as organization from "../modules/organization/controllers/organization.js";
 import * as companyProfile from "../modules/organization/controllers/companyProfile.js";
@@ -668,73 +669,34 @@ r.patch(
 // PERFORMANCE MANAGEMENT
 // =====================================
 
-// Manager: Get employees assigned to this manager
-r.get(
-  "/performance/manager/team",
-  protect,
-  managerOnly,
-  requireEmployeeProfile,
-  performance.getManagerTeam
-);
+// Legacy single ratings (daily by the manager, monthly by HR): readable;
+// entries stay until the review cycle's client replaces them.
+const perfOwn = requirePermission("performance.own.read");
+const perfTeamRead = requirePermission("performance.team.read");
+const perfTeamSubmit = requirePermission("performance.team.submit");
+const perfHr = requirePermission("performance.hr.manage");
+r.get("/performance/manager/team", protect, perfTeamSubmit, requireEmployeeProfile, performance.getManagerTeam);
+r.post("/performance/manager/daily", protect, perfTeamSubmit, requireEmployeeProfile, performance.submitManagerDailyReview);
+r.get("/performance/manager/team-reviews", protect, perfTeamRead, requireEmployeeProfile, performance.getManagerTeamReviews);
+r.get("/performance/hr/employees", protect, perfHr, performance.getHREmployees);
+r.post("/performance/hr/monthly", protect, perfHr, performance.submitHRMonthlyReview);
+r.get("/performance/hr/monthly", protect, perfHr, performance.getHRMonthlyReviews);
+r.get("/performance/hr/daily", protect, perfHr, performance.getHRDailyReviews);
+r.get("/performance/me", protect, perfOwn, requireEmployeeProfile, performance.getMyPerformance);
 
-// Manager: Submit or update daily employee rating
-r.post(
-  "/performance/manager/daily",
-  protect,
-  managerOnly,
-  requireEmployeeProfile,
-  performance.submitManagerDailyReview
-);
-
-// Manager: View daily ratings given to their team
-r.get(
-  "/performance/manager/team-reviews",
-  protect,
-  managerOnly,
-  requireEmployeeProfile,
-  performance.getManagerTeamReviews
-);
-
-// HR: Get all active employees, including managers
-r.get(
-  "/performance/hr/employees",
-  protect,
-  admin,
-  performance.getHREmployees
-);
-
-// HR: Submit or update monthly employee rating
-r.post(
-  "/performance/hr/monthly",
-  protect,
-  admin,
-  performance.submitHRMonthlyReview
-);
-
-// HR: View monthly performance reviews
-r.get(
-  "/performance/hr/monthly",
-  protect,
-  admin,
-  performance.getHRMonthlyReviews
-);
-
-// HR: View manager daily reviews for a selected month
-r.get(
-  "/performance/hr/daily",
-  protect,
-  admin,
-  performance.getHRDailyReviews
-);
-
-// Employee / Manager: View own performance history
-r.get(
-  "/performance/me",
-  protect,
-  managerOrEmployee,
-  requireEmployeeProfile,
-  performance.getMyPerformance
-);
+// Review cycle (performance/services/performanceRules.js): scope own /
+// team (performance.team.read) / organisation (performance.hr.manage).
+const perfRead = requireAnyPermission("performance.own.read", "performance.team.read", "performance.hr.manage");
+const perfOpen = requireAnyPermission("performance.team.submit", "performance.hr.manage");
+r.get("/performance/reviews", protect, perfRead, perfCycle.listReviews);
+r.post("/performance/reviews", protect, perfOpen, perfCycle.openReview);
+r.post("/performance/reviews/bulk", protect, perfOpen, perfCycle.openReviewsInBulk);
+r.get("/performance/reviews/:id", protect, perfRead, perfCycle.getReview);
+r.patch("/performance/reviews/:id/self", protect, requirePermission("performance.self.submit"), requireEmployeeProfile, perfCycle.saveSelfAssessment);
+r.patch("/performance/reviews/:id/evaluation", protect, perfOpen, perfCycle.saveEvaluation);
+r.patch("/performance/reviews/:id/hr", protect, requireAnyPermission("performance.hr.manage"), perfCycle.hrReview);
+r.patch("/performance/reviews/:id/cancel", protect, perfOpen, perfCycle.cancelReview);
+r.patch("/performance/reviews/:id/plan", protect, perfOpen, perfCycle.updatePlan);
 // =====================================
 // ORGANIZATION — COMPANY MANAGEMENT
 // HR ONLY

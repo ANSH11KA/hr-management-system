@@ -337,6 +337,7 @@ const SETTINGS_FIELDS = [
   "exitClearanceItems",
   "helpRequestAlwaysReview",
   "darDeadlineTime",
+  "performanceCycle",
 ];
 
 const isIndia = (country) => /^(india|in|ind)$/i.test(String(country || "").trim());
@@ -412,6 +413,12 @@ export const normaliseSettings = (body = {}) => {
   if (body.darDeadlineTime !== undefined) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.darDeadlineTime))) errors.darDeadlineTime = "Enter a time as HH:MM, e.g. 11:00.";
     else values.darDeadlineTime = body.darDeadlineTime;
+  }
+
+  // Performance review cycle: only when sent.
+  if (body.performanceCycle !== undefined) {
+    if (!["monthly", "quarterly"].includes(body.performanceCycle)) errors.performanceCycle = "Choose monthly or quarterly.";
+    else values.performanceCycle = body.performanceCycle;
   }
 
   return { errors, values };

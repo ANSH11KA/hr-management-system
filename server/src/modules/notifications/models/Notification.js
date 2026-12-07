@@ -60,6 +60,16 @@ export const DAR_NOTIFICATION_TYPES = Object.freeze([
   "DAR_REVISION_REQUESTED",
 ]);
 
+// Performance reviews (performance/services/performanceNotifications.js).
+export const PERFORMANCE_NOTIFICATION_TYPES = Object.freeze([
+  "PERF_REVIEW_OPENED",
+  "PERF_SELF_SUBMITTED",
+  "PERF_EVALUATED",
+  "PERF_RETURNED",
+  "PERF_COMPLETED",
+  "PERF_CANCELLED",
+]);
+
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
 };
@@ -96,9 +106,15 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES],
       required: true,
       index: true,
+    },
+
+    performanceReview: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PerformanceCycleReview",
+      default: null,
     },
 
     dailyReport: {
