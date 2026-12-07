@@ -28,6 +28,7 @@ import * as salaryStructures from "../modules/payroll/controllers/salaryStructur
 import * as payrollRuns from "../modules/payroll/controllers/payrollRuns.js";
 import * as payrollTds from "../modules/payroll/controllers/payrollTds.js";
 import * as payslips from "../modules/payroll/controllers/payslips.js";
+import * as payrollReports from "../modules/payroll/controllers/payrollReports.js";
 import * as notification from "../modules/notifications/controllers/notification.js";
 import * as announcement from "../modules/announcements/controllers/announcement.js";
 import * as policy from "../modules/policies/controllers/policy.js";
@@ -572,6 +573,14 @@ r.get("/payroll/tds", protect, requirePermission("payroll.manage"), payrollTds.l
 r.post("/payroll/tds/import", protect, requirePermission("payroll.manage"), payrollTds.importCsv);
 r.put("/payroll/tds/:employeeId", protect, requirePermission("payroll.manage"), payrollTds.set);
 r.post("/payroll/tds/:employeeId/use-estimate", protect, requirePermission("payroll.manage"), payrollTds.useEstimate);
+
+// Payroll reports per run (?format=csv): register and statutory summary for
+// payroll and salary viewers; the bank transfer list (full account numbers)
+// for payroll.manage / payroll.approve only, once approved
+const viewPayrollReports = requireAnyPermission("salary.read", "payroll.manage", "payroll.approve");
+r.get("/payroll/runs/:runId/reports/register", protect, viewPayrollReports, payrollReports.register);
+r.get("/payroll/runs/:runId/reports/statutory", protect, viewPayrollReports, payrollReports.statutory);
+r.get("/payroll/runs/:runId/reports/bank-transfer", protect, requireAnyPermission("payroll.manage", "payroll.approve"), payrollReports.bankTransfer);
 
 // Payslips: own (locked runs only); any employee's for payroll viewers
 const viewAnyPayslip = requireAnyPermission("salary.read", "payroll.manage", "payroll.approve");
