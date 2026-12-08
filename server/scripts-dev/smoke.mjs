@@ -176,6 +176,23 @@ for (const [email, how] of Object.entries(demoLogins)) console.log(`${email}: ${
   }
 }
 
+// ---------- Start from a known state ----------
+// Every shared setting the run changes is reset here, not only in the
+// cleanup where it is changed: a run stopped part-way (e.g. inside the
+// approval-chain section) leaves it behind, and the next run's leave checks
+// then fail for no reason in the code. Settings of the companies the run
+// creates (DAR deadline, help-request review, payroll) are set explicitly
+// where each company is created.
+await check("Reset", "leave approval chain cleared (one-step review)", async () => {
+  const r = await call("PUT", "/leave-policy/approval-chain", hr, { chain: [] });
+  return expect(r, 200, (d) => Array.isArray(d.chain) && d.chain.length === 0);
+});
+await check("Reset", "HR (EMP001) has no manager", async () => {
+  await Employee.updateOne({ employeeId: "EMP001" }, { $set: { manager: null } });
+  const hrSelf = await Employee.findOne({ employeeId: "EMP001" }).select("manager").lean();
+  return { pass: Boolean(hrSelf) && !hrSelf.manager, detail: hrSelf ? `manager=${hrSelf.manager}` : "EMP001 not found" };
+});
+
 // ---------- Leave policy: backfill from 2026-04-01 ----------
 await check("Leave policy", "backfill preview (2026-04-01)", async () => {
   const r = await call("POST", "/leave-policy/backfill/preview", hr, { policyStartDate: POLICY_START });
@@ -225,7 +242,10 @@ await check("Company", "save contact section", async () =>
   ));
 await check("Company", "contact validation (bad email) -> 400", async () =>
   expect(await call("PUT", `/organization/companies/${companyId}/contact`, hr, { contactEmail: "not-an-email" }), 400));
-await check("Company", "save settings section", async () =>
+// The run's employees belong to this company, so its DAR deadline (11:00)
+// and help-request review setting (review only across teams) are what the
+// DAR and help-request checks expect; set explicitly, not left to defaults.
+await check("Company", "save settings section (DAR deadline 11:00, help review across teams only)", async () =>
   expect(
     await call("PUT", `/organization/companies/${companyId}/settings`, hr, {
       country: "India",
@@ -235,9 +255,16 @@ await check("Company", "save settings section", async () =>
       dateFormat: "DD/MM/YYYY",
       language: "en",
       workingDays: [1, 2, 3, 4, 5, 6],
+      darDeadlineTime: "11:00",
+      helpRequestAlwaysReview: false,
     }),
     200
   ));
+await check("Reset", "company DAR deadline and help-request review as expected", async () => {
+  const r = await call("GET", `/organization/companies/${companyId}`, hr);
+  const c = r.data?.company || {};
+  return { pass: r.status === 200 && c.darDeadlineTime === "11:00" && c.helpRequestAlwaysReview === false, detail: `${r.status} deadline=${c.darDeadlineTime} alwaysReview=${c.helpRequestAlwaysReview}` };
+});
 await check("Company", "save signatories", async () =>
   expect(
     await call("PUT", `/organization/companies/${companyId}/signatories`, hr, {
@@ -2229,6 +2256,13 @@ const grant = async (person, codes) => {
 };
 await grant(prep, ["payroll.manage", "payroll.approve", "salary.manage", "salary.read"]);
 await grant(appr, ["payroll.approve", "salary.read"]);
+// The payroll checks' amounts assume the default settings (calendar-day
+// proration, half-up to the rupee, pay day 1): set them explicitly.
+await check("Reset", "payroll settings of the test company at the defaults", async () => {
+  const r = await call("PUT", `/payroll/settings/${payCo}`, prep.token, { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
+  const s = r.data?.settings || {};
+  return { pass: r.status === 200 && s.prorationBasis === "calendar" && s.rounding?.mode === "half_up" && s.rounding?.step === 100 && s.paymentDay === 1, detail: `${msg(r)} ${JSON.stringify(s)}` };
+});
 // Payees: the Karnataka site; A is in PF and has a bank account, B has neither.
 await Employee.updateMany({ _id: { $in: [payA.id, payB.id] } }, { $set: { locationId: payLoc } });
 await Employee.updateOne(
