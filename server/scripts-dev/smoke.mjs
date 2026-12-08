@@ -1,4 +1,5 @@
-// API smoke test of Company Profile and the Day 4-6 flows, against the dev
+// API smoke test of Company Profile and the Day 4-6 flows (Day 6 payroll
+// included), against the dev
 // database only:
 //
 //   npm run dev          (in another terminal; the API on hrms_dev)
@@ -24,6 +25,12 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import Attendance from "../src/modules/attendance/models/Attendance.js";
 import Policy from "../src/modules/policies/models/Policy.js";
 import Announcement from "../src/modules/announcements/models/Announcement.js";
+import Location from "../src/modules/organization/models/Location.js";
+import Holiday from "../src/modules/attendance/models/Holiday.js";
+import CompanyBankAccount from "../src/modules/organization/models/CompanyBankAccount.js";
+import Permission from "../src/modules/users/models/Permission.js";
+import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
+import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
 import { todayStr } from "../src/shared/utils/time.js";
@@ -169,6 +176,23 @@ for (const [email, how] of Object.entries(demoLogins)) console.log(`${email}: ${
   }
 }
 
+// ---------- Start from a known state ----------
+// Every shared setting the run changes is reset here, not only in the
+// cleanup where it is changed: a run stopped part-way (e.g. inside the
+// approval-chain section) leaves it behind, and the next run's leave checks
+// then fail for no reason in the code. Settings of the companies the run
+// creates (DAR deadline, help-request review, payroll) are set explicitly
+// where each company is created.
+await check("Reset", "leave approval chain cleared (one-step review)", async () => {
+  const r = await call("PUT", "/leave-policy/approval-chain", hr, { chain: [] });
+  return expect(r, 200, (d) => Array.isArray(d.chain) && d.chain.length === 0);
+});
+await check("Reset", "HR (EMP001) has no manager", async () => {
+  await Employee.updateOne({ employeeId: "EMP001" }, { $set: { manager: null } });
+  const hrSelf = await Employee.findOne({ employeeId: "EMP001" }).select("manager").lean();
+  return { pass: Boolean(hrSelf) && !hrSelf.manager, detail: hrSelf ? `manager=${hrSelf.manager}` : "EMP001 not found" };
+});
+
 // ---------- Leave policy: backfill from 2026-04-01 ----------
 await check("Leave policy", "backfill preview (2026-04-01)", async () => {
   const r = await call("POST", "/leave-policy/backfill/preview", hr, { policyStartDate: POLICY_START });
@@ -218,7 +242,10 @@ await check("Company", "save contact section", async () =>
   ));
 await check("Company", "contact validation (bad email) -> 400", async () =>
   expect(await call("PUT", `/organization/companies/${companyId}/contact`, hr, { contactEmail: "not-an-email" }), 400));
-await check("Company", "save settings section", async () =>
+// The run's employees belong to this company, so its DAR deadline (11:00)
+// and help-request review setting (review only across teams) are what the
+// DAR and help-request checks expect; set explicitly, not left to defaults.
+await check("Company", "save settings section (DAR deadline 11:00, help review across teams only)", async () =>
   expect(
     await call("PUT", `/organization/companies/${companyId}/settings`, hr, {
       country: "India",
@@ -228,9 +255,16 @@ await check("Company", "save settings section", async () =>
       dateFormat: "DD/MM/YYYY",
       language: "en",
       workingDays: [1, 2, 3, 4, 5, 6],
+      darDeadlineTime: "11:00",
+      helpRequestAlwaysReview: false,
     }),
     200
   ));
+await check("Reset", "company DAR deadline and help-request review as expected", async () => {
+  const r = await call("GET", `/organization/companies/${companyId}`, hr);
+  const c = r.data?.company || {};
+  return { pass: r.status === 200 && c.darDeadlineTime === "11:00" && c.helpRequestAlwaysReview === false, detail: `${r.status} deadline=${c.darDeadlineTime} alwaysReview=${c.helpRequestAlwaysReview}` };
+});
 await check("Company", "save signatories", async () =>
   expect(
     await call("PUT", `/organization/companies/${companyId}/signatories`, hr, {
@@ -2163,6 +2197,305 @@ await check("Reminders", "each run is recorded with who ran it", async () => {
   const list = await call("GET", "/notifications/jobs", hr);
   const last = (list.data?.jobs || []).find((j) => j.key === "policy-acks")?.lastRuns?.[0];
   return { pass: last?.status === "done" && Boolean(last?.by?.name) && typeof last?.result?.sent === "number", detail: `${last?.status} by ${last?.by?.name}` };
+});
+
+// ====================================================================
+// Day 6 Part 2: payroll
+// ====================================================================
+// A payroll company of its own: a preparer (payroll.manage, payroll.approve,
+// salary.manage, salary.read) and an approver (payroll.approve, salary.read),
+// both fresh users of this run (these permissions are nobody's by default,
+// so hrms_dev's roles are left alone), and two payees in a Karnataka
+// location. The run is for last month.
+const monthShift = (month, delta) => {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
+};
+const PM = monthShift(TODAY.slice(0, 7), -1);
+const R = (rupees) => Math.round(rupees * 100);
+const PM_DAYS = (() => {
+  const [y, m] = PM.split("-").map(Number);
+  return Array.from({ length: new Date(Date.UTC(y, m, 0)).getUTCDate() }, (_, i) => `${PM}-${String(i + 1).padStart(2, "0")}`);
+})();
+
+let payCo;
+await check("Payroll setup", "a payroll company", async () => {
+  const r = await call("POST", "/organization/companies", hr, { name: `Payroll ${RUN} Pvt Ltd`, entityType: "private_limited", workingDays: [1, 2, 3, 4, 5, 6] });
+  payCo = r.data?.company?._id;
+  return expect(r, 201);
+});
+const payLoc = await (async () => {
+  const r = await call("POST", "/organization/locations", hr, { company: payCo, name: `Pay Site ${RUN}`, code: `PS${RUN}`.toUpperCase(), type: "Branch Office" });
+  return r.data?._id || r.data?.location?._id || r.data?.data?._id || null;
+})();
+await Location.updateOne({ _id: payLoc }, { $set: { "address.state": "Karnataka" } });
+const createIn = async (key) => {
+  const r = await call("POST", "/employees", hr, {
+    email: `${key}.${RUN}@demo.com`,
+    role: "employee",
+    employeeId: `${key.toUpperCase()}${RUN}`,
+    department: "Finance",
+    joiningDate: "2025-01-15",
+    personal: { firstName: "Smoke", lastName: key },
+    company: payCo,
+  });
+  if (r.status !== 201) throw new Error(`create ${key}: ${msg(r)}`);
+  const set = await call("POST", `/auth/invite/${r.data.invite?.token}`, null, { password: NEW_PASSWORD });
+  if (set.status !== 200) throw new Error(`invite ${key}: ${msg(set)}`);
+  return { id: r.data.employee._id, code: r.data.employee.employeeId, token: await login(`${key}.${RUN}@demo.com`, false, NEW_PASSWORD) };
+};
+const prep = await createIn("payprep");
+const appr = await createIn("payappr");
+const payA = await createIn("paya");
+const payB = await createIn("payb");
+const grant = async (person, codes) => {
+  const ids = (await Permission.find({ code: { $in: codes } }).select("_id").lean()).map((x) => x._id);
+  if (ids.length !== codes.length) throw new Error(`permissions missing on ${DEV_DB}; run npm run init:permissions`);
+  const user = (await Employee.findById(person.id).select("user").lean()).user;
+  await User.updateOne({ _id: user }, { $addToSet: { directPermissions: { $each: ids } } });
+};
+await grant(prep, ["payroll.manage", "payroll.approve", "salary.manage", "salary.read"]);
+await grant(appr, ["payroll.approve", "salary.read"]);
+// The payroll checks' amounts assume the default settings (calendar-day
+// proration, half-up to the rupee, pay day 1): set them explicitly.
+await check("Reset", "payroll settings of the test company at the defaults", async () => {
+  const r = await call("PUT", `/payroll/settings/${payCo}`, prep.token, { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
+  const s = r.data?.settings || {};
+  return { pass: r.status === 200 && s.prorationBasis === "calendar" && s.rounding?.mode === "half_up" && s.rounding?.step === 100 && s.paymentDay === 1, detail: `${msg(r)} ${JSON.stringify(s)}` };
+});
+// Payees: the Karnataka site; A is in PF and has a bank account, B has neither.
+await Employee.updateMany({ _id: { $in: [payA.id, payB.id] } }, { $set: { locationId: payLoc } });
+await Employee.updateOne(
+  { _id: payA.id },
+  { $set: { "statutory.pfApplicable": true, "statutory.uan": "100200300400", "bank.accountHolderName": "Smoke Paya", "bank.bankName": "HDFC Bank", "bank.ifscCode": "HDFC0000001", "bank.accountNumber": encrypt("50100012344321") } }
+);
+// Last month's attendance: A present every day; B misses one weekday that
+// isn't a holiday anywhere (1 day of LOP).
+const holidayDates = new Set((await Holiday.find({ date: { $gte: PM_DAYS[0], $lte: PM_DAYS.at(-1) } }).select("date").lean()).map((h) => h.date));
+const MISSED = PM_DAYS.find((d) => {
+  const weekday = new Date(`${d}T00:00:00Z`).getUTCDay();
+  return weekday >= 1 && weekday <= 5 && !holidayDates.has(d);
+});
+const present = (employee, date) => ({ employee, date, checkInAt: at(date, "09:30"), checkOutAt: at(date, "18:30"), totalMinutes: 540, workingMinutes: 540, status: "Present" });
+await Attendance.insertMany([...PM_DAYS.map((d) => present(payA.id, d)), ...PM_DAYS.filter((d) => d !== MISSED).map((d) => present(payB.id, d))]);
+record("Payroll setup", `preparer, approver, two payees; ${PM} attendance (B absent ${MISSED})`, Boolean(payCo && payLoc && MISSED), `run ${RUN}`);
+
+await check("Payroll access", "managers and employees can't open payroll, salaries or someone's payslip", async () => {
+  const out = [await call("GET", "/payroll/runs", mgr.token), await call("GET", `/payroll/assignments?companyId=${payCo}`, mgr.token), await call("GET", "/payroll/statutory", emp2.token), await call("GET", "/payroll/companies", emp2.token)];
+  return { pass: out.every((r) => r.status === 403), detail: out.map((r) => r.status).join(" ") };
+});
+
+// ---------- Statutory rules ----------
+await check("Statutory", "a new rule starts Not verified; whoever changed it can't verify it; someone else can", async () => {
+  const kar = ((await call("GET", "/payroll/statutory?kind=PT&state=Karnataka", prep.token)).data?.rules || [])[0];
+  const r = await call("POST", "/payroll/statutory", prep.token, { kind: "PT", state: `Smokeland ${RUN}`, effectiveFrom: "2025-04-01", source: "Smoke test fixture", params: kar?.params });
+  const rule = r.data?.rule;
+  const self = await call("POST", `/payroll/statutory/${rule?._id}/verify`, prep.token, { version: rule?.version });
+  const other = await call("POST", `/payroll/statutory/${rule?._id}/verify`, appr.token, { version: rule?.version });
+  return {
+    pass: r.status === 201 && rule.status === "not_verified" && self.status === 403 && other.status === 200 && other.data.rule.status === "verified",
+    detail: `${msg(r)} | self ${self.status} | other ${msg(other)}`,
+  };
+});
+
+// ---------- Components, structure, salaries ----------
+let templateId;
+await check("Salary setup", "the default components exist; a structure needs Basic and one remainder", async () => {
+  const comps = await call("GET", `/payroll/components/${payCo}`, prep.token);
+  const codes = (comps.data?.components || []).map((c) => c.code);
+  const want = ["BASIC", "HRA", "CONVEYANCE", "SPECIAL", "OTHER_ALLOWANCES", "BONUS", "PF", "ESI", "PT", "LWF", "TDS", "LOP", "OTHER_DEDUCTIONS"];
+  const bad = await call("POST", `/payroll/templates/${payCo}`, prep.token, { name: `No basic ${RUN}`, lines: [{ code: "HRA", calculation: "fixed", amount: R(1000) }] });
+  const r = await call("POST", `/payroll/templates/${payCo}`, prep.token, {
+    name: `Standard ${RUN}`,
+    lines: [
+      { code: "BASIC", calculation: "percent_of_gross", rate: "50" },
+      { code: "HRA", calculation: "percent_of_basic", rate: "40" },
+      { code: "CONVEYANCE", calculation: "fixed", amount: R(1600) },
+      { code: "SPECIAL", calculation: "remainder" },
+    ],
+  });
+  templateId = r.data?.template?._id;
+  return { pass: comps.status === 200 && want.every((c) => codes.includes(c)) && bad.status === 400 && r.status === 201, detail: `${codes.length} codes | ${msg(bad)} | ${msg(r)}` };
+});
+const salaryBody = (person, extra = {}) => ({ employeeId: person.id, templateId, annualCtc: "600000", effectiveFrom: "2025-04-01", reason: "joining", ...extra });
+await check("Salaries", "preview: ₹6,00,000 CTC -> gross ₹48,200, employer PF ₹1,800, est. net ₹46,200 (PF ₹1,800, PT ₹200)", async () => {
+  const r = await call("POST", "/payroll/assignments/preview", prep.token, salaryBody(payA));
+  const b = r.data?.breakdown;
+  return {
+    pass: r.status === 200 && b.gross === R(48200) && b.estimatedNet === R(46200) && b.employer.find((e) => e.code === "EMPLOYER_PF")?.amount === R(1800),
+    detail: `${msg(r)} gross=${b?.gross} net=${b?.estimatedNet}`,
+  };
+});
+await check("Salaries", "nobody sets their own salary", async () => expect(await call("POST", "/payroll/assignments", prep.token, salaryBody(prep)), 403));
+await check("Salaries", "assigned to both payees; Employee.annualCtc kept in step; a revision must start later", async () => {
+  const a = await call("POST", "/payroll/assignments", prep.token, salaryBody(payA));
+  const b = await call("POST", "/payroll/assignments", prep.token, salaryBody(payB, { annualCtc: "480000" }));
+  const early = await call("POST", "/payroll/assignments", prep.token, salaryBody(payA, { reason: "revision" }));
+  const saved = await Employee.findById(payA.id).select("+annualCtc").lean();
+  return { pass: a.status === 201 && b.status === 201 && early.status === 409 && Number(saved.annualCtc) === 600000, detail: `${msg(a)} | ${msg(b)} | ${msg(early)} ctc=${saved?.annualCtc}` };
+});
+await check("Salaries", "salary isn't in the employee list; the employee sees their own", async () => {
+  const list = await call("GET", `/employees?search=${encodeURIComponent(payA.code)}`, hr);
+  const rows = list.data?.items || [];
+  const row = rows.find((e) => e._id === payA.id);
+  const mine = await call("GET", "/payroll/me", payA.token);
+  return {
+    pass: list.status === 200 && Boolean(row) && row.annualCtc === undefined && row.salary === undefined && mine.status === 200 && mine.data?.assignment?.annualCtc === R(600000),
+    detail: `${list.status} row=${Boolean(row)} ctc=${row?.annualCtc} mine=${mine.status} ${mine.data?.assignment?.annualCtc}`,
+  };
+});
+
+// ---------- The run ----------
+let runId;
+const runView = async (token = prep.token) => (await call("GET", `/payroll/runs/${runId}`, token)).data;
+const entryFor = (view, person) => (view?.entries || []).find((e) => String(e.employee) === String(person.id));
+await check("Payroll run", `starting ${PM}; a second run for the month and a future month are refused`, async () => {
+  const r = await call("POST", "/payroll/runs", prep.token, { companyId: payCo, month: PM });
+  runId = r.data?.run?._id;
+  const again = await call("POST", "/payroll/runs", prep.token, { companyId: payCo, month: PM });
+  const future = await call("POST", "/payroll/runs", prep.token, { companyId: payCo, month: monthShift(TODAY.slice(0, 7), 1) });
+  return { pass: r.status === 201 && again.status === 409 && future.status === 400, detail: `${msg(r)} | ${msg(again)} | ${future.status}` };
+});
+await check("Payroll run", "calculate: A ₹48,200 gross, ₹46,200 net; B 1 day LOP, ₹38,466 net; staff without a salary left out", async () => {
+  const r = await call("POST", `/payroll/runs/${runId}/calculate`, prep.token);
+  const view = await runView();
+  const [a, b] = [entryFor(view, payA), entryFor(view, payB)];
+  const left = (view?.run?.excluded || []).map((x) => String(x.employee));
+  return {
+    pass: r.status === 200 && a?.gross === R(48200) && a?.net === R(46200) && b?.days?.lop === 1 && b?.net === R(38466) && left.includes(String(prep.id)) && left.includes(String(appr.id)),
+    detail: `${msg(r)} A=${a?.gross}/${a?.net} B lop=${b?.days?.lop} net=${b?.net} left=${left.length}`,
+  };
+});
+await check("TDS", "₹500 for A recalculates the payslip (net ₹45,700); the estimate is labelled; nobody sets their own", async () => {
+  const set = await call("PUT", `/payroll/tds/${payA.id}`, prep.token, { companyId: payCo, month: PM, amount: "500" });
+  const own = await call("PUT", `/payroll/tds/${prep.id}`, prep.token, { companyId: payCo, month: PM, amount: "1" });
+  const list = await call("GET", `/payroll/tds?companyId=${payCo}&month=${PM}`, prep.token);
+  const rowA = (list.data?.rows || []).find((x) => String(x.employee._id) === String(payA.id));
+  const a = entryFor(await runView(), payA);
+  return {
+    pass: set.status === 200 && own.status === 403 && /^Estimate only/.test(rowA?.estimate?.label || "") && rowA?.tds?.amount === R(500) && a?.net === R(45700),
+    detail: `${msg(set)} own=${own.status} net=${a?.net}`,
+  };
+});
+await check("TDS", "a CSV import with one bad line imports nothing", async () => {
+  const r = await call("POST", "/payroll/tds/import", prep.token, { companyId: payCo, month: PM, csv: `employeeId,amount\n${payB.code},100\nNOPE${RUN},5` });
+  const list = await call("GET", `/payroll/tds?companyId=${payCo}&month=${PM}`, prep.token);
+  const rowB = (list.data?.rows || []).find((x) => String(x.employee._id) === String(payB.id));
+  return { pass: r.status === 400 && Boolean(r.data?.fields?.["line 3"]) && rowB && rowB.tds === null, detail: `${msg(r)} B tds=${JSON.stringify(rowB?.tds)}` };
+});
+await check("One-off lines", "a bonus needs a reason; ₹1,000 bonus -> A's net ₹46,700", async () => {
+  const a = entryFor(await runView(), payA);
+  const url = `/payroll/runs/${runId}/entries/${a?._id}/one-offs`;
+  const bad = await call("POST", url, prep.token, { kind: "bonus", amount: "1000", reason: "" });
+  const r = await call("POST", url, prep.token, { kind: "bonus", amount: "1000", reason: "Festival bonus" });
+  return { pass: bad.status === 400 && r.status === 201 && r.data.entry.result.net === R(46700), detail: `${msg(bad)} | ${msg(r)} net=${r.data?.entry?.result?.net}` };
+});
+await check("Approval", "the bank list waits for approval; submit; the preparer can't approve, the approver can", async () => {
+  const bankEarly = await call("GET", `/payroll/runs/${runId}/reports/bank-transfer`, appr.token);
+  const sub = await call("POST", `/payroll/runs/${runId}/submit`, prep.token);
+  const self = await call("POST", `/payroll/runs/${runId}/approve`, prep.token);
+  const ok = await call("POST", `/payroll/runs/${runId}/approve`, appr.token);
+  const warned = (ok.data?.unverified || []).length === 0 || /Warning/.test(ok.data?.message || "");
+  return {
+    pass: bankEarly.status === 409 && sub.status === 200 && [403, 409].includes(self.status) && ok.status === 200 && ok.data.run.status === "approved" && warned,
+    detail: `bank ${bankEarly.status} | ${msg(sub)} | self ${msg(self)} | ${msg(ok)}`.slice(0, 160),
+  };
+});
+await check("Approval", "after approval TDS and one-off lines can't change", async () => {
+  const tds = await call("PUT", `/payroll/tds/${payA.id}`, prep.token, { companyId: payCo, month: PM, amount: "600" });
+  const a = entryFor(await runView(), payA);
+  const line = await call("POST", `/payroll/runs/${runId}/entries/${a?._id}/one-offs`, prep.token, { kind: "bonus", amount: "1", reason: "late" });
+  return { pass: tds.status === 409 && line.status === 409, detail: `${msg(tds)} | ${msg(line)}` };
+});
+
+// ---------- Reports ----------
+await check("Reports", "register and PF CSVs, statutory summary (PT ₹400); not for employees", async () => {
+  const reg = await rawGet(`/payroll/runs/${runId}/reports/register?format=csv`, appr.token);
+  const pf = await rawGet(`/payroll/runs/${runId}/reports/statutory?format=csv&part=pf`, appr.token);
+  const summary = await call("GET", `/payroll/runs/${runId}/reports/statutory`, appr.token);
+  const asEmp = await call("GET", `/payroll/runs/${runId}/reports/register`, payA.token);
+  return {
+    pass: reg.status === 200 && reg.type.includes("text/csv") && reg.text.includes("Net pay") && reg.text.includes(",46700,") && pf.status === 200 && pf.text.includes("100200300400") && summary.data?.summary?.pt?.totals?.amount === R(400) && asEmp.status === 403,
+    detail: `${reg.status} ${pf.status} pt=${summary.data?.summary?.pt?.totals?.amount} emp=${asEmp.status}`,
+  };
+});
+await check("Bank transfer", "needs an approved, verified salary account", async () =>
+  expect(await call("GET", `/payroll/runs/${runId}/reports/bank-transfer`, appr.token), 409, (d) => /no approved bank account for salary/.test(d?.message || "")));
+// Fixture: the company's salary account (approved and verified).
+await CompanyBankAccount.create({
+  company: payCo,
+  serialNo: `S${RUN}`,
+  holderName: `Payroll ${RUN} Pvt Ltd`,
+  accountNumberEncrypted: encryptSecret("50200099991111"),
+  accountNumberLast4: "1111",
+  accountNumberHash: hashSecret(`50200099991111${RUN}`),
+  ifsc: "HDFC0001234",
+  bankName: "HDFC Bank",
+  purposes: ["salary"],
+  isPrimary: true,
+  approvalStatus: "approved",
+  verificationStatus: "verified",
+});
+await check("Bank transfer", "preview shows the last 4 digits only and leaves B out (no account); the CSV has full numbers and is recorded", async () => {
+  const p = await call("GET", `/payroll/runs/${runId}/reports/bank-transfer`, appr.token);
+  const csv = await rawGet(`/payroll/runs/${runId}/reports/bank-transfer?format=csv`, appr.token);
+  const history = ((await runView(appr.token))?.run?.history || []).map((h) => h.action);
+  return {
+    pass:
+      p.status === 200 &&
+      p.data.rows.length === 1 &&
+      p.data.rows[0].accountLast4 === "4321" &&
+      p.data.rows[0].amount === R(46700) &&
+      !JSON.stringify(p.data).includes("50100012344321") &&
+      p.data.problems.some((x) => x.employeeId === payB.code) &&
+      csv.status === 200 &&
+      csv.text.includes("50100012344321") &&
+      csv.text.includes("50200099991111") &&
+      history.includes("bank_list_exported"),
+    detail: `${msg(p)} rows=${p.data?.rows?.length} problems=${p.data?.problems?.length} csv=${csv.status} ${history.join(",")}`.slice(0, 160),
+  };
+});
+
+// ---------- Locking and payslips ----------
+let slipId;
+await check("Payslips", "nothing for the employee before locking; locking releases one payslip with the PDF", async () => {
+  const before = await call("GET", "/payslips/me", payA.token);
+  const lock = await call("POST", `/payroll/runs/${runId}/lock`, appr.token);
+  const mine = await call("GET", "/payslips/me", payA.token);
+  const slip = mine.data?.payslips?.[0];
+  slipId = slip?._id;
+  const pdf = await rawGet(`/payslips/me/${slipId}/pdf`, payA.token);
+  return {
+    pass: before.data?.payslips?.length === 0 && lock.status === 200 && mine.data.payslips.length === 1 && slip.net === R(46700) && pdf.status === 200 && pdf.type.includes("application/pdf") && pdf.text.startsWith("%PDF-"),
+    detail: `before=${before.data?.payslips?.length} ${msg(lock)} slips=${mine.data?.payslips?.length} pdf=${pdf.status}`,
+  };
+});
+await check("Payslips", "nobody else's: another employee gets 404, an employee without payroll rights 403, the approver 200", async () => {
+  const other = await call("GET", `/payslips/me/${slipId}/pdf`, payB.token);
+  const anyEmp = await call("GET", `/payroll/payslips/${slipId}/pdf`, emp2.token);
+  const anyAppr = await rawGet(`/payroll/payslips/${slipId}/pdf`, appr.token);
+  return { pass: other.status === 404 && anyEmp.status === 403 && anyAppr.status === 200, detail: `${other.status} ${anyEmp.status} ${anyAppr.status}` };
+});
+await check("Payslips", "the employee is notified once, without amounts", async () => {
+  const found = await inboxHas(payA.token, "PAYSLIP_AVAILABLE", "/my-payslips");
+  return { pass: found.length === 1 && !/₹|\d{2},?\d{3}/.test(found[0].message), detail: `found ${found.length}: ${found[0]?.message}` };
+});
+await check("Payroll run", "history: created, calculated, submitted, approved, locked; the payroll team is notified", async () => {
+  const actions = ((await runView(appr.token))?.run?.history || []).map((h) => h.action);
+  const bell = await inboxHas(prep.token, "PAYROLL_PROCESSED", runId);
+  return { pass: ["created", "calculated", "submitted", "approved", "locked"].every((a) => actions.includes(a)) && bell.length === 1, detail: `${actions.join(",")} bell=${bell.length}` };
+});
+
+// ---------- Carry-over ----------
+await check("Carry-over", "HR's manual entry for B's absent day in the locked month is allowed; the locked payslip stays; the next run gets ₹1,334 arrears", async () => {
+  const r = await call("POST", "/attendance/manual-entries", hr, { employee: payB.id, date: MISSED, checkIn: "09:30", checkOut: "18:30", reason: "On site; the device missed it" });
+  const list = await call("GET", `/payroll/carry-overs?companyId=${payCo}`, prep.token);
+  const item = (list.data?.pending || []).find((x) => String(x.employee?._id) === String(payB.id));
+  const b = entryFor(await runView(appr.token), payB);
+  return {
+    pass: r.status === 201 && item?.month === PM && item?.preview?.amount === R(1334) && /^Arrears for/.test(item.preview.label) && b?.net === R(38466),
+    detail: `${msg(r)} carry=${item?.preview?.amount} "${item?.preview?.label}" locked net=${b?.net}`.slice(0, 160),
+  };
 });
 
 // ---------- Report ----------

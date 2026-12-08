@@ -25,10 +25,13 @@ npm run link:roles         # links users to their role's Role document (User.rol
                            # every script that connects runs through src/config/runScript.js (timeouts, "Done. Disconnected.", exit codes)
 npm run migrate:aadhaar    # keep only the last 4 Aadhaar digits (-- --dry-run first)
 node src/scripts/resetPassword.js <email>   # set one user's password on hrms_dev (typed twice, hidden; never printed)
+npm run backup:db          # read-only mongodump of hrms_dev to C:\hrms-backups\<db>-<yyyy-mm-dd-hhmm> (IST)
+                           # prints only the db name, folder and per-collection counts; URI goes in a temp --config file
 
 # PRODUCTION (asks you to type the database name first; see Environment)
 npm run dev:prod                          # the API on the production database
 npm run prod -- src/scripts/<script>.js   # a script on production, e.g. src/scripts/migrateAadhaarLast4.js --dry-run
+npm run prod -- src/scripts/backupDatabase.js   # back up production (read-only) before any production script
 npm run prod -- src/scripts/resetPassword.js <email>          # set one user's password (typed twice, hidden; never printed)
 npm run prod -- src/scripts/resetPassword.js --list-default   # read-only: emails still on the old demo password
 npm run prod -- src/scripts/grantPermission.js <email> <permission> --reason "why"           # direct grant, e.g. dsc.secret.read
