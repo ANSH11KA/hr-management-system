@@ -1,4 +1,8 @@
 // middleware/error.js
+// Error responses carry the request id (requestContext.js adds it); the
+// log gets the stack, the client never does.
+import { logger } from "../shared/utils/logger.js";
+import { logPath } from "./requestContext.js";
 
 // Safe, user-facing messages for upload limits enforced by multer.
 const UPLOAD_ERROR_MESSAGES = {
@@ -47,11 +51,13 @@ export const errorHandler = (err, req, res, next) => {
       message: UPLOAD_ERROR_MESSAGES[err.code] || "Invalid file upload.",
     });
 
-  console.error(err); // log internally, never send the stack to the client
   // Services set statusCode; Express and body-parser set status.
   // Express 5 throws on invalid codes, so anything outside 400-599 becomes 500.
   const status = Number(err.statusCode ?? err.status);
   const code = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
+  // Server-side only: the stack for real errors, a short line for refusals.
+  if (code >= 500) logger.error("Unhandled error", { requestId: req.id, method: req.method, path: logPath(req), userId: req.user?._id ? String(req.user._id) : null, error: err });
+  else logger.debug("Request refused", { requestId: req.id, status: code, message: err.message });
   res.status(code).json({
     message: code < 500 ? err.message : "Server error",
     // Optional per-field messages, e.g. { "tans.1.tan": "..." }.

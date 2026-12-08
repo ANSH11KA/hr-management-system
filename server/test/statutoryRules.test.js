@@ -22,6 +22,7 @@ import {
 import { percentRounded } from "../src/modules/payroll/services/money.js";
 import * as service from "../src/modules/payroll/services/statutoryService.js";
 import StatutoryRule from "../src/modules/payroll/models/StatutoryRule.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const R = (rupees) => Math.round(rupees * 100);
@@ -192,7 +193,7 @@ describe("validation and versions", () => {
   });
 
   test("routes: view with the payroll setup, edit with payroll.manage, verify with manage or approve", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /r\.get\("\/payroll\/statutory", protect, viewPayrollSetup,/);
     assert.match(routes, /r\.put\("\/payroll\/statutory\/:id", protect, requirePermission\("payroll\.manage"\),/);
     assert.match(routes, /r\.post\("\/payroll\/statutory\/:id\/verify", protect, requireAnyPermission\("payroll\.manage", "payroll\.approve"\),/);

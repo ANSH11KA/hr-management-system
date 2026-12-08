@@ -14,6 +14,7 @@
 // block the in-app copy; callers still catch errors as before.
 import Notification from "../models/Notification.js";
 import { categoryOf } from "./notificationCategories.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // Other channels, called with the stored notifications. Replaced by the
 // email channel (emailChannel.js) at start-up and by tests.
@@ -30,7 +31,7 @@ const deliverExternal = async (stored) => {
     try {
       await send(stored);
     } catch (error) {
-      console.error("Notification channel failed:", error.message);
+      logger.error("Notification channel failed", { error: error });
     }
   }
 };

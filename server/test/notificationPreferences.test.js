@@ -8,6 +8,7 @@ import mongoose from "mongoose";
 import NotificationPreference from "../src/modules/notifications/models/NotificationPreference.js";
 import { CATEGORY_KEYS } from "../src/modules/notifications/services/notificationCategories.js";
 import { preferenceChanges, preferenceView, preferencesFor, savePreferences } from "../src/modules/notifications/services/notificationPreferences.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const chain = (value) => {
@@ -62,7 +63,7 @@ describe("preferences", () => {
   });
 
   test("routes: own settings only, behind notification.own.read", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /r\.get\("\/notifications\/preferences", protect, requirePermission\("notification\.own\.read"\)/);
     assert.match(routes, /r\.put\("\/notifications\/preferences", protect, requirePermission\("notification\.own\.read"\)/);
   });

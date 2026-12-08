@@ -12,6 +12,7 @@
 
 import Employee from "../../employees/models/Employee.js";
 import { notify } from "../../notifications/services/notify.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const idOf = (value) => (value ? String(value._id || value) : null);
 
@@ -93,6 +94,6 @@ export const notifyHelpEvent = async (event, request, { actorUser = null, note =
     });
     if (notifications.length) await notify(notifications);
   } catch (error) {
-    console.error(`Help request notification (${event}) failed:`, error);
+    logger.error(`Help request notification (${event}) failed`, { error: error });
   }
 };

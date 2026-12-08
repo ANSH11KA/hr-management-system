@@ -9,6 +9,7 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import Policy from "../src/modules/policies/models/Policy.js";
 import PolicyAcknowledgement from "../src/modules/policies/models/PolicyAcknowledgement.js";
 import * as acks from "../src/modules/policies/services/policyAcknowledgements.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const chain = (value) => {
@@ -119,7 +120,7 @@ describe("notifications on publishing", () => {
   });
 
   test("routes: acknowledging needs an employee profile; the report is HR's", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.ok(routes.includes('r.post("/policies/:id/acknowledge", protect, requirePermission("policy.read"), requireEmployeeProfile, policy.acknowledgePolicy);'));
     assert.ok(routes.includes('r.get("/policies/:id/acknowledgements", protect, managePolicies, policy.acknowledgementReport);'));
   });

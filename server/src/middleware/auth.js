@@ -78,7 +78,8 @@ export const protect = async (req, res, next) => {
 
 // Role-based authorization
 export const authorize = (...allowedRoles) => {
-  return (req, res, next) => {
+  // Named after its roles for the route table (test/routeTable.test.js).
+  return Object.defineProperty((req, res, next) => {
     if (!req.user) {
       return res.status(401).json({
         message: "Authentication required.",
@@ -103,7 +104,7 @@ export const authorize = (...allowedRoles) => {
     }
 
     next();
-  };
+  }, "name", { value: `authorize(${allowedRoles.join(", ")})` });
 };
 
 // Require employee profile

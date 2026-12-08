@@ -10,6 +10,7 @@ import mongoose from "mongoose";
 
 import Notification from "../src/modules/notifications/models/Notification.js";
 import { getNotifications, inboxFilter, markNotificationRead } from "../src/modules/notifications/controllers/notification.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const id = () => new mongoose.Types.ObjectId();
 const same = (a, b) => (a === null || b === null || a === undefined || b === undefined ? a == b : String(a) === String(b));
@@ -141,7 +142,7 @@ describe("inbox filter and routes", () => {
   });
 
   test("every notification route requires a signed-in user and takes no user id from the request", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const routes = routeSource().replace(/\r\n/g, "\n");
     const notificationRoutes = [...routes.matchAll(/r\.(get|post|patch|put)\(\s*"(\/notifications[^"]*)",([^;]*?)\);/g)];
     assert.deepEqual(notificationRoutes.map((match) => `${match[1]} ${match[2]}`), ["get /notifications", "get /notifications/preferences", "put /notifications/preferences", "get /notifications/jobs", "post /notifications/jobs/:job/run", "patch /notifications/:id/read"]);
     for (const match of notificationRoutes) assert.match(match[3], /^\s*protect,/);

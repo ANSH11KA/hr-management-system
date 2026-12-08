@@ -20,6 +20,7 @@ import {
 } from "../src/modules/announcements/services/announcementRules.js";
 import * as service from "../src/modules/announcements/services/announcementService.js";
 import { audienceIncludes, parseAudience } from "../src/shared/utils/audience.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const user = { _id: oid() };
@@ -208,7 +209,7 @@ describe("notifications", () => {
   });
 
   test("routes: reading needs announcement.read; managing needs announcement.manage", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     for (const r of [
       'r.post("/announcements/:id/read", protect, requirePermission("announcement.read"), announcement.markAnnouncementRead);',
       'r.get("/announcements/:id/reads", protect, manageAnnouncements, announcement.announcementReads);',

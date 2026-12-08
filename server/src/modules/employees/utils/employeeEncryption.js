@@ -1,6 +1,7 @@
 ﻿import crypto from "crypto";
 
 import { aadhaarLast4From } from "./aadhaar.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const getEncryptionKey = () => {
   const key = process.env.EMPLOYEE_DATA_KEY;
@@ -78,9 +79,7 @@ export const decrypt = value => {
       decipher.final(),
     ]).toString("utf8");
   } catch {
-    console.error(
-      "Could not decrypt an employee field."
-    );
+    logger.error("Could not decrypt an employee field.");
 
     return "";
   }

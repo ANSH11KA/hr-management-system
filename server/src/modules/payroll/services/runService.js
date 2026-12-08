@@ -32,6 +32,7 @@ import { allowUnverifiedRules } from "./payrollEnv.js";
 import { assignmentOn } from "./assignmentService.js";
 import { payrollLock } from "./payrollLock.js";
 import { approvalCheck, assertApprover, assertRunMonth, assertTransition, normaliseOneOff, paymentDateFor, ruleLabel, ruleSnapshotOf, totalsOf } from "./runRules.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const fail = (statusCode, message, fields) => Object.assign(new Error(message), { statusCode, ...(fields ? { fields } : {}) });
 
@@ -495,7 +496,7 @@ export const lockRun = async (id, user) => {
     try {
       await handler(updated, user);
     } catch (error) {
-      console.error("After-lock step failed:", error.message);
+      logger.error("After-lock step failed", { error: error });
     }
   }
   return updated;

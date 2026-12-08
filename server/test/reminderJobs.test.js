@@ -21,6 +21,7 @@ import {
   taskReminderKind,
 } from "../src/modules/notifications/jobs/reminderRules.js";
 import * as jobs from "../src/modules/notifications/jobs/reminderJobs.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const chain = (value) => {
@@ -172,7 +173,7 @@ describe("jobs", () => {
   });
 
   test("routes: the jobs need notification.jobs.run; nothing schedules them", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.ok(routes.includes('r.get("/notifications/jobs", protect, requirePermission("notification.jobs.run"), notification.reminderJobs);'));
     assert.ok(routes.includes('r.post("/notifications/jobs/:job/run", protect, requirePermission("notification.jobs.run"), notification.runReminderJob);'));
     const app = fs.readFileSync(new URL("../src/app.js", import.meta.url), "utf8");

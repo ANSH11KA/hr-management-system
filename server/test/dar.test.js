@@ -34,6 +34,7 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import { DEFAULT_ROLE_PERMISSIONS } from "../src/modules/users/permissionDefaults.js";
 import { todayStr } from "../src/shared/utils/time.js";
 import { addDays } from "../src/shared/utils/rules.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const id = () => new mongoose.Types.ObjectId();
 
@@ -253,7 +254,7 @@ describe("DAR controller", () => {
   });
 
   test("line-by-line review is gone; older line reviews stay on the report", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.doesNotMatch(routes, /\/reports\/:id\/tasks\/:taskEntryId\/(review|reopen)/);
     // The stored per-line review is still part of each line, so old data reads back.
     assert.ok(DailyReport.schema.path("tasks").schema.path("review.status"));

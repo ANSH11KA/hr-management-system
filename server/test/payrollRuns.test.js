@@ -23,6 +23,7 @@ import Employee from "../src/modules/employees/models/Employee.js";
 import Location from "../src/modules/organization/models/Location.js";
 import Notification from "../src/modules/notifications/models/Notification.js";
 import Permission from "../src/modules/users/models/Permission.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const R = (rupees) => Math.round(rupees * 100);
@@ -305,7 +306,7 @@ describe("approval and locking", () => {
   });
 
   test("routes: prepare with payroll.manage, approve with payroll.approve", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /r\.post\("\/payroll\/runs", protect, requirePermission\("payroll\.manage"\),/);
     assert.match(routes, /r\.post\("\/payroll\/runs\/:id\/calculate", protect, requirePermission\("payroll\.manage"\),/);
     assert.match(routes, /r\.post\("\/payroll\/runs\/:id\/approve", protect, requirePermission\("payroll\.approve"\),/);

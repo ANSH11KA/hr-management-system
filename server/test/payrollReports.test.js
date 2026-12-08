@@ -17,6 +17,7 @@ import PayrollRun from "../src/modules/payroll/models/PayrollRun.js";
 import PayrollEntry from "../src/modules/payroll/models/PayrollEntry.js";
 import Employee from "../src/modules/employees/models/Employee.js";
 import CompanyBankAccount from "../src/modules/organization/models/CompanyBankAccount.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 process.env.COMPANY_DATA_KEY ||= crypto.randomBytes(32).toString("base64");
 process.env.EMPLOYEE_DATA_KEY ||= crypto.randomBytes(32).toString("base64");
@@ -153,7 +154,7 @@ describe("bank transfer list", () => {
   });
 
   test("routes: reports for payroll and salary viewers, the bank list for payroll.manage / payroll.approve", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /const viewPayrollReports = requireAnyPermission\("salary\.read", "payroll\.manage", "payroll\.approve"\);/);
     assert.match(routes, /r\.get\("\/payroll\/runs\/:runId\/reports\/register", protect, viewPayrollReports,/);
     assert.match(routes, /r\.get\("\/payroll\/runs\/:runId\/reports\/statutory", protect, viewPayrollReports,/);

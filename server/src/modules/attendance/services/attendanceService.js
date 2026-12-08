@@ -32,6 +32,7 @@ import {
   shiftSnapshot,
   statusForMinutes,
 } from "./shiftRules.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // =====================================
 // ATTENDANCE POLICY
@@ -326,10 +327,7 @@ export const checkInService = async (employee) => {
 
       notificationCreated = true;
     } catch (notificationError) {
-      console.error(
-        "Late arrival notification creation failed:",
-        notificationError
-      );
+      logger.error("Late arrival notification creation failed", { error: notificationError });
     }
 
     return {

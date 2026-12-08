@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { cleanText } from "./employeeUtils.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,10 +32,7 @@ export const cleanupUploadedFiles = async files => {
         await fs.promises.unlink(file.path);
       } catch (error) {
         if (error.code !== "ENOENT") {
-          console.error(
-            "Could not remove uploaded file:",
-            error.message
-          );
+          logger.error("Could not remove uploaded file", { error: error });
         }
       }
     })
@@ -59,10 +57,7 @@ export const removePrivateFile = async filename => {
     await fs.promises.unlink(filePath);
   } catch (error) {
     if (error.code !== "ENOENT") {
-      console.error(
-        "Could not remove private file:",
-        error.message
-      );
+      logger.error("Could not remove private file", { error: error });
     }
   }
 };

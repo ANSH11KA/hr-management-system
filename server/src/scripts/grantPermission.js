@@ -15,9 +15,17 @@
 // permission still gives it (the output says so).
 // --list reads only: everyone who has the permission and how (direct
 // grant, role), including inactive users and denials.
+//
+// Grants and revokes go through the same rules code as the User access
+// screen (userAccessService.applyAccessChange) and are written to the
+// access audit as a script change, with this computer's account name and
+// the database name. Sensitive permissions need --reason "..." and notify
+// every holder of user.access.manage. The last holder of role.manage
+// can't lose it.
 import "../config/dns.js";
 import "../config/loadEnv.js";
 import mongoose from "mongoose";
+import os from "node:os";
 
 import { runScript } from "../config/runScript.js";
 import User from "../modules/users/models/User.js";
@@ -25,6 +33,7 @@ import Role from "../modules/users/models/Role.js";
 import Permission from "../modules/users/models/Permission.js";
 import { getUserPermissionCodes, legacyRoleDefaults } from "../modules/users/services/permissionService.js";
 import { describeHolders, parseGrantArgs, planGrant } from "../modules/users/services/permissionGrant.js";
+import { applyAccessChange } from "../modules/users/services/userAccessService.js";
 
 const args = parseGrantArgs(process.argv.slice(2));
 if (args.error) {
@@ -55,7 +64,15 @@ const rolesGranting = async (user, permission) => {
   return codes;
 };
 
-const changeOne = async ({ mode, email, code }) => {
+const scriptAccount = () => {
+  try {
+    return os.userInfo().username || "";
+  } catch {
+    return process.env.USERNAME || process.env.USER || "";
+  }
+};
+
+const changeOne = async ({ mode, email, code, reason }) => {
   const permission = await findPermission(code);
   const user = await User.findOne({ email }).select("email name isActive role roles directPermissions deniedPermissions").lean();
   if (!user) throw new Error(`No user with the email ${email}. Nothing was changed.`);
@@ -63,8 +80,13 @@ const changeOne = async ({ mode, email, code }) => {
   const viaRoles = await rolesGranting(user, permission);
   const plan = planGrant({ mode, user, permission, hasThroughRole: viaRoles.length > 0 });
   if (plan.change !== "none") console.log(`${plan.change === "add" ? "Granting" : "Revoking"} ${code} ${plan.change === "add" ? "to" : "from"} ${email}…`);
-  if (plan.change === "add") await User.updateOne({ _id: user._id }, { $addToSet: { directPermissions: permission._id } });
-  if (plan.change === "remove") await User.updateOne({ _id: user._id }, { $pull: { directPermissions: permission._id } });
+  if (plan.change !== "none") {
+    await applyAccessChange(
+      { email, action: plan.change === "add" ? "permission_granted" : "grant_removed", permission: code, reason },
+      { via: "script", scriptAccount: scriptAccount(), database: mongoose.connection.name }
+    );
+    console.log(`Recorded in the access audit (script, ${scriptAccount() || "unknown account"}, ${mongoose.connection.name}).`);
+  }
 
   console.log(plan.message);
   if (plan.warning) console.log(`Note: ${plan.warning}`);

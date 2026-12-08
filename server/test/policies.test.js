@@ -20,6 +20,7 @@ import {
   policyView,
 } from "../src/modules/policies/services/policyRules.js";
 import * as service from "../src/modules/policies/services/policyService.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 const user = { _id: oid() };
@@ -175,7 +176,7 @@ describe("policy service", () => {
   });
 
   test("routes: manage actions need policy.manage; uploads go through the factory", () => {
-    const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+    const routes = routeSource();
     assert.match(routes, /const policyUpload = createUpload\(\{ subdir: POLICY_UPLOAD_DIR, allowedTypes: \["application\/pdf"\]/);
     for (const r of ['r.post("/policies/:id/publish", protect, managePolicies', 'r.post("/policies/:id/versions", protect, managePolicies, policyUpload', 'r.patch("/policies/:id/archive", protect, managePolicies']) {
       assert.ok(routes.includes(r), r);

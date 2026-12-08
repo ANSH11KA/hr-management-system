@@ -7,6 +7,7 @@ import mongoose from "mongoose";
 
 import { companies } from "../src/modules/payroll/controllers/payrollSettings.js";
 import Company from "../src/modules/organization/models/Company.js";
+import { routeSource } from "./helpers/routeSource.js";
 
 afterEach(() => mock.restoreAll());
 
@@ -34,6 +35,6 @@ test("lists only id and name of active companies", async () => {
 });
 
 test("the route needs a payroll or salary permission", () => {
-  const routes = fs.readFileSync(new URL("../src/routes/index.js", import.meta.url), "utf8");
+  const routes = routeSource();
   assert.match(routes, /r\.get\("\/payroll\/companies", protect, viewPayrollSetup, payrollSettings\.companies\);/);
 });

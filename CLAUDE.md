@@ -31,8 +31,9 @@ npm run dev:prod                          # the API on the production database
 npm run prod -- src/scripts/<script>.js   # a script on production, e.g. src/scripts/migrateAadhaarLast4.js --dry-run
 npm run prod -- src/scripts/resetPassword.js <email>          # set one user's password (typed twice, hidden; never printed)
 npm run prod -- src/scripts/resetPassword.js --list-default   # read-only: emails still on the old demo password
-npm run prod -- src/scripts/grantPermission.js <email> <permission>            # direct grant, e.g. dsc.secret.read
-npm run prod -- src/scripts/grantPermission.js --revoke <email> <permission>   # removes the direct grant only
+npm run prod -- src/scripts/grantPermission.js <email> <permission> --reason "why"           # direct grant, e.g. dsc.secret.read
+npm run prod -- src/scripts/grantPermission.js --revoke <email> <permission> --reason "why"  # removes the direct grant only
+                           # --reason is required for sensitive permissions; every grant/revoke is in the access audit
 npm run prod -- src/scripts/grantPermission.js --list <permission>             # read-only: who has it and how
 npm test                   # node --test test/*.test.js (server/test/)
 npm run smoke:dev          # API smoke test (scripts-dev/smoke.mjs) against hrms_dev only; needs npm run dev running; writes test data to hrms_dev
@@ -96,9 +97,10 @@ Every process that connects prints the database name first and refuses to connec
 ## Backend architecture
 
 - `src/app.js`: helmet, CORS allow-list, 100kb JSON limit, rate limit on `/api/auth/login`, mounts everything under `/api`, then `notFound` / `errorHandler`.
-- `src/routes/index.js`: the **single** router file for every endpoint (~1000 lines). Each route is a middleware chain: `protect → authorize(...roles) → requireEmployeeProfile / requireManagerProfile → [upload middleware] → controller`.
+- `src/routes/`: one file per module (`<module>.routes.js`), mounted in order from `src/routes/index.js`; middleware used by several files is in `src/routes/shared.js`. Each route is a middleware chain: `protect → requirePermission("code") → requireEmployeeProfile / requireManagerProfile → [upload middleware] → controller`. `test/routeTable.test.js` compares every route (method, path, middleware chain) with `test/fixtures/routeTable.json`; after an intended route change re-record it with `UPDATE_ROUTE_TABLE=1 node --test test/routeTable.test.js`. Tests that check route declarations read them through `test/helpers/routeSource.js`.
 - `src/modules/<feature>/{controllers,models,services,utils}`: feature-based modules. Controllers are wrapped with `wrap()` from `src/shared/utils/wrap.js` so async errors reach the error handler. Larger features (employees, leave, attendance, tasks, announcements, organization) put business logic in `services/`; others still keep it in controllers.
-- `src/middleware/error.js`: central error mapping (Mongo duplicate key → 409, CastError/ValidationError → 400, etc.). Throw errors with a `.status` < 500 to send their message to the client; 5xx messages are replaced with "Server error".
+- `src/middleware/error.js`: central error mapping (Mongo duplicate key → 409, CastError/ValidationError → 400, etc.). Throw errors with a `.status` < 500 to send their message to the client; 5xx messages are replaced with "Server error". Every error body also carries `requestId`.
+- Logging: `src/shared/utils/logger.js` is the one logger (JSON lines; `LOG_LEVEL` = error/warn/info/debug/silent, `LOG_FORMAT=pretty` for readable lines). It redacts passwords, tokens, salary amounts, Aadhaar, PAN, bank numbers and DSC secrets (list in `test/logger.test.js`). `middleware/requestContext.js` gives each request an id (`X-Request-Id`) and logs method, route path, status, duration and user id. Server code uses `logger`, never `console` (a test enforces it); scripts and `src/config/` still print with console.
 - `src/shared/utils/time.js`: business timezone is **Asia/Kolkata**. Attendance/DAR dates are stored as `YYYY-MM-DD` strings in IST; timestamps are UTC. Use these helpers (`todayStr`, `isValidDateStr`, …) rather than `new Date()` arithmetic.
 - `src/shared/utils/rules.js`, `payrollCalculator.js`: the `RULES` constants (weekly offs, late counts), month/leave-date helpers and missed-day computation, plus payroll math.
 

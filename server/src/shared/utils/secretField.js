@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { logger } from "./logger.js";
 
 // Encryption at rest for sensitive company fields (bank account numbers,
 // signatory PANs). AES-256-GCM, same format as employeeEncryption.js:
@@ -34,7 +35,7 @@ export const decryptSecret = (value) => {
     decipher.setAuthTag(Buffer.from(tagHex, "hex"));
     return Buffer.concat([decipher.update(Buffer.from(dataHex, "hex")), decipher.final()]).toString("utf8");
   } catch {
-    console.error("Could not decrypt a company field.");
+    logger.error("Could not decrypt a company field.");
     return "";
   }
 };

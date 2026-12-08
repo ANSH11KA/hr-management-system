@@ -11,6 +11,7 @@ import { decryptDscSecret, encryptDscSecret } from "../../../shared/utils/dscSec
 import { checkAs } from "../../../shared/validation/fieldRules.js";
 import { isValidDateStr } from "../../../shared/utils/time.js";
 import { writeAudit } from "./companyAuditService.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 // DSCs of the signatories (06 Signatories & DSC):
 //   - rules for the rows the section saves (normaliseDsc, normaliseDscPortals)
@@ -533,7 +534,7 @@ const applyCustody = async ({ dscId, companyId = null, action, actor, employeeId
     });
     if (notifications.length) await notify(notifications);
   } catch (error) {
-    console.error(`DSC notification (${action}) failed:`, error);
+    logger.error(`DSC notification (${action}) failed`, { error: error });
   }
 
   await writeAudit(dsc.company, actor.userId, [

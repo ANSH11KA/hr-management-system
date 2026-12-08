@@ -17,6 +17,7 @@ import { notify } from "../../notifications/services/notify.js";
 import { dateKeyOf, roundDays } from "./leaveRules.js";
 import { getLeaveTypes } from "./leaveTypeService.js";
 import { typeCodeOf } from "./leaveTypeRules.js";
+import { logger } from "../../../shared/utils/logger.js";
 
 const fmtDate = (date) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -113,7 +114,7 @@ export const notifyLeaveEvent = async (event, leave, options = {}) => {
     });
     if (notifications.length) await notify(notifications);
   } catch (error) {
-    console.error(`Leave notification (${event}) failed:`, error);
+    logger.error(`Leave notification (${event}) failed`, { error: error });
   }
 };
 
@@ -159,7 +160,7 @@ export const notifyCompOffMismatches = async (lowered, employeesById) => {
     if (notifications.length) await notify(notifications, { ordered: false });
     return notifications.length;
   } catch (error) {
-    console.error("Comp-off mismatch notification failed:", error);
+    logger.error("Comp-off mismatch notification failed", { error: error });
     return 0;
   }
 };
