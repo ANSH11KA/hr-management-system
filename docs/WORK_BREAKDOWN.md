@@ -43,6 +43,21 @@ One `WorkEntry` document per entry (`server/src/modules/work-breakdown/models/Wo
 - Times: HH:mm, end after start on the same day; not in the future (IST); a DAR entry is on the report's date; a sub-entry lies within its parent entry's time.
 - Totals: each row shows its entries (direct and all levels) and the time of its direct entries; sub-entries split up their parent's time and aren't counted again.
 
+## API
+
+Routes in `server/src/routes/workBreakdown.routes.js`, handlers in `work-breakdown/controllers/workEntries.js`.
+
+| Route | Guard | What |
+|---|---|---|
+| `GET /work-entries?task=ID` or `?report=ID&line=ID` | a task or DAR read permission, then the parent's scope | the entries, totals, what the user may do, and (DAR line linked to a task) the task's entries on the report date |
+| `GET /work-entries/summary?tasks=ID,ID` or `?report=ID` | same | counts and time per task or per report line (tasks the user can't see are left out) |
+| `POST /work-entries` | `work_breakdown.write` | add (body: `task` or `report` + `line`, optional `parentEntry`, fields); answers overlap warnings |
+| `PATCH /work-entries/:id` | `work_breakdown.write` | change one's own entry; a new time must still hold its sub-entries |
+| `DELETE /work-entries/:id?withChildren=1` | `work_breakdown.write` | soft delete; with sub-entries only when confirmed, and only if every entry in the branch is one's own |
+| `PATCH /work-entries/:id/manager-remark` | `work_breakdown.remark` | the manager remark, with who and when |
+
+Anything outside the user's scope answers 404.
+
 ## Permissions
 
 | Code | Meaning | HR | Manager | Employee |
@@ -50,14 +65,23 @@ One `WorkEntry` document per entry (`server/src/modules/work-breakdown/models/Wo
 | `work_breakdown.write` | Add, change and delete own entries | yes | yes | yes |
 | `work_breakdown.remark` | Manager remark on entries in scope | yes | yes | no |
 
+Default role sizes after this: hr 78, manager 43, employee 30.
+
 `npm run init:permissions` is needed on hrms_dev before trying it, and on production at deploy (dry run first).
+
+## Old one-level steps (D1)
+
+- hrms_dev, checked 2026-12-09 through the API as HR: 141 tasks, none with steps.
+- Production: steps could only have been saved between PR #1 (2026-11-28 22:36 IST, the feature) and PR #3 (2026-12-04 16:49 IST, the bug that stopped saving), and only if production ran main then. Not checked.
+- If the save hotfix goes live, new steps will be stored on production until this feature deploys.
+- Proposal: show any old steps read-only under the task ("Earlier steps"), so nothing typed disappears; converting them to entries can follow later if wanted.
 
 ## Parts
 
 | Part | What | Status |
 |---|---|---|
 | A | Model, rules, unit tests | done |
-| B | API, permissions, handler and role tests | |
+| B | API, permissions, handler and role tests | done |
 | C | Tasks page tree | |
 | D | DAR page tree and manager review | |
 | E | Smoke section, browser check on :5175 | needs OK (writes to hrms_dev) |

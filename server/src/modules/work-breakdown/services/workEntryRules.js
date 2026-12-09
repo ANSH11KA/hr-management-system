@@ -141,6 +141,20 @@ export const checkRoom = ({ siblings, total }) => {
   if (total >= LIMITS.maxPerParent) throw fail(400, `At most ${LIMITS.maxPerParent} entries in one breakdown.`);
 };
 
+// Changing an entry's date or times: its direct sub-entries must still
+// fit inside.
+export const assertChildrenFit = (children, entry) => {
+  const outside = children.filter(
+    (child) =>
+      child.date !== entry.date ||
+      toMinutes(child.startTime) < toMinutes(entry.startTime) ||
+      toMinutes(child.endTime) > toMinutes(entry.endTime)
+  );
+  if (outside.length) {
+    throw fail(400, `${outside.length} sub-${outside.length === 1 ? "entry" : "entries"} would fall outside the new time. Change them first.`);
+  }
+};
+
 // Siblings whose time overlaps the candidate's (the screen warns; saving
 // is allowed). Ignores the candidate itself when it has an _id.
 export const overlapping = (siblings, candidate) =>
@@ -214,6 +228,17 @@ export const deletePlan = (entry, entries, { withChildren = false } = {}) => {
     throw fail(409, `This entry has ${below.length} sub-${below.length === 1 ? "entry" : "entries"}. Delete them too, or delete them first.`);
   }
   return [entry._id, ...below.map((other) => other._id)];
+};
+
+// Deleting a branch removes only one's own work: a branch holding an
+// entry someone else added (e.g. a helper's) can't go with it.
+export const assertBranchIsOwn = (branch, { user, employee }) => {
+  const others = branch.filter(
+    (entry) => !sameId(entry.createdBy, user?._id) && !(employee?._id && sameId(entry.createdByEmployee, employee._id))
+  );
+  if (others.length) {
+    throw fail(403, `${others.length} of the sub-entries ${others.length === 1 ? "was" : "were"} added by someone else, so this branch can't be deleted.`);
+  }
 };
 
 // =====================================================
