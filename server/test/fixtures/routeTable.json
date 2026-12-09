@@ -2399,7 +2399,7 @@
   "path": "/organization/business-units",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.business_unit.manage)",
    "modules/organization/controllers/businessUnit.js#createBusinessUnit"
   ]
  },
@@ -2408,7 +2408,7 @@
   "path": "/organization/business-units",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.business_unit.manage)",
    "modules/organization/controllers/businessUnit.js#listBusinessUnits"
   ]
  },
@@ -2417,7 +2417,7 @@
   "path": "/organization/business-units/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.business_unit.manage)",
    "modules/organization/controllers/businessUnit.js#getBusinessUnit"
   ]
  },
@@ -2426,7 +2426,7 @@
   "path": "/organization/business-units/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.business_unit.manage)",
    "modules/organization/controllers/businessUnit.js#updateBusinessUnit"
   ]
  },
@@ -2435,7 +2435,7 @@
   "path": "/organization/business-units/:id/status",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.business_unit.manage)",
    "modules/organization/controllers/businessUnit.js#updateBusinessUnitStatus"
   ]
  },
@@ -2444,7 +2444,7 @@
   "path": "/organization/departments",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.department.manage)",
    "modules/organization/controllers/department.js#createDepartment"
   ]
  },
@@ -2453,7 +2453,7 @@
   "path": "/organization/departments",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.department.manage)",
    "modules/organization/controllers/department.js#listDepartments"
   ]
  },
@@ -2462,7 +2462,7 @@
   "path": "/organization/departments/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.department.manage)",
    "modules/organization/controllers/department.js#getDepartment"
   ]
  },
@@ -2471,7 +2471,7 @@
   "path": "/organization/departments/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.department.manage)",
    "modules/organization/controllers/department.js#updateDepartment"
   ]
  },
@@ -2480,7 +2480,7 @@
   "path": "/organization/departments/:id/status",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.department.manage)",
    "modules/organization/controllers/department.js#updateDepartmentStatus"
   ]
  },
@@ -2489,7 +2489,7 @@
   "path": "/organization/designations",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.designation.manage)",
    "modules/organization/controllers/designation.js#createDesignation"
   ]
  },
@@ -2498,7 +2498,7 @@
   "path": "/organization/designations",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.designation.manage)",
    "modules/organization/controllers/designation.js#listDesignations"
   ]
  },
@@ -2507,7 +2507,7 @@
   "path": "/organization/designations/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.designation.manage)",
    "modules/organization/controllers/designation.js#getDesignation"
   ]
  },
@@ -2516,7 +2516,7 @@
   "path": "/organization/designations/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.designation.manage)",
    "modules/organization/controllers/designation.js#updateDesignation"
   ]
  },
@@ -2525,7 +2525,7 @@
   "path": "/organization/designations/:id/status",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.designation.manage)",
    "modules/organization/controllers/designation.js#updateDesignationStatus"
   ]
  },
@@ -2534,7 +2534,7 @@
   "path": "/organization/job-levels",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.job_level.manage)",
    "modules/organization/controllers/jobLevel.js#createJobLevel"
   ]
  },
@@ -2543,7 +2543,7 @@
   "path": "/organization/job-levels",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.job_level.manage)",
    "modules/organization/controllers/jobLevel.js#listJobLevels"
   ]
  },
@@ -2552,7 +2552,7 @@
   "path": "/organization/job-levels/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.job_level.manage)",
    "modules/organization/controllers/jobLevel.js#getJobLevel"
   ]
  },
@@ -2561,7 +2561,7 @@
   "path": "/organization/job-levels/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.job_level.manage)",
    "modules/organization/controllers/jobLevel.js#updateJobLevel"
   ]
  },
@@ -2570,7 +2570,7 @@
   "path": "/organization/job-levels/:id/status",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.job_level.manage)",
    "modules/organization/controllers/jobLevel.js#updateJobLevelStatus"
   ]
  },
@@ -2579,7 +2579,7 @@
   "path": "/organization/locations",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.location.manage)",
    "modules/organization/controllers/location.js#createLocation"
   ]
  },
@@ -2588,7 +2588,7 @@
   "path": "/organization/locations",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.location.manage)",
    "modules/organization/controllers/location.js#listLocations"
   ]
  },
@@ -2597,7 +2597,7 @@
   "path": "/organization/locations/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.location.manage)",
    "modules/organization/controllers/location.js#getLocation"
   ]
  },
@@ -2606,7 +2606,7 @@
   "path": "/organization/locations/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.location.manage)",
    "modules/organization/controllers/location.js#updateLocation"
   ]
  },
@@ -2615,7 +2615,7 @@
   "path": "/organization/locations/:id/status",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
+   "requirePermission(organization.location.manage)",
    "modules/organization/controllers/location.js#updateLocationStatus"
   ]
  },

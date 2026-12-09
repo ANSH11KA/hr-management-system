@@ -1,0 +1,60 @@
+// Every route is guarded by a permission (requirePermission /
+// requireAnyPermission) after protect, apart from the routes listed here
+// on purpose. A new route without a permission check fails this test until
+// it either gets one or is added below with its reason (Day 7 step 1, route
+// inventory; docs/ROUTE_INVENTORY.md).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { PROTECT, isPermissionCheck, routeTable } from "./helpers/routeTable.js";
+
+// No token needed: signing in and the invite link (a one-time token is the
+// credential; rate limited in app.js).
+const PUBLIC = {
+  "POST /auth/login": "employee and HR sign-in",
+  "POST /auth/manager-login": "manager sign-in",
+  "GET /auth/invite/:token": "invite link: shows who the invite is for",
+  "POST /auth/invite/:token": "invite link: sets the first password",
+};
+
+// Any signed-in user, whatever their permissions.
+const SIGNED_IN_ONLY = {
+  "GET /auth/me": "the signed-in user's own account",
+  "GET /leave-types": "leave type names and rules, shown to everyone who can apply or review",
+  "GET /organization/pincode/:pin": "public postal data for address forms",
+  "GET /organization/pincode/:pin/localities": "public postal data for address forms",
+};
+
+const rows = (await routeTable()).filter((r) => r.method !== "USE");
+const id = (r) => `${r.method} ${r.path}`;
+
+test("every signed-in route requires a permission, apart from the listed ones", () => {
+  const withoutPermission = rows
+    .filter((r) => r.chain[0] === PROTECT && !r.chain.some(isPermissionCheck))
+    .map(id)
+    .sort();
+  assert.deepEqual(withoutPermission, Object.keys(SIGNED_IN_ONLY).sort());
+});
+
+test("the public routes are exactly the listed ones", () => {
+  const open = rows.filter((r) => r.chain[0] !== PROTECT).map(id).sort();
+  assert.deepEqual(open, Object.keys(PUBLIC).sort());
+});
+
+test("a permission check always comes after protect", () => {
+  const early = rows.filter((r) => {
+    const permission = r.chain.findIndex(isPermissionCheck);
+    return permission >= 0 && r.chain.indexOf(PROTECT) > permission;
+  });
+  assert.deepEqual(early.map(id), []);
+});
+
+test("no route relies on a role check alone", () => {
+  const roleOnly = rows.filter((r) => r.chain.some((step) => /^authorize\(/.test(step)) && !r.chain.some(isPermissionCheck));
+  assert.deepEqual(roleOnly.map(id), []);
+});
+
+test("the lists name only routes that exist", () => {
+  const all = new Set(rows.map(id));
+  assert.deepEqual([...Object.keys(PUBLIC), ...Object.keys(SIGNED_IN_ONLY)].filter((key) => !all.has(key)), []);
+});

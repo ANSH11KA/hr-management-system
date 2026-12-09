@@ -215,6 +215,13 @@ r.post("/organization/companies/:id/dscs/:dscId/issue", protect, hrOnly, manageC
 r.post("/organization/companies/:id/dscs/:dscId/cancel-issue", protect, hrOnly, manageCompany, companyProfile.cancelDscIssue);
 r.post("/organization/companies/:id/dscs/:dscId/accept-return", protect, hrOnly, manageCompany, companyProfile.acceptDscReturn);
 // My DSCs: the employee accepts or declines an issue, and returns a DSC.
+// Organisation master data: each area has its own permission (HR holds all
+// five by default), so a custom role can be given one of them.
+const manageBusinessUnits = requirePermission("organization.business_unit.manage");
+const manageDepartments = requirePermission("organization.department.manage");
+const manageDesignations = requirePermission("organization.designation.manage");
+const manageJobLevels = requirePermission("organization.job_level.manage");
+const manageLocations = requirePermission("organization.location.manage");
 const ownDscs = requirePermission("dsc.own.manage");
 r.get("/dscs/me", protect, ownDscs, requireEmployeeProfile, companyProfile.myDscs);
 r.post("/dscs/:dscId/accept", protect, ownDscs, requireEmployeeProfile, companyProfile.acceptMyDsc);
@@ -257,35 +264,35 @@ r.get("/organization/companies/:id/audit", protect, hrOnly, manageCompany, compa
 r.post(
   "/organization/business-units",
   protect,
-  hrOnly,
+  manageBusinessUnits,
   businessUnit.createBusinessUnit
 );
 
 r.get(
   "/organization/business-units",
   protect,
-  hrOnly,
+  manageBusinessUnits,
   businessUnit.listBusinessUnits
 );
 
 r.get(
   "/organization/business-units/:id",
   protect,
-  hrOnly,
+  manageBusinessUnits,
   businessUnit.getBusinessUnit
 );
 
 r.put(
   "/organization/business-units/:id",
   protect,
-  hrOnly,
+  manageBusinessUnits,
   businessUnit.updateBusinessUnit
 );
 
 r.patch(
   "/organization/business-units/:id/status",
   protect,
-  hrOnly,
+  manageBusinessUnits,
   businessUnit.updateBusinessUnitStatus
 );
 
@@ -297,35 +304,35 @@ r.patch(
 r.post(
   "/organization/departments",
   protect,
-  hrOnly,
+  manageDepartments,
   department.createDepartment
 );
 
 r.get(
   "/organization/departments",
   protect,
-  hrOnly,
+  manageDepartments,
   department.listDepartments
 );
 
 r.get(
   "/organization/departments/:id",
   protect,
-  hrOnly,
+  manageDepartments,
   department.getDepartment
 );
 
 r.put(
   "/organization/departments/:id",
   protect,
-  hrOnly,
+  manageDepartments,
   department.updateDepartment
 );
 
 r.patch(
   "/organization/departments/:id/status",
   protect,
-  hrOnly,
+  manageDepartments,
   department.updateDepartmentStatus
 );
 
@@ -337,35 +344,35 @@ r.patch(
 r.post(
   "/organization/designations",
   protect,
-  hrOnly,
+  manageDesignations,
   designation.createDesignation
 );
 
 r.get(
   "/organization/designations",
   protect,
-  hrOnly,
+  manageDesignations,
   designation.listDesignations
 );
 
 r.get(
   "/organization/designations/:id",
   protect,
-  hrOnly,
+  manageDesignations,
   designation.getDesignation
 );
 
 r.put(
   "/organization/designations/:id",
   protect,
-  hrOnly,
+  manageDesignations,
   designation.updateDesignation
 );
 
 r.patch(
   "/organization/designations/:id/status",
   protect,
-  hrOnly,
+  manageDesignations,
   designation.updateDesignationStatus
 );
 
@@ -377,35 +384,35 @@ r.patch(
 r.post(
   "/organization/job-levels",
   protect,
-  hrOnly,
+  manageJobLevels,
   jobLevel.createJobLevel
 );
 
 r.get(
   "/organization/job-levels",
   protect,
-  hrOnly,
+  manageJobLevels,
   jobLevel.listJobLevels
 );
 
 r.get(
   "/organization/job-levels/:id",
   protect,
-  hrOnly,
+  manageJobLevels,
   jobLevel.getJobLevel
 );
 
 r.put(
   "/organization/job-levels/:id",
   protect,
-  hrOnly,
+  manageJobLevels,
   jobLevel.updateJobLevel
 );
 
 r.patch(
   "/organization/job-levels/:id/status",
   protect,
-  hrOnly,
+  manageJobLevels,
   jobLevel.updateJobLevelStatus
 );
 // =====================================
@@ -416,35 +423,35 @@ r.patch(
 r.post(
   "/organization/locations",
   protect,
-  hrOnly,
+  manageLocations,
   location.createLocation
 );
 
 r.get(
   "/organization/locations",
   protect,
-  hrOnly,
+  manageLocations,
   location.listLocations
 );
 
 r.get(
   "/organization/locations/:id",
   protect,
-  hrOnly,
+  manageLocations,
   location.getLocation
 );
 
 r.put(
   "/organization/locations/:id",
   protect,
-  hrOnly,
+  manageLocations,
   location.updateLocation
 );
 
 r.patch(
   "/organization/locations/:id/status",
   protect,
-  hrOnly,
+  manageLocations,
   location.updateLocationStatus
 );
 // =====================================
