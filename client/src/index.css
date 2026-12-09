@@ -28,6 +28,33 @@
   --color-accent-hover: #1747b5;
   --color-accent-soft: color-mix(in srgb, var(--color-accent) 10%, #ffffff);
 
+  /* Accent scale, worked out from the one accent (600 = the accent, 700 =
+     its hover). The indigo scale points at it, so every existing indigo-*
+     class follows the accent and the brand colour later (part d). */
+  --color-accent-50: color-mix(in srgb, var(--color-accent) 6%, #ffffff);
+  --color-accent-100: color-mix(in srgb, var(--color-accent) 12%, #ffffff);
+  --color-accent-200: color-mix(in srgb, var(--color-accent) 24%, #ffffff);
+  --color-accent-300: color-mix(in srgb, var(--color-accent) 42%, #ffffff);
+  --color-accent-400: color-mix(in srgb, var(--color-accent) 66%, #ffffff);
+  --color-accent-500: color-mix(in srgb, var(--color-accent) 86%, #ffffff);
+  --color-accent-600: var(--color-accent);
+  --color-accent-700: var(--color-accent-hover);
+  --color-accent-800: color-mix(in srgb, var(--color-accent) 68%, #000000);
+  --color-accent-900: color-mix(in srgb, var(--color-accent) 54%, #000000);
+  --color-accent-950: color-mix(in srgb, var(--color-accent) 38%, #000000);
+
+  --color-indigo-50: var(--color-accent-50);
+  --color-indigo-100: var(--color-accent-100);
+  --color-indigo-200: var(--color-accent-200);
+  --color-indigo-300: var(--color-accent-300);
+  --color-indigo-400: var(--color-accent-400);
+  --color-indigo-500: var(--color-accent-500);
+  --color-indigo-600: var(--color-accent-600);
+  --color-indigo-700: var(--color-accent-700);
+  --color-indigo-800: var(--color-accent-800);
+  --color-indigo-900: var(--color-accent-900);
+  --color-indigo-950: var(--color-accent-950);
+
   /* Status pairs (background / text). Green = approved, present, done;
      amber = pending, late; red = rejected, absent, error; blue = in
      progress, on leave, info; grey = draft, off, neutral. */
