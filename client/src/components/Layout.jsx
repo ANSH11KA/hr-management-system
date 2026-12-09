@@ -435,7 +435,7 @@ const links = roleNavigation.filter(([path, , requiredPermissions]) => {
           <header className="flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2">
             <div className="min-w-0">
               <p className="truncate text-page-title font-bold text-ink">{activeGroup?.label || current?.[1] || "HRMS"}</p>
-              {current && <p className="truncate text-label text-ink-muted">{current[1]}</p>}
+              {activeGroup && current && <p className="truncate text-label text-ink-muted">{current[1]}</p>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
           {hasInbox && (
