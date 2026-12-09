@@ -43,7 +43,7 @@ describe("rate limit defaults (production values)", () => {
     assert.match(app, /rateLimitSettings\(\)/);
     assert.doesNotMatch(app, /limit:\s*\d+/);
     assert.doesNotMatch(app, /windowMs:\s*\d/);
-    for (const path of ["/api/auth/login", "/api/auth/invite", "/api/organization/companies/:id/dscs/:dscId/reveal"]) assert.ok(app.includes(`"${path}"`), path);
+    for (const path of ["/api/auth/login", "/api/auth/manager-login", "/api/auth/invite", "/api/organization/companies/:id/dscs/:dscId/reveal"]) assert.ok(app.includes(`"${path}"`), path);
   });
 });
 
