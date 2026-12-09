@@ -75,8 +75,9 @@ const limiter = ({ limit, skipSuccessfulRequests }, message) =>
     message: { message: `${message} Please try again in ${limits.windowMinutes} minutes.` },
   });
 
-// Login: failed attempts per IP.
-app.use("/api/auth/login", limiter(limits.login, "Too many login attempts."));
+// Login: failed attempts per IP, one count shared by both sign-in pages
+// (the manager login checks any account's password too).
+app.use(["/api/auth/login", "/api/auth/manager-login"], limiter(limits.login, "Too many login attempts."));
 
 // Invite links: looking up or using a token, per IP.
 app.use("/api/auth/invite", limiter(limits.invite, "Too many attempts."));
