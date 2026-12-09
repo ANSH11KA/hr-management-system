@@ -13,58 +13,14 @@
 //   UPDATE_ROUTE_TABLE=1 node --test test/routeTable.test.js
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { createHash } from "node:crypto";
+
+import { routeTable } from "./helpers/routeTable.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const src = path.join(here, "..", "src");
 const FIXTURE = path.join(here, "fixtures", "routeTable.json");
-
-const jsFiles = (dir) =>
-  readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    return statSync(full).isDirectory() ? jsFiles(full) : name.endsWith(".js") ? [full] : [];
-  });
-
-// function -> "relative/path.js#exportName"
-const exportNames = async () => {
-  const names = new Map();
-  const files = [...jsFiles(path.join(src, "modules")).filter((f) => /[\\/](controllers|middleware)[\\/]/.test(f)), ...jsFiles(path.join(src, "middleware"))];
-  for (const file of files) {
-    const mod = await import(pathToFileURL(file).href);
-    const rel = path.relative(src, file).split(path.sep).join("/");
-    for (const [key, value] of Object.entries(mod)) {
-      if (typeof value === "function" && !names.has(value)) names.set(value, `${rel}#${key}`);
-    }
-  }
-  return names;
-};
-
-export const routeTable = async () => {
-  const { default: router } = await import("../src/routes/index.js");
-  const names = await exportNames();
-  // Inline handlers (written in a route file) by a hash of their source,
-  // which moving them doesn't change.
-  const label = (fn) => names.get(fn) || fn.name || `inline:${createHash("sha1").update(fn.toString().replace(/\s+/g, " ")).digest("hex").slice(0, 10)}`;
-  const rows = [];
-  const walk = (stack) => {
-    for (const layer of stack) {
-      if (layer.route) {
-        for (const method of Object.keys(layer.route.methods)) {
-          rows.push({ method: method.toUpperCase(), path: layer.route.path, chain: layer.route.stack.map((s) => label(s.handle)) });
-        }
-      } else if (layer.handle?.stack) {
-        walk(layer.handle.stack);
-      } else {
-        rows.push({ method: "USE", path: "", chain: [label(layer.handle)] });
-      }
-    }
-  };
-  walk(router.stack);
-  return rows;
-};
 
 const key = (row) => `${row.method} ${row.path} :: ${row.chain.join(" > ")}`;
 
