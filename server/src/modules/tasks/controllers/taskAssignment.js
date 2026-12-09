@@ -645,6 +645,8 @@ if (removedProtectedStep) {
   });
 }
 
+  assignment.breakdown = sanitizedSteps;
+
   assignment.activityHistory.push({
     actor: req.employee._id,
     action: "breakdown_updated",
