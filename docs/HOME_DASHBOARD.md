@@ -1,0 +1,38 @@
+# Home dashboard
+
+The new Home dashboard for HR and managers. Branch `home-dashboard` (from
+`ui-redesign`), worktree `..\hrms-home`. Plan approved 2026-12-09.
+
+## Decisions
+
+- One selected day drives the page (default today). Clicking a calendar day or a bar in "Present each day" selects it.
+- "In office" is hidden until biometric punches exist. "Present each day" is a single-colour bar; the API already returns `office` and `remote` (null for now) so the split can be added without a redesign.
+- Important task: priority High or Urgent, not completed, due that day. Overdue important tasks are counted in the card's hover detail.
+- Managers get the same dashboard for their team (direct and indirect reports). Employees keep today's dashboard until part D (a personal version, no organisation numbers).
+- Today's quick actions and work cards stay below the new layout. Pending approvals and My day keep their existing actions and API calls.
+- Charts are plain SVG and CSS: no chart library, no new dependency.
+
+## API
+
+`server/src/modules/dashboard/services/overview.js` (loaders) and `overviewRules.js` (pure, tested in `test/homeDashboard.test.js`).
+
+| Route | Guard | Returns |
+|---|---|---|
+| `GET /dashboard/overview?date=YYYY-MM-DD` | `dashboard.read`; scope from `attendance.org.read` (organisation) or `attendance.team.read` (team); anyone else 403 | the day's kind (working, weekly off, holiday), counts (expected, present, on time, late, on leave, not checked in), important tasks (due, overdue), present by department, present on the last 7 working days, average hours on the last 6 working days |
+| `GET /dashboard/calendar?month=YYYY-MM[&company=ID]` | same | holidays (HR may pick a company; otherwise the user's), announcements (scheduled ones only for `announcement.manage`), important tasks by due date, present per past day |
+
+- A future day: attendance counts are null; on leave shows approved leave so far.
+- A weekly off or holiday: attendance counts are null, with the day's kind and holiday name.
+- Tasks follow the task read codes (organisation for `task_assignment.org.read`, else the scope's people); none without a task read code.
+- Speed: the scope's employees are loaded once; one query for the day's records, one aggregate grouped by date for both series, one for leave, one for tasks, all in parallel. The organisation view is cached for 60 seconds per date.
+- New indexes: `TaskAssignment { isActive, priority, dueDate }`, `Announcement { status, publishAt }`.
+
+## Parts
+
+| Part | What | Status |
+|---|---|---|
+| A | Endpoints, scope, indexes, tests | done |
+| B | Row 1 number cards, row 2 charts (donut, present each day, departments) | |
+| C | Row 3: month calendar, day list and hours line chart, My day and Pending approvals; the selected day | |
+| E | Speed check on local hrms_perf, smoke checks, browser check | |
+| D | The employee version (last) | |

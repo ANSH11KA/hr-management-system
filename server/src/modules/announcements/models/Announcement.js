@@ -102,6 +102,8 @@ const announcementSchema = new mongoose.Schema(
 );
 
 announcementSchema.index({ status: 1, publishedAt: -1 });
+// Home dashboard calendar: scheduled announcements by publish date.
+announcementSchema.index({ status: 1, publishAt: 1 });
 announcementSchema.index({ status: 1, important: 1, notifiedAt: 1 });
 
 export default mongoose.models.Announcement || mongoose.model("Announcement", announcementSchema);

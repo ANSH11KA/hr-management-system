@@ -386,6 +386,9 @@ taskAssignmentSchema.index({
   dueDate: 1,
 });
 
+// Home dashboard: important tasks by due date (docs/HOME_DASHBOARD.md).
+taskAssignmentSchema.index({ isActive: 1, priority: 1, dueDate: 1 });
+
 taskAssignmentSchema.index({
   assignedBy: 1,
   createdAt: -1,
