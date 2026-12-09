@@ -43,6 +43,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import api, { errMsg } from "../api";
 import StatusBadge from "../components/shared/StatusBadge";
+import { NumberCards, NumberCard } from "../components/shared/NumberCards";
 import AddressFields from "../components/form/AddressFields";
 import EmploymentLifecycle from "../components/employees/EmploymentLifecycle";
 import EmployeeHistory from "../components/employees/EmployeeHistory";
@@ -777,29 +778,9 @@ function SectionHeading({ title, description }) {
   );
 }
 
-function StatCard({ title, value, description, icon: Icon, color }) {
-  const colors = {
-    indigo: "bg-indigo-50 text-indigo-600",
-    emerald: "bg-emerald-50 text-emerald-600",
-    amber: "bg-amber-50 text-amber-600",
-    rose: "bg-rose-50 text-rose-600",
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm font-medium text-slate-500">{title}</p>
-          <h3 className="mt-3 text-3xl font-bold tracking-tight text-slate-900">{value}</h3>
-          <p className="mt-1 text-xs text-slate-400">{description}</p>
-        </div>
-
-        <div className={`rounded-xl p-3 ${colors[color]}`}>
-          <Icon size={22} />
-        </div>
-      </div>
-    </div>
-  );
+// Number card (shared component); the description shows in its detail box.
+function StatCard({ title, value, description, icon }) {
+  return <NumberCard label={title} value={value} detail={description} icon={icon} />;
 }
 
 function Avatar({ name, size = "md" }) {
@@ -2035,7 +2016,7 @@ export default function Employees() {
       </div>
 
       {/* STATISTICS */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <NumberCards label="Employee summary">
         <StatCard
           title="Total employees"
           value={data.total}
@@ -2067,7 +2048,7 @@ export default function Employees() {
           icon={UserMinus}
           color="rose"
         />
-      </div>
+      </NumberCards>
 
       {/* SEARCH AND FILTERS */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

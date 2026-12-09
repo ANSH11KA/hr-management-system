@@ -30,6 +30,7 @@ import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
+import { NumberCards, NumberCard } from "../components/shared/NumberCards";
 import LeaveBalanceCards from "../components/leave/LeaveBalanceCards";
 import LeavePreview from "../components/leave/LeavePreview";
 import { useLeaveTypes } from "../hooks/useLeaveTypes";
@@ -138,47 +139,10 @@ const getInitials = (name) =>
 const getStatus = (status) =>
   String(status || "Pending").toLowerCase();
 
-const SummaryCard = ({
-  label,
-  value,
-  subtitle,
-  icon: Icon,
-  tone,
-}) => {
-  const styles = {
-    indigo: "bg-indigo-50 text-indigo-600 ring-indigo-100",
-    amber: "bg-amber-50 text-amber-600 ring-amber-100",
-    emerald: "bg-emerald-50 text-emerald-600 ring-emerald-100",
-    rose: "bg-rose-50 text-rose-600 ring-rose-100",
-    blue: "bg-blue-50 text-blue-600 ring-blue-100",
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-500">
-            {label}
-          </p>
-
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {value}
-          </p>
-
-          <p className="mt-1 text-xs text-slate-400">
-            {subtitle}
-          </p>
-        </div>
-
-        <span
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 ${styles[tone]}`}
-        >
-          <Icon size={21} />
-        </span>
-      </div>
-    </div>
-  );
-};
+// Number card (shared component); the subtitle shows in its detail box.
+const SummaryCard = ({ label, value, subtitle, icon }) => (
+  <NumberCard label={label} value={value} detail={subtitle} icon={icon} />
+);
 
 const EmptyState = ({ title, description }) => (
   <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-14 text-center">
@@ -777,7 +741,7 @@ export default function Leaves() {
       {/* HR / Manager summary */}
       {reviewer && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <NumberCards label="Leave summary">
             <SummaryCard
               label="Total requests"
               value={stats.total}
@@ -809,7 +773,7 @@ export default function Leaves() {
               icon={XCircle}
               tone="rose"
             />
-          </div>
+          </NumberCards>
 
           {stats.pending > 0 && admin && (
             <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -845,7 +809,7 @@ export default function Leaves() {
       {/* Employee dashboard */}
       {!reviewer && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <NumberCards label="Leave request summary">
             <SummaryCard
               label="Total requests"
               value={stats.total}
@@ -877,7 +841,7 @@ export default function Leaves() {
               icon={XCircle}
               tone="rose"
             />
-          </div>
+          </NumberCards>
 
           {/* Leave balances and policy summary */}
           <LeaveBalanceCards reloadKey={reloadKey} />

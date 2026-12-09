@@ -51,15 +51,15 @@ export default function ChipFilter({
             aria-pressed={pressed}
             disabled={disabled}
             onClick={() => toggle(option.value)}
-            className={`inline-flex h-8 items-center gap-2 rounded-full border px-3 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`inline-flex h-7 items-center gap-1.5 rounded-chip border px-3 text-label font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-60 ${
               pressed
-                ? "border-indigo-300 bg-indigo-50 text-indigo-700"
-                : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-control bg-surface text-ink-label hover:border-control-hover"
             }`}
           >
             {option.label}
             {option.count !== undefined && (
-              <span className={`font-mono text-xs ${pressed ? "text-indigo-500" : "text-slate-400"}`}>
+              <span className={`font-mono text-xs ${pressed ? "text-accent" : "text-ink-muted"}`}>
                 {option.count}
               </span>
             )}

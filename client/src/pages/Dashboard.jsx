@@ -166,7 +166,7 @@ const actions = [
 
         <section>
           <SectionHeader title="Summary" subtitle="Hover a card for details, click it to open the full page." />
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          <div className="number-cards">
             {cards.map(c => <StatCard key={c.label} {...c} />)}
           </div>
         </section>

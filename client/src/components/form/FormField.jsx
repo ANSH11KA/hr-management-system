@@ -94,7 +94,7 @@ const sizeStyle = (layout, field) => {
 const HINT_TONES = {
   ok: { className: "text-tone-ok-fg", Icon: CheckCircle2 },
   warn: { className: "text-tone-warn-fg", Icon: TriangleAlert },
-  error: { className: "text-red-700", Icon: TriangleAlert },
+  error: { className: "font-medium text-error", Icon: TriangleAlert },
 };
 
 const toOption = (option) =>
@@ -220,7 +220,7 @@ export default function FormField({ field, value, onChange, onBlur, error, mark,
 
   const controlClass = `field-control ${mono ? "font-mono" : ""} ${readOnly ? "field-readonly" : ""} ${
     invalid
-      ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+      ? "border-error focus:border-error focus:ring-tone-danger-bg"
       : checking
         ? "border-amber-400 focus:border-amber-500 focus:ring-amber-100"
         : verified
@@ -302,7 +302,7 @@ export default function FormField({ field, value, onChange, onBlur, error, mark,
           rows={field.rows || 4}
           maxLength={field.maxLength}
           placeholder={placeholder}
-          className={`w-full ${readOnly ? "field-readonly" : ""} ${invalid ? "border-red-400" : ""}`}
+          className={`w-full ${readOnly ? "field-readonly" : ""} ${invalid ? "border-error" : ""}`}
           value={value ?? ""}
           onChange={(event) => set(event.target.value)}
         />
@@ -376,7 +376,7 @@ export default function FormField({ field, value, onChange, onBlur, error, mark,
     case "checkbox":
       return (
         <div style={style} className={`${fullWidth ? "col-span-full" : ""} ${className}`}>
-          <label htmlFor={id} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-700">
+          <label htmlFor={id} className="flex min-h-8 cursor-pointer items-center gap-2 text-ui text-ink">
             <input
               {...common}
               type="checkbox"
@@ -393,7 +393,7 @@ export default function FormField({ field, value, onChange, onBlur, error, mark,
             </span>
           </label>
           {message && (
-            <p id={messageId} className={`mt-1 text-xs ${toneStyle?.className || "text-slate-500"}`}>
+            <p id={messageId} className={`mt-1 text-label ${toneStyle?.className || "text-ink-muted"}`}>
               {message}
             </p>
           )}
@@ -443,7 +443,7 @@ export default function FormField({ field, value, onChange, onBlur, error, mark,
       <LabelTag
         id={labelId}
         htmlFor={kind === "chips" ? undefined : id}
-        className="mb-1 flex items-center gap-1 text-sm font-medium text-slate-700"
+        className="mb-1 flex items-center gap-1 text-label font-semibold text-ink-label"
       >
         <span>
           {label}
@@ -458,7 +458,7 @@ export default function FormField({ field, value, onChange, onBlur, error, mark,
         <p
           id={messageId}
           role={error ? "alert" : undefined}
-          className={`mt-1 flex items-start gap-1 text-xs ${toneStyle?.className || "text-slate-500"}`}
+          className={`mt-1 flex items-start gap-1 text-label ${toneStyle?.className || "text-ink-muted"}`}
         >
           {ToneIcon && <ToneIcon size={13} aria-hidden="true" className="mt-px shrink-0" />}
           <span>{message}</span>

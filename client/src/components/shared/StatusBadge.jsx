@@ -1,18 +1,20 @@
 // Existing mappings: unchanged, so current pages render exactly as before.
+// Each maps to a spec status pair (green approved/present, amber
+// pending/late, red rejected/absent, blue on leave, grey off/neutral).
 const styles = {
-  Present: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  Late: "bg-amber-50 text-amber-700 ring-amber-200",
-  "Half Day": "bg-orange-50 text-orange-700 ring-orange-200",
-  Absent: "bg-red-50 text-red-700 ring-red-200",
-  Leave: "bg-sky-50 text-sky-700 ring-sky-200",
-  Pending: "bg-amber-50 text-amber-700 ring-amber-200",
-  Approved: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  Rejected: "bg-red-50 text-red-700 ring-red-200",
-  active: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  probation: "bg-amber-50 text-amber-700 ring-amber-200",
-  inactive: "bg-slate-100 text-slate-600 ring-slate-200",
-  terminated: "bg-red-50 text-red-700 ring-red-200",
-  Cancelled: "bg-slate-100 text-slate-600 ring-slate-200",
+  Present: "badge-ok",
+  Late: "badge-warn",
+  "Half Day": "badge-warn",
+  Absent: "badge-danger",
+  Leave: "badge-info",
+  Pending: "badge-warn",
+  Approved: "badge-ok",
+  Rejected: "badge-danger",
+  active: "badge-ok",
+  probation: "badge-warn",
+  inactive: "badge-neutral",
+  terminated: "badge-danger",
+  Cancelled: "badge-neutral",
 };
 
 // Tone badges (Company Profile spec §2): "badge badge-<tone>" in index.css.
@@ -61,7 +63,7 @@ const humanise = (value) => {
 export default function StatusBadge({ value, label, tone }) {
   if (!tone && styles[value]) {
     return (
-      <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${styles[value]}`}>
+      <span className={`badge capitalize ${styles[value]}`}>
         {label ?? value}
       </span>
     );
@@ -72,7 +74,7 @@ export default function StatusBadge({ value, label, tone }) {
   if (!resolved) {
     // Unknown status, no tone: keep the original neutral fallback.
     return (
-      <span className="inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium capitalize text-slate-600 ring-1 ring-inset ring-slate-200">
+      <span className="badge badge-neutral capitalize">
         {label ?? value}
       </span>
     );

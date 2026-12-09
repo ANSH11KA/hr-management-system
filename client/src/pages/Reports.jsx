@@ -26,6 +26,7 @@ import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import Alert from "../components/shared/Alert";
 import StatusBadge from "../components/shared/StatusBadge";
+import { NumberCards, NumberCard } from "../components/shared/NumberCards";
 import { useSearchParams } from "react-router-dom";
 import DarStatusStrip from "../components/dar/DarStatusStrip";
 import DarSummary from "../components/dar/DarSummary";
@@ -195,47 +196,10 @@ const Section = ({ label, value, icon: Icon }) => (
   </div>
 );
 
-const StatCard = ({
-  title,
-  value,
-  subtitle,
-  icon: Icon,
-  tone = "indigo",
-}) => {
-  const tones = {
-    indigo: "bg-indigo-50 text-indigo-600 ring-indigo-100",
-    blue: "bg-blue-50 text-blue-600 ring-blue-100",
-    amber: "bg-amber-50 text-amber-600 ring-amber-100",
-    emerald: "bg-emerald-50 text-emerald-600 ring-emerald-100",
-    rose: "bg-rose-50 text-rose-600 ring-rose-100",
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-500">
-            {title}
-          </p>
-
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {value}
-          </p>
-
-          <p className="mt-1 text-xs text-slate-400">
-            {subtitle}
-          </p>
-        </div>
-
-        <div
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 ${tones[tone]}`}
-        >
-          <Icon size={21} />
-        </div>
-      </div>
-    </div>
-  );
-};
+// Number card (shared component); the subtitle shows in its detail box.
+const StatCard = ({ title, value, subtitle, icon }) => (
+  <NumberCard label={title} value={value} detail={subtitle} icon={icon} />
+);
 
 const EmptyState = ({
   title,
@@ -984,7 +948,7 @@ export default function Reports() {
       {/* HR / Manager dashboard */}
       {reviewer && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <NumberCards label="Report summary">
             <StatCard
               title="Total reports"
               value={stats.total}
@@ -1016,7 +980,7 @@ export default function Reports() {
               icon={AlertTriangle}
               tone="rose"
             />
-          </div>
+          </NumberCards>
 
           {stats.overdueReviews > 0 && (
             <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">

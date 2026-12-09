@@ -8,25 +8,11 @@ import {
 } from "lucide-react";
 
 import { isOverdue } from "./taskUtils";
+import { NumberCards, NumberCard } from "../shared/NumberCards";
 
-function StatCard({ title, value, icon: Icon, color, description }) {
-  return (
-    <div
-      title={description}
-      className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm"
-    >
-      <div className={`rounded-lg p-2 ${color}`}>
-        <Icon size={16} />
-      </div>
-
-      <div className="min-w-0">
-        <p className="text-xl font-bold leading-none text-slate-800">{value}</p>
-        <p className="mt-1 truncate text-xs font-medium text-slate-500">
-          {title}
-        </p>
-      </div>
-    </div>
-  );
+// Number card (shared component); the description shows in its detail box.
+function StatCard({ title, value, icon, description }) {
+  return <NumberCard label={title} value={value} detail={description} icon={icon} />;
 }
 
 export default function TaskStats({ tasks }) {
@@ -42,7 +28,7 @@ export default function TaskStats({ tasks }) {
   );
 
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+    <NumberCards label="Task summary">
       <StatCard
         title="Total Tasks"
         value={stats.total}
@@ -78,6 +64,6 @@ export default function TaskStats({ tasks }) {
         color="bg-red-100 text-red-700"
         description="Past their due date"
       />
-    </div>
+    </NumberCards>
   );
 }

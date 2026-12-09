@@ -124,27 +124,32 @@
 }
 
 @utility card {
-  @apply rounded-xl border border-slate-200 bg-white shadow-sm;
+  @apply rounded-lg border border-line bg-surface;
 }
 
 @utility btn-primary {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-accent bg-accent text-white hover:border-accent-hover hover:bg-accent-hover;
 }
 
 @utility btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-300 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-control bg-surface text-ink hover:border-control-hover;
 }
 
 @utility btn-danger {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-error bg-error text-white hover:brightness-90;
 }
 
 @utility btn-success {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-tone-ok-fg bg-tone-ok-fg text-white hover:brightness-110;
 }
 
 @utility btn-warning {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-tone-warn-fg bg-tone-warn-fg text-white hover:brightness-110;
+}
+
+/* Small button: add to any btn-*: "btn-secondary btn-sm". */
+@utility btn-sm {
+  @apply h-7 px-2.5 text-label;
 }
 
 /* Form controls: 32px inputs (UI redesign spec), read-only fill. */
@@ -156,9 +161,9 @@
   @apply cursor-default bg-surface-subtle text-ink-muted focus:border-control focus:ring-0;
 }
 
-/* Pill badges, 22px high. Combine: "badge badge-ok". */
+/* Badges, 20px high (spec). Combine: "badge badge-ok". */
 @utility badge {
-  @apply inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium;
+  @apply inline-flex h-5 items-center gap-1 whitespace-nowrap rounded px-[7px] text-label font-semibold;
 }
 
 @utility badge-ok {
@@ -170,7 +175,7 @@
 }
 
 @utility badge-info {
-  @apply bg-indigo-50 text-indigo-700;
+  @apply bg-tone-info-bg text-tone-info-fg;
 }
 
 @utility badge-neutral {
@@ -178,7 +183,57 @@
 }
 
 @utility badge-danger {
-  @apply bg-red-50 text-red-700;
+  @apply bg-tone-danger-bg text-tone-danger-fg;
+}
+
+/* Number cards (components/shared/NumberCards.jsx): one row, never wraps;
+   the detail box opens under the card on hover and keyboard focus, and
+   on the last two cards lines up with the right edge. */
+@layer components {
+  .number-cards {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .number-card-slot {
+    position: relative;
+    min-width: 0;
+  }
+  .number-card {
+    display: block;
+    min-width: 0;
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    background: var(--color-surface);
+    padding: 8px 10px;
+    color: inherit;
+  }
+  .number-card-tip {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    z-index: 6;
+    width: max-content;
+    max-width: 230px;
+    border-radius: 6px;
+    background: var(--color-tooltip-bg);
+    color: var(--color-tooltip-fg);
+    padding: 6px 9px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    white-space: normal;
+  }
+  .number-card:hover .number-card-tip,
+  .number-card:focus .number-card-tip {
+    display: block;
+  }
+  .number-card-slot:nth-last-child(-n + 2) .number-card-tip {
+    left: auto;
+    right: 0;
+  }
 }
 
 @utility page-title {

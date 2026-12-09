@@ -26,7 +26,8 @@ const DAR_LABEL = {
 const DAR_TONE = { approved: "green", submitted: "indigo", revision: "amber", rejected: "red", missing: "red", draft: "amber", due: "sky", not_expected: "violet" };
 const PRIORITY_TONE = { Urgent: "bg-rose-100 text-rose-700", High: "bg-amber-100 text-amber-700", Medium: "bg-sky-100 text-sky-700", Low: "bg-slate-100 text-slate-600" };
 
-const grid = "grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";
+// Number cards: one row, never wraps (UI redesign spec).
+const grid = "number-cards";
 
 function taskRow(task) {
   return (

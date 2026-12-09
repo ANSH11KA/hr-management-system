@@ -27,6 +27,7 @@ import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
+import { NumberCards, NumberCard } from "../components/shared/NumberCards";
 import {
   FullDayRequestForm,
   ManualEntryForm,
@@ -322,53 +323,16 @@ function TimeInfo({ label, value }) {
   );
 }
 
-function SummaryCard({
-  title,
-  value,
-  description,
-  icon: Icon,
-  color = "indigo",
-  loading,
-}) {
-  const colorClasses = {
-    indigo: "bg-indigo-50 text-indigo-600",
-    emerald: "bg-emerald-50 text-emerald-600",
-    amber: "bg-amber-50 text-amber-600",
-    blue: "bg-blue-50 text-blue-600",
-    rose: "bg-rose-50 text-rose-600",
-    orange: "bg-orange-50 text-orange-600",
-  };
-
+// Number card (shared component); the description shows in its detail box.
+function SummaryCard({ title, value, description, icon, loading }) {
   return (
-    <div className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold text-slate-500">
-            {title}
-          </p>
-
-          {loading ? (
-            <div className="mt-3 h-8 w-14 animate-pulse rounded-lg bg-slate-100" />
-          ) : (
-            <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
-              {value ?? 0}
-            </p>
-          )}
-        </div>
-
-        <div
-          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${
-            colorClasses[color] || colorClasses.indigo
-          }`}
-        >
-          <Icon size={23} />
-        </div>
-      </div>
-
-      <p className="mt-4 text-xs text-slate-400">
-        {description}
-      </p>
-    </div>
+    <NumberCard
+      label={title}
+      value={value}
+      detail={description}
+      icon={icon}
+      loading={loading}
+    />
   );
 }
 
@@ -1498,7 +1462,7 @@ export default function Attendance() {
       ====================================== */}
 
       {teamView && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <NumberCards label="Team attendance summary">
 
           <SummaryCard
             title="Total Records"
@@ -1545,7 +1509,7 @@ export default function Attendance() {
             loading={loading}
           />
 
-        </div>
+        </NumberCards>
       )}
 
       {/* ======================================
@@ -1589,7 +1553,7 @@ export default function Attendance() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <NumberCards label="Attendance this month">
 
             {SUMMARY_STATUSES.map(status => {
               const Icon = getStatusIcon(status);
@@ -1615,7 +1579,7 @@ export default function Attendance() {
               );
             })}
 
-          </div>
+          </NumberCards>
         </>
       )}
 
