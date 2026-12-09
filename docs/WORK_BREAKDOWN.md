@@ -1,0 +1,63 @@
+# Work breakdown
+
+Breakdown entries under a task or under a line of a daily report (DAR):
+what was done, when, for how long, who added it, whether anyone helped,
+and remarks by the employee and the manager. Entries nest.
+
+Plan approved 2026-12-09. Branch `work-breakdown` (from `ui-redesign`),
+worktree `..\hrms-work`.
+
+## Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | The one-level steps embedded in a task (`TaskAssignment.breakdown`, branch `tasks-breakdown`) | Replaced by this feature in the screens. The embedded field stays in the model (read-only history). |
+| D2 | Do a task's entries show under the DAR line linked to that task? | Yes, read-only, those dated on the report's date, marked "from the task". Stored once. |
+| D3 | Who adds entries | The owner (the task's assignee or the report's employee) and, on a task, its helpers. Everyone changes and deletes only their own entries. |
+| D4 | When a DAR's entries lock | From Submitted on (the report is editable only in Draft and Revision Required). |
+| D5 | Overlapping times at the same level | Allowed; the screen warns. |
+| D6 | Deleting an entry that has sub-entries | Blocked unless "delete with its sub-entries" is confirmed; then the branch goes. |
+
+## Data
+
+One `WorkEntry` document per entry (`server/src/modules/work-breakdown/models/WorkEntry.js`):
+
+- parent: `parentType` (`task` | `dar_line`), `task`, or `report` + `line`
+- `owner`: the employee the task or report belongs to (scope checks)
+- nesting: `parentEntry`, `depth`, `ancestors` (every entry above, top first)
+- `text`, `date`, `startTime`, `endTime`, `minutes` (from start and end)
+- `helped`, `helpers` (employees), optional `helpRequest` (one of the task's)
+- `employeeRemark`; `managerRemark`, `managerRemarkBy`, `managerRemarkAt`
+- `createdBy`, `createdByEmployee`, `createdAt`, `updatedBy`, `updatedAt`
+- soft delete: `deletedAt`, `deletedBy`
+
+## Rules
+
+`server/src/modules/work-breakdown/services/workEntryRules.js` (pure, tested in `test/workEntryRules.test.js`).
+
+- Read: the parent's read scope (task: `task_assignment.read` / `team.read` / `org.read`; DAR: `dar.own.read` / `team.read` / `org.read`), plus a task's helpers. Anyone else gets 404.
+- Add: `work_breakdown.write`, and the owner or a helper on the task. Edit and delete: only one's own entries.
+- Manager remark: `work_breakdown.remark`, in review scope, never on one's own entry; allowed when locked.
+- Locked: a task while Completed (reopening unlocks); a report from Submitted on.
+- Limits: 5 levels; 50 entries under one row; 500 per task or report line; text 500 characters; remarks 1,000; 10 helpers.
+- Times: HH:mm, end after start on the same day; not in the future (IST); a DAR entry is on the report's date; a sub-entry lies within its parent entry's time.
+- Totals: each row shows its entries (direct and all levels) and the time of its direct entries; sub-entries split up their parent's time and aren't counted again.
+
+## Permissions
+
+| Code | Meaning | HR | Manager | Employee |
+|---|---|---|---|---|
+| `work_breakdown.write` | Add, change and delete own entries | yes | yes | yes |
+| `work_breakdown.remark` | Manager remark on entries in scope | yes | yes | no |
+
+`npm run init:permissions` is needed on hrms_dev before trying it, and on production at deploy (dry run first).
+
+## Parts
+
+| Part | What | Status |
+|---|---|---|
+| A | Model, rules, unit tests | done |
+| B | API, permissions, handler and role tests | |
+| C | Tasks page tree | |
+| D | DAR page tree and manager review | |
+| E | Smoke section, browser check on :5175 | needs OK (writes to hrms_dev) |
