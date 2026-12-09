@@ -56,6 +56,13 @@ const workEntrySchema = new mongoose.Schema(
     updatedBy: { type: ObjectId, ref: "User", default: null },
     updatedAt: { type: Date, default: null },
 
+    // Converted from an old one-level task step (scripts/migrateTaskStepsToWorkEntries.js):
+    // the step's _id and its full original content, so nothing is lost.
+    legacyStep: {
+      type: new mongoose.Schema({ step: { type: ObjectId, required: true }, data: { type: mongoose.Schema.Types.Mixed } }, { _id: false }),
+      default: undefined,
+    },
+
     // Soft delete: the entry stays for history, hidden everywhere.
     deletedAt: { type: Date, default: null },
     deletedBy: { type: ObjectId, ref: "User", default: null },
@@ -67,5 +74,7 @@ workEntrySchema.index({ task: 1, parentEntry: 1, deletedAt: 1 });
 workEntrySchema.index({ report: 1, line: 1, parentEntry: 1, deletedAt: 1 });
 workEntrySchema.index({ owner: 1, date: 1 });
 workEntrySchema.index({ ancestors: 1 });
+// Each old step is converted once.
+workEntrySchema.index({ "legacyStep.step": 1 }, { unique: true, partialFilterExpression: { "legacyStep.step": { $exists: true } } });
 
 export default mongoose.models.WorkEntry || mongoose.model("WorkEntry", workEntrySchema);

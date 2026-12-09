@@ -213,6 +213,8 @@ export const listEntries = wrap(async (req, res) => {
       locked: parent.locked,
     },
     fixedDate: parent.fixedDate,
+    // Old one-level steps already converted to entries (hidden from "Earlier steps").
+    convertedSteps: entries.filter((entry) => entry.legacyStep?.step).map((entry) => String(entry.legacyStep.step)),
     fromTask,
     limits: LIMITS,
   });

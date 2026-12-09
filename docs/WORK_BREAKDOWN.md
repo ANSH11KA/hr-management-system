@@ -85,6 +85,11 @@ Client: `client/src/components/workBreakdown/` (WorkBreakdownTree, WorkEntryRow,
 - Daily report page (/reports): under each line of a saved report, a "Work breakdown" row with an arrow and the line's entries and time. Opened, it shows the line's tree and, for a line linked to a task, that task's entries on the report date (read-only, "From the task"). The owner adds while the report is Draft or Revision Required; managers and HR in scope add manager remarks on each entry, next to the report's review panel.
 - The old "Work breakdown" window (TaskBreakdownModal) is no longer opened; its files stay until the old steps are retired.
 
+## Deploy
+
+1. `init:permissions`, dry run first (hr 78, manager 43, employee 30).
+2. `migrateTaskStepsToWorkEntries.js --dry-run`, then for real: each old one-level task step becomes a top-level entry under its task (title -> what was done; description, status, blocker and old remark -> employee remark; manager remark and its time kept; the full original step kept in `legacyStep`). Converted steps no longer show under "Earlier steps"; skipped ones (no valid date or times, no user account) stay there. Safe to run again. Rules: `services/legacySteps.js`, tests: `test/legacySteps.test.js`.
+
 ## Parts
 
 | Part | What | Status |

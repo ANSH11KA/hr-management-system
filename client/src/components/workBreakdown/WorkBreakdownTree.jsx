@@ -99,6 +99,9 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
     );
   }
 
+  // Old steps converted to entries show as entries, not here.
+  const converted = new Set(data?.convertedSteps || []);
+  const remainingSteps = earlierSteps.filter((step) => !converted.has(String(step._id)));
   const fromTask = data?.fromTask;
   const fromTaskTree = fromTask ? buildTree(fromTask.entries) : null;
   const total = summaryLabel(data?.summary?.root);
@@ -174,7 +177,7 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
         </div>
       )}
 
-      {earlierSteps.length > 0 && <EarlierSteps steps={earlierSteps} />}
+      {remainingSteps.length > 0 && <EarlierSteps steps={remainingSteps} />}
     </div>
   );
 }
