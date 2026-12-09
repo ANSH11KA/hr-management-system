@@ -4,17 +4,17 @@ Breakdown entries under a task or under a line of a daily report (DAR):
 what was done, when, for how long, who added it, whether anyone helped,
 and remarks by the employee and the manager. Entries nest.
 
-Plan approved 2026-12-09. Branch `work-breakdown` (from `ui-redesign`),
+Plan approved 2026-12-09; D1-D6 accepted the same day. Branch `work-breakdown` (from `ui-redesign`),
 worktree `..\hrms-work`.
 
 ## Decisions
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | The one-level steps embedded in a task (`TaskAssignment.breakdown`, branch `tasks-breakdown`) | Replaced by this feature in the screens. The embedded field stays in the model (read-only history). |
+| D1 | The one-level steps embedded in a task (`TaskAssignment.breakdown`, branch `tasks-breakdown`) | Replaced by this feature in the screens. The embedded field stays in the model. Condition: no step a person typed may silently disappear; how existing steps carry over is decided before part C. |
 | D2 | Do a task's entries show under the DAR line linked to that task? | Yes, read-only, those dated on the report's date, marked "from the task". Stored once. |
 | D3 | Who adds entries | The owner (the task's assignee or the report's employee) and, on a task, its helpers. Everyone changes and deletes only their own entries. |
-| D4 | When a DAR's entries lock | From Submitted on (the report is editable only in Draft and Revision Required). |
+| D4 | When a DAR's entries lock | Entries follow the report's own editable state: editable in Draft and Revision Required, read-only otherwise. A revision request makes them editable again (tested). |
 | D5 | Overlapping times at the same level | Allowed; the screen warns. |
 | D6 | Deleting an entry that has sub-entries | Blocked unless "delete with its sub-entries" is confirmed; then the branch goes. |
 

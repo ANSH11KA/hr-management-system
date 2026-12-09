@@ -125,6 +125,31 @@ describe("locks and access", () => {
     for (const overallStatus of ["Submitted", "Approved", "Rejected", "Under Review"]) assert.equal(isLocked({ parentType: "dar_line", report: { overallStatus } }), true);
   });
 
+  test("D4: a report's entries follow its editable state, also back after a revision request", () => {
+    const owner = id();
+    const access = accessTo({ permissions: ["dar.own.read", WRITE], employee: { _id: owner }, parentType: "dar_line", owner, scopeIds: [owner] });
+    const entry = { createdByEmployee: owner };
+    const me = { employee: { _id: owner } };
+    // Draft -> Submitted -> Revision Required (manager) -> Submitted -> Approved
+    const states = [
+      ["Draft", true],
+      ["Submitted", false],
+      ["Revision Required", true],
+      ["Submitted", false],
+      ["Approved", false],
+    ];
+    for (const [overallStatus, editable] of states) {
+      const locked = isLocked({ parentType: "dar_line", report: { overallStatus } });
+      assert.equal(!locked, editable, overallStatus);
+      if (editable) {
+        assert.doesNotThrow(() => assertCanAdd(access, locked), overallStatus);
+        assert.doesNotThrow(() => assertCanChange(access, locked, entry, me), overallStatus);
+      } else {
+        assert.throws(() => assertCanChange(access, locked, entry, me), /read-only/, overallStatus);
+      }
+    }
+  });
+
   const owner = id();
   const helper = id();
   const manager = id();
