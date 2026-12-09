@@ -15,6 +15,7 @@ import { registerEmailChannel } from "./modules/notifications/services/emailChan
 import { logger } from "./shared/utils/logger.js";
 import { listenCallback } from "./config/listen.js";
 import { requestContext } from "./middleware/requestContext.js";
+import { defaultBody, rejectOperatorKeys } from "./middleware/bodyGuard.js";
 
 // Notifications also go by email (log-only unless production SMTP is set).
 registerEmailChannel();
@@ -60,6 +61,7 @@ app.use(
 );
 
 app.use(express.json({ limit: "100kb" }));
+app.use(defaultBody, rejectOperatorKeys);
 
 // Rate limits: production values by default, relaxed only by env in
 // development (config/rateLimits.js).
@@ -75,8 +77,9 @@ const limiter = ({ limit, skipSuccessfulRequests }, message) =>
     message: { message: `${message} Please try again in ${limits.windowMinutes} minutes.` },
   });
 
-// Login: failed attempts per IP.
-app.use("/api/auth/login", limiter(limits.login, "Too many login attempts."));
+// Login: failed attempts per IP, one count shared by both sign-in pages
+// (the manager login checks any account's password too).
+app.use(["/api/auth/login", "/api/auth/manager-login"], limiter(limits.login, "Too many login attempts."));
 
 // Invite links: looking up or using a token, per IP.
 app.use("/api/auth/invite", limiter(limits.invite, "Too many attempts."));

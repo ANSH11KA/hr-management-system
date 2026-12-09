@@ -68,6 +68,10 @@ const userSchema = new mongoose.Schema(
     mustSetPassword: { type: Boolean, default: false },
     inviteTokenHash: { type: String, default: null, select: false },
     inviteExpiresAt: { type: Date, default: null },
+
+    // When the password was last set (invite accepted, reset script).
+    // Sign-in tokens issued before it are refused (middleware/auth.js).
+    passwordChangedAt: { type: Date, default: null },
   },
   {
     timestamps: true,

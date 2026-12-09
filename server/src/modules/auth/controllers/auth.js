@@ -242,7 +242,7 @@ export const acceptInvite = wrap(async (req, res) => {
   const updated = await User.findOneAndUpdate(
     { _id: user._id, inviteTokenHash: hashInviteToken(req.params.token), mustSetPassword: true },
     {
-      $set: { passwordHash: await bcrypt.hash(password, 10), mustSetPassword: false },
+      $set: { passwordHash: await bcrypt.hash(password, 10), mustSetPassword: false, passwordChangedAt: new Date() },
       $unset: { inviteTokenHash: 1, inviteExpiresAt: 1 },
     }
   );
