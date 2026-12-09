@@ -212,6 +212,9 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "performance.team.read",
     "performance.team.submit",
     "dsc.own.manage",
+    // Managers are employees too: their own salary ("My Salary") and
+    // payslips (2026-12-09, user's decision; before, only "My Payslips").
+    "payroll.own.read",
     "payslip.own.read",
   ]),
 

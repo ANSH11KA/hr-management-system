@@ -100,7 +100,10 @@ In exact order, each production command dry run first:
 2. environment variables for Render and Vercel (names only, no values)
 3. new production keys
 4. merge
-5. every migration and init script from all days
+5. every migration and init script from all days, including
+   `init:permissions` on production, dry run first (Day 7 adds
+   `payroll.own.read` to the manager default role: managers get "My
+   Salary")
 6. second HR account
 7. permission grants
 8. cron jobs

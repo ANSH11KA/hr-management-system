@@ -66,7 +66,7 @@ reaching only the public routes.
 | /leaves | 8 | 8 | 4 | 7 | 4 | 4 | 0 |
 | /notifications | 6 | 6 | 6 | 4 | 4 | 4 | 0 |
 | /organization | 72 | 68 | 68 | 2 | 2 | 7 | 0 |
-| /payroll | 50 | 1 | 0 | 0 | 1 | 1 | 0 |
+| /payroll | 50 | 1 | 0 | 1 | 1 | 1 | 0 |
 | /payslips | 2 | 2 | 0 | 2 | 2 | 2 | 0 |
 | /performance | 18 | 18 | 14 | 13 | 4 | 4 | 0 |
 | /policies | 12 | 12 | 11 | 3 | 3 | 3 | 0 |
@@ -438,7 +438,7 @@ for team views, a profile or `leave.org.read`.
 | GET | `/payroll/runs/:runId/reports/bank-transfer` | 403 | 403 | 403 | 403 | 403 | 401 |
 | GET | `/payroll/employees/:employeeId/payslips` | 403 | 403 | 403 | 403 | 403 | 401 |
 | GET | `/payroll/payslips/:entryId/pdf` | 403 | 403 | 403 | 403 | 403 | 401 |
-| GET | `/payroll/me` | ✓ | 403 | 403 | ✓ | ✓ | 401 |
+| GET | `/payroll/me` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
 
 ## /payslips
 

@@ -135,6 +135,11 @@ describe("role matrix", () => {
     assert.deepEqual(passes(persona("employee"), payroll).filter((r) => !own.includes(r)), []);
   });
 
+  test("own salary and payslips: HR, managers and employees with an employee profile", () => {
+    const own = ["GET /payroll/me", "GET /payslips/me", "GET /payslips/me/:entryId/pdf"];
+    for (const key of ["hr", "manager", "employee"]) assert.deepEqual(passes(persona(key), (r) => own.includes(`${r.method} ${r.path}`)).sort(), [...own].sort(), key);
+  });
+
   test("organisation: employees and managers can't change it", () => {
     const write = (r) => r.path.startsWith("/organization/") && r.method !== "GET";
     for (const key of ["manager", "employee"]) assert.deepEqual(passes(persona(key), write), [], key);
