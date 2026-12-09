@@ -13,6 +13,7 @@ import { notFound, errorHandler } from "./middleware/error.js";
 import { dbProfileMiddleware } from "./shared/utils/dbProfiler.js";
 import { registerEmailChannel } from "./modules/notifications/services/emailChannel.js";
 import { logger } from "./shared/utils/logger.js";
+import { listenCallback } from "./config/listen.js";
 import { requestContext } from "./middleware/requestContext.js";
 
 // Notifications also go by email (log-only unless production SMTP is set).
@@ -89,9 +90,8 @@ app.use(errorHandler);
 
 connectDB()
   .then(() => {
-    app.listen(process.env.PORT || 5000, () => {
-      logger.info("API running", { port: Number(process.env.PORT || 5000), logLevel: logger.level() });
-    });
+    const port = Number(process.env.PORT || 5000);
+    app.listen(port, listenCallback(port));
   })
   .catch((err) => {
     logger.error("Database connection failed", { error: err });
