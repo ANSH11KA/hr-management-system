@@ -4,6 +4,9 @@ Scope: make the system ready to deploy. Nothing is deployed and production
 is never touched during Day 7; the deployment itself follows the runbook
 (I) later, run by a person.
 
+Status: paused after step 3 on 2026-12-09 for UI redesign stage 1
+(branch `ui-redesign`). Resumes with step 4 (security review part 2).
+
 ## A. Integration
 
 One continuous story in smoke:dev on hrms_dev:
