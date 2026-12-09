@@ -418,7 +418,7 @@ const links = roleNavigation.filter(([path, , requiredPermissions]) => {
               const active = activeGroup?.key === key;
               return (
                 <Link key={key} to={groupTabs[0][0]} aria-current={active ? "page" : undefined}
-                  className={`flex flex-none flex-col items-center gap-0.5 rounded-lg px-0.5 py-1 text-center text-menu font-semibold transition-colors max-[720px]:min-w-16 ${
+                  className={`flex flex-none flex-col items-center gap-0.5 rounded-lg px-0 py-1 text-center text-menu font-semibold tracking-[-0.02em] transition-colors max-[720px]:min-w-16 ${
                     active ? "bg-accent-soft text-accent" : "text-ink-menu hover:bg-menu-hover"
                   }`}>
                   <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
