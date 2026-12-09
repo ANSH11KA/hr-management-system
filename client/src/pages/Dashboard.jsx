@@ -214,7 +214,6 @@ const actions = [
   </section>
 )}
 
-opus feble-coding
         <section className={`grid gap-4 ${charts.length > 1 ? "xl:grid-cols-2" : ""}`}>
           {charts.map(c => <TrendChart key={c.title} labels={t.dates || []} {...c} />)}
         </section>
