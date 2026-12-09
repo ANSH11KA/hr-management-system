@@ -87,3 +87,19 @@ export const summaryLabel = (summary) => {
 // Today in IST, for the date field's default.
 export const todayIST = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+// One summary request per report, shared by its lines, kept 30 seconds.
+// force: fetch again.
+const reportSummaries = new Map();
+const SUMMARY_TTL_MS = 30_000;
+export const reportSummaryOnce = (reportId, force = false) => {
+  const cached = reportSummaries.get(reportId);
+  if (force || !cached || Date.now() - cached.at > SUMMARY_TTL_MS) {
+    const request = workEntriesApi.reportSummary(reportId).catch((error) => {
+      reportSummaries.delete(reportId);
+      throw error;
+    });
+    reportSummaries.set(reportId, { at: Date.now(), request });
+  }
+  return reportSummaries.get(reportId).request;
+};

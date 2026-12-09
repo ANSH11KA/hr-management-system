@@ -82,6 +82,7 @@ Default role sizes after this: hr 78, manager 43, employee 30.
 Client: `client/src/components/workBreakdown/` (WorkBreakdownTree, WorkEntryRow, WorkEntryForm, EarlierSteps, workBreakdownUtils).
 
 - Tasks page: the arrow on a task card opens its work breakdown. The card's badge shows "N entries · time" (or the number of earlier steps). "Add entry" appears for those who may add; each entry's arrow shows when, who added and changed it, help, both remarks, the actions allowed (Add sub-entry, Edit, Delete, manager remark) and its sub-entries.
+- Daily report page (/reports): under each line of a saved report, a "Work breakdown" row with an arrow and the line's entries and time. Opened, it shows the line's tree and, for a line linked to a task, that task's entries on the report date (read-only, "From the task"). The owner adds while the report is Draft or Revision Required; managers and HR in scope add manager remarks on each entry, next to the report's review panel.
 - The old "Work breakdown" window (TaskBreakdownModal) is no longer opened; its files stay until the old steps are retired.
 
 ## Parts
@@ -91,5 +92,5 @@ Client: `client/src/components/workBreakdown/` (WorkBreakdownTree, WorkEntryRow,
 | A | Model, rules, unit tests | done |
 | B | API, permissions, handler and role tests | done |
 | C | Tasks page tree | done |
-| D | DAR page tree and manager review | |
+| D | DAR page tree and manager review | done |
 | E | Smoke section, browser check on :5175 | needs OK (writes to hrms_dev) |
