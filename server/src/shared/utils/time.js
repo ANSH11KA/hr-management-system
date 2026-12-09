@@ -23,24 +23,27 @@ export const isValidDateStr = value => {
   );
 };
 
+// Formatters are built once: creating an Intl.DateTimeFormat costs far
+// more than using one, and these run once per record in lists.
+const DAY_FORMAT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const TIME_PARTS = new Intl.DateTimeFormat("en-GB", {
+  timeZone: TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 // YYYY-MM-DD in the business timezone.
-export const todayStr = (date = new Date()) => {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-};
+export const todayStr = (date = new Date()) => DAY_FORMAT.format(date);
 
 // Minutes since midnight in the business timezone.
 export const minutesOfDay = (date = new Date()) => {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: TZ,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
+  const parts = TIME_PARTS.formatToParts(date);
 
   const get = type =>
     Number(parts.find(part => part.type === type)?.value);
