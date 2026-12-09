@@ -27,12 +27,18 @@ The new Home dashboard for HR and managers. Branch `home-dashboard` (from
 - Speed: the scope's employees are loaded once; one query for the day's records, one aggregate grouped by date for both series, one for leave, one for tasks, all in parallel. The organisation view is cached for 60 seconds per date.
 - New indexes: `TaskAssignment { isActive, priority, dueDate }`, `Announcement { status, publishAt }`.
 
+## Row 3 notes
+
+- Calendar: Monday first; months can be paged; the selected day's month stays loaded. Holidays are the user's company (HR without a profile: every company); the HR company picker is not built.
+- My day and Pending approvals make no request of their own: they use GET /dashboard and GET /dashboard/work, which the page already loads (WorkDashboard hands its data up through `onData`), and link to the same pages as the cards below.
+- Pending approvals: HR, leave requests waiting for HR; managers, team leave requests, report tasks to review, overdue reviews, open blockers; anyone, performance reviews waiting for their evaluation and help requests waiting for their answer.
+
 ## Parts
 
 | Part | What | Status |
 |---|---|---|
 | A | Endpoints, scope, indexes, tests | done |
-| B | Row 1 number cards, row 2 charts (donut, present each day, departments) | |
-| C | Row 3: month calendar, day list and hours line chart, My day and Pending approvals; the selected day | |
+| B | Row 1 number cards, row 2 charts (donut, present each day, departments) | done (015d9ca) |
+| C | Row 3: month calendar, day list and hours line chart, My day and Pending approvals; the selected day | done; not browser-checked |
 | E | Speed check on local hrms_perf, smoke checks, browser check | |
 | D | The employee version (last) | |

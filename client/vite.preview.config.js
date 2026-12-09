@@ -16,15 +16,19 @@ import base from "./vite.config.js";
 // loads env, so this value wins over client/.env and the shell.
 process.env.VITE_API_URL = "/api";
 
+// Another preview next to the usual one: PREVIEW_PORT=5175 PREVIEW_API=http://localhost:5002
+const port = Number(process.env.PREVIEW_PORT) || 5174;
+const target = process.env.PREVIEW_API || "http://localhost:5000";
+
 export default mergeConfig(
   base,
   defineConfig({
     server: {
-      port: 5174,
+      port,
       strictPort: true,
       proxy: {
         "/api": {
-          target: "http://localhost:5000",
+          target,
           configure: (proxy) => {
             proxy.on("proxyReq", (proxyReq) => proxyReq.removeHeader("origin"));
           },

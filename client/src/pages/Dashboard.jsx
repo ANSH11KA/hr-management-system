@@ -102,6 +102,7 @@ const actions = [
   const [reloadKey, setReloadKey] = useState(0);
   const [calOpen, setCalOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [work, setWork] = useState({ data: null, error: "" });
 
   useEffect(() => {
     let ignore = false;
@@ -151,7 +152,7 @@ const actions = [
     <div className="space-y-5">
     {/* New Home dashboard (docs/HOME_DASHBOARD.md) for HR and managers;
         everything below it is unchanged. Employees keep today's page. */}
-    {who && canSeeHome(user) && <HomeOverview />}
+    {who && canSeeHome(user) && <HomeOverview dashboard={d} work={work.data} workError={work.error} />}
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
       <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
         <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
@@ -177,7 +178,7 @@ const actions = [
           </div>
         </section>
 
-        <WorkDashboard reloadKey={reloadKey} />
+        <WorkDashboard reloadKey={reloadKey} onData={setWork} />
 
 {actions.length > 0 && (
   <section>

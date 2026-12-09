@@ -7,17 +7,38 @@ import HomeCard from "./HomeCard";
 import AttendanceDonut from "./AttendanceDonut";
 import PresentEachDay from "./PresentEachDay";
 import DepartmentBars from "./DepartmentBars";
+import MonthCalendar from "./MonthCalendar";
+import DayList from "./DayList";
+import { dayItems } from "./calendarUtils";
+import HoursLine from "./HoursLine";
+import { MyDay, PendingApprovals } from "./MyDayAndApprovals";
 import { homeApi, longDay, noAttendanceReason, shown, todayIST } from "./homeUtils";
 
 // The Home dashboard for HR (organisation) and managers (their team)
 // (docs/HOME_DASHBOARD.md). One selected day drives every card; default
 // today. "In office" and "Meetings" stay hidden until their data exists.
-export default function HomeOverview({ children }) {
+export default function HomeOverview({ dashboard, work, workError, children }) {
   const [selected, setSelected] = useState(todayIST);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [month, setMonth] = useState(() => todayIST().slice(0, 7));
+  // Loaded months: { "YYYY-MM": { data, error } }. The selected day's
+  // month stays loaded while another month is shown.
+  const [cals, setCals] = useState({});
+  const [calReload, setCalReload] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    homeApi
+      .calendar(month)
+      .then((result) => alive && setCals((all) => ({ ...all, [month]: { data: result, error: "" } })))
+      .catch((err) => alive && setCals((all) => ({ ...all, [month]: { data: null, error: errMsg(err) } })));
+    return () => {
+      alive = false;
+    };
+  }, [month, calReload]);
 
   useEffect(() => {
     let alive = true;
@@ -39,6 +60,7 @@ export default function HomeOverview({ children }) {
     if (date === selected) return;
     setLoading(true);
     setSelected(date);
+    if (date.slice(0, 7) !== month) setMonth(date.slice(0, 7));
   };
   const retry = () => {
     setLoading(true);
@@ -46,6 +68,8 @@ export default function HomeOverview({ children }) {
   };
 
   const today = todayIST();
+  const shownCal = cals[month];
+  const dayCal = cals[selected.slice(0, 7)];
   const current = data?.date === selected ? data : null;
   const counts = current?.counts;
   const reason = noAttendanceReason(current);
@@ -125,6 +149,47 @@ export default function HomeOverview({ children }) {
         >
           {current && <DepartmentBars key={selected} rows={current.departments} />}
         </HomeCard>
+      </div>
+
+      <div className="grid gap-3 xl:grid-cols-3">
+        <HomeCard
+          title="Calendar"
+          subtitle="H holiday · A announcement · T important task"
+          loading={!shownCal}
+          error={shownCal?.error}
+          onRetry={() => setCalReload((n) => n + 1)}
+        >
+          {shownCal?.data && <MonthCalendar month={month} onMonth={setMonth} calendar={shownCal.data} today={today} selected={selected} onSelect={select} />}
+        </HomeCard>
+
+        <div className="flex min-w-0 flex-col gap-3">
+          <HomeCard
+            title="On this day"
+            subtitle={longDay(selected)}
+            loading={!dayCal}
+            error={dayCal?.error}
+            onRetry={() => {
+              setMonth(selected.slice(0, 7));
+              setCalReload((n) => n + 1);
+            }}
+          >
+            {dayCal?.data && <DayList items={dayItems(dayCal.data, selected)} />}
+          </HomeCard>
+          <HomeCard
+            title="Average working hours"
+            subtitle="Last 6 working days, per person who checked out"
+            {...state}
+            empty={current && !current.hoursByDay?.length}
+            emptyText="No working days to show."
+          >
+            {current && <HoursLine key={selected} days={current.hoursByDay} />}
+          </HomeCard>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-3">
+          <MyDay work={work} error={workError} />
+          <PendingApprovals dashboard={dashboard} work={work} error={workError} />
+        </div>
       </div>
 
       {typeof children === "function" ? children({ selected, select, overview: current }) : children}
