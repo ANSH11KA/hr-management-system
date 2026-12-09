@@ -12,6 +12,7 @@ import {
 
 import BlockerSection from "./BlockerSection";
 import ManagerRemark from "./ManagerRemark";
+import { StepAuthor, StepHelp } from "./StepMeta";
 import {
   STEP_STATUSES,
   stepStatusStyles,
@@ -21,6 +22,7 @@ import {
   formatTime,
   formatDuration,
   minutesBetween,
+  helpRequestLabel,
 } from "./breakdownUtils";
 
 export default function StepCard({
@@ -31,6 +33,7 @@ export default function StepCard({
   taskDueDate,
   canEdit,
   canReview,
+  helpOptions = [],
   remarkSaving,
   remarkSaved,
   onToggle,
@@ -44,6 +47,11 @@ export default function StepCard({
   const pastDue =
     taskDueDate && step.date && step.date > String(taskDueDate).slice(0, 10);
   const openBlocker = step.hasBlocker && step.blockerStatus === "Open";
+
+  // The task's help requests to link, plus the linked one if it is no
+  // longer in the list (e.g. the user can't see help requests).
+  const linkedMissing =
+    step.helpRequest && !helpOptions.some((request) => String(request._id) === step.helpRequest);
 
   return (
     <li
@@ -74,6 +82,11 @@ export default function StepCard({
               {formatTime(step.startTime)} – {formatTime(step.endTime)}
               {duration && <span className="text-slate-400">({duration})</span>}
             </span>
+          </div>
+
+          <div className="mt-1 space-y-0.5">
+            <StepAuthor step={step} />
+            <StepHelp step={step} />
           </div>
 
           <div className="mt-2 flex flex-wrap gap-2">
@@ -234,6 +247,39 @@ export default function StepCard({
                 className={inputClass}
               />
             </div>
+          </div>
+
+          <div>
+            <label className={labelClass}>Help taken on this step</label>
+            <select
+              disabled={!canEdit}
+              value={step.helpRequest || ""}
+              onChange={(e) => {
+                const value = e.target.value;
+                onChange({
+                  helpRequest: value,
+                  helpRequestInfo: helpOptions.find((request) => String(request._id) === value) || null,
+                });
+              }}
+              className={inputClass}
+            >
+              <option value="">No help taken</option>
+              {linkedMissing && (
+                <option value={step.helpRequest}>
+                  {step.helpRequestInfo ? helpRequestLabel(step.helpRequestInfo) : "Linked help request"}
+                </option>
+              )}
+              {helpOptions.map((request) => (
+                <option key={request._id} value={String(request._id)}>
+                  {helpRequestLabel(request)}
+                </option>
+              ))}
+            </select>
+            {canEdit && helpOptions.length === 0 && !step.helpRequest && (
+              <p className="mt-1 text-[11px] text-slate-400">
+                This task has no help requests yet. Ask for help from the task card, then link it here.
+              </p>
+            )}
           </div>
 
           <BlockerSection step={step} canEdit={canEdit} onChange={onChange} />

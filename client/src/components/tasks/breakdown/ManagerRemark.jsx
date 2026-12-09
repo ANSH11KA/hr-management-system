@@ -1,6 +1,6 @@
 import { MessageSquare, Save, Loader2, CheckCircle2 } from "lucide-react";
 
-import { formatDate, inputClass } from "./breakdownUtils";
+import { formatDate, inputClass, personName } from "./breakdownUtils";
 
 // Editable for managers/admins, read-only for the employee.
 export default function ManagerRemark({
@@ -19,6 +19,11 @@ export default function ManagerRemark({
         <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-violet-700">
           <MessageSquare size={14} />
           Manager remark
+          {personName(step.managerRemarkBy) && (
+            <span className="font-normal text-violet-500">
+              · by {personName(step.managerRemarkBy)}
+            </span>
+          )}
           {step.managerRemarkAt && (
             <span className="font-normal text-violet-500">
               · {formatDate(step.managerRemarkAt)}
@@ -58,7 +63,7 @@ export default function ManagerRemark({
                   Remark saved
                 </span>
               ) : step.managerRemarkAt ? (
-                `Last updated ${formatDate(step.managerRemarkAt)}`
+                `Last updated ${formatDate(step.managerRemarkAt)}${personName(step.managerRemarkBy) ? ` by ${personName(step.managerRemarkBy)}` : ""}`
               ) : (
                 ""
               )}

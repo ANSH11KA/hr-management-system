@@ -12,9 +12,15 @@ import {
   toLocalISO,
 } from "./breakdown/breakdownUtils";
 
+// canPlan: add and change steps (the assignee or a helper, their manager,
+// HR). canRemark: leave a manager remark (a reviewer, not on their own
+// task). A manager or HR can do both. helpRequests: this task's help
+// requests, offered for linking to a step.
 export default function TaskBreakdownModal({
   task,
-  isEmployee,
+  canPlan,
+  canRemark,
+  helpRequests = [],
   onClose,
   onUpdated,
 }) {
@@ -36,8 +42,8 @@ export default function TaskBreakdownModal({
   const [remarkSaved, setRemarkSaved] = useState({});
 
   const taskLocked = task.status === "Completed";
-  const canEdit = isEmployee && !taskLocked;
-  const canReview = !isEmployee;
+  const canEdit = canPlan && !taskLocked;
+  const canReview = canRemark;
 
   // ---------- step editing ----------
 
@@ -143,23 +149,31 @@ export default function TaskBreakdownModal({
 
       const remark = step.managerRemark.trim();
 
-      await api.patch(
+      const response = await api.patch(
         `/task-assignments/${task._id}/breakdown/${step._id}/manager-remark`,
         { managerRemark: remark }
       );
 
       const now = new Date().toISOString();
+      // The saved breakdown (with who wrote the remark), when returned.
+      const saved = response.data?.breakdown;
+      const savedStep = saved?.find((s) => String(s._id) === String(step._id));
 
-      updateStep(step.key, { managerRemarkAt: now });
-      setDirty(false);
+      updateStep(step.key, {
+        managerRemarkAt: savedStep?.managerRemarkAt || now,
+        managerRemarkBy: savedStep?.managerRemarkBy || step.managerRemarkBy,
+      });
+      // Step edits that aren't saved yet stay marked as unsaved.
+      if (!canEdit) setDirty(false);
 
       onUpdated(
         task._id,
-        (task.breakdown || []).map((s) =>
-          s._id === step._id
-            ? { ...s, managerRemark: remark, managerRemarkAt: now }
-            : s
-        )
+        saved ||
+          (task.breakdown || []).map((s) =>
+            s._id === step._id
+              ? { ...s, managerRemark: remark, managerRemarkAt: now }
+              : s
+          )
       );
 
       setRemarkSaved((prev) => ({ ...prev, [step.key]: true }));
@@ -199,7 +213,9 @@ export default function TaskBreakdownModal({
               {task.title}
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
-              {canEdit
+              {canEdit && canReview
+                ? "Plan this task's steps, and leave a remark on any saved step."
+                : canEdit
                 ? "Break this task into steps and schedule when you will work on each one."
                 : canReview
                 ? "Review the employee's plan and leave a remark on any step."
@@ -266,6 +282,7 @@ export default function TaskBreakdownModal({
                   taskDueDate={task.dueDate}
                   canEdit={canEdit}
                   canReview={canReview}
+                  helpOptions={helpRequests}
                   remarkSaving={Boolean(remarkSaving[step.key])}
                   remarkSaved={Boolean(remarkSaved[step.key])}
                   onToggle={() => toggleOpen(step.key)}

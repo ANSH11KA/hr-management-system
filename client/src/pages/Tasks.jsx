@@ -18,7 +18,8 @@ import TaskDetailDrawer from "../components/tasks/TaskDetailDrawer";
 import HelpRequestsPanel from "../components/tasks/help/HelpRequestsPanel";
 import HelpRequestModal from "../components/tasks/help/HelpRequestModal";
 import { getEmployeeName } from "../components/tasks/taskUtils";
-import { EMPTY_FILTERS, canWorkOn, taskPermissions } from "../components/tasks/taskAccess";
+import { EMPTY_FILTERS, canPlanBreakdown, canReviewTask, canWorkOn, taskPermissions } from "../components/tasks/taskAccess";
+import { helpRequestsOfTask } from "../components/tasks/breakdown/breakdownUtils";
 
 export default function Tasks() {
   const { user } = useAuth();
@@ -186,7 +187,9 @@ export default function Tasks() {
       {breakdownTask && (
         <TaskBreakdownModal
           task={breakdownTask}
-          isEmployee={canWorkOn(breakdownTask, perms)}
+          canPlan={canPlanBreakdown(breakdownTask, perms)}
+          canRemark={canReviewTask(breakdownTask, perms)}
+          helpRequests={helpRequestsOfTask(help.requests, breakdownTask._id)}
           onClose={() => setBreakdownTaskId(null)}
           onUpdated={applyBreakdown}
         />

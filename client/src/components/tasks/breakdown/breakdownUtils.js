@@ -50,6 +50,35 @@ export const formatDuration = (mins) => {
   return `${m}m`;
 };
 
+const idOf = (value) => (value ? String(value._id || value) : "");
+
+// A user's name from a populated reference; "" when not recorded.
+export const personName = (user) => (user && typeof user === "object" ? user.name || "" : "");
+
+// "10 Dec 2026, 3:05 pm"
+export const formatDateTime = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+};
+
+// A help request's helper, from the populated request.
+export const helperName = (request) => {
+  const helper = request?.helper;
+  if (!helper || typeof helper !== "object") return "";
+  const fromProfile = [helper.personal?.firstName, helper.personal?.lastName].filter(Boolean).join(" ");
+  return helper.user?.name || fromProfile || helper.employeeId || "";
+};
+
+// "Asha Rao · In Progress" for a help request.
+export const helpRequestLabel = (request) =>
+  [helperName(request) || "Helper", request?.status].filter(Boolean).join(" · ");
+
+// The help requests of one task, from the list the Tasks page loaded.
+export const helpRequestsOfTask = (requests, taskId) =>
+  (requests || []).filter((request) => idOf(request.task) === String(taskId));
+
 // API shape -> flat form state
 export const normalizeStep = (step, fallbackKey) => ({
   key: step._id || fallbackKey,
@@ -68,6 +97,15 @@ export const normalizeStep = (step, fallbackKey) => ({
   employeeRemark: step.employeeRemark || "",
   managerRemark: step.managerRemark || "",
   managerRemarkAt: step.managerRemarkAt || null,
+  managerRemarkBy: step.managerRemarkBy || null,
+  // The linked help request: its id (sent back on save) and, when the
+  // server returned it, the request itself (helper and status).
+  helpRequest: idOf(step.helpRequest),
+  helpRequestInfo: step.helpRequest && typeof step.helpRequest === "object" ? step.helpRequest : null,
+  createdBy: step.createdBy || null,
+  createdAt: step.createdAt || null,
+  updatedBy: step.updatedBy || null,
+  updatedAt: step.updatedAt || null,
 });
 
 // flat form state -> API shape (manager remark is never sent from here)
@@ -90,6 +128,7 @@ export const serializeStep = (step, index) => ({
       }
     : { hasBlocker: false },
   employeeRemark: step.employeeRemark.trim(),
+  helpRequest: step.helpRequest || null,
 });
 
 // Returns the first validation message, or "" when everything is valid.

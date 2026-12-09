@@ -23,7 +23,7 @@ import {
   formatDateTime,
   isOverdue,
 } from "./taskUtils";
-import { assignedByLabel, canDeactivateTask, canWorkOn, isAssigneeOf } from "./taskAccess";
+import { assignedByLabel, canDeactivateTask, canPlanBreakdown, canReviewTask, canWorkOn, isAssigneeOf } from "./taskAccess";
 
 // Coloured left edge so priority can be scanned at a glance.
 const priorityEdge = {
@@ -288,6 +288,8 @@ export default function TaskCard({
           <BreakdownAccordion
             steps={steps}
             isEmployee={works}
+            canPlan={canPlanBreakdown(task, perms)}
+            canRemark={canReviewTask(task, perms)}
             taskLocked={task.status === "Completed"}
             onOpenBreakdown={() => onOpenBreakdown(task)}
           />

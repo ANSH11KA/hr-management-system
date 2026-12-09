@@ -7,12 +7,16 @@ import {
   formatTime,
   formatDuration,
   minutesBetween,
+  normalizeStep,
+  personName,
 } from "./breakdownUtils";
+import { StepAuthor, StepHelp } from "./StepMeta";
 
 // One breakdown step.
 //  - date + time are shown once, in small text, under the title
-//  - the arrow shows description / blocker details
-//  - the "Remarks" button shows the employee and manager remarks
+//  - the arrow shows everything about the step: who added it, help taken,
+//    the description, any blocker, and the employee and manager remarks
+//  - the "Remarks" button shows just the two remarks
 export default function BreakdownStepRow({ step, index, open, onToggle }) {
   const [remarksOpen, setRemarksOpen] = useState(false);
 
@@ -20,7 +24,9 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
   const blocker = step.blocker || {};
   const openBlocker = blocker.hasBlocker && blocker.status === "Open";
   const hasRemarks = Boolean(step.employeeRemark || step.managerRemark);
-  const hasDetails = Boolean(step.description || blocker.hasBlocker);
+  const meta = normalizeStep(step, index);
+  const author = personName(step.createdBy);
+  const reviewer = personName(step.managerRemarkBy);
 
   return (
     <li
@@ -50,6 +56,7 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
               {formatDate(step.date)} · {formatTime(step.startTime)} –{" "}
               {formatTime(step.endTime)}
               {duration && ` · ${duration}`}
+              {author && ` · by ${author}`}
             </span>
           </span>
         </button>
@@ -134,6 +141,9 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
             <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-violet-700">
               <MessageSquare size={13} />
               Manager remark
+              {step.managerRemark && reviewer && (
+                <span className="font-normal text-violet-500">· {reviewer}</span>
+              )}
               {step.managerRemark && step.managerRemarkAt && (
                 <span className="font-normal text-violet-500">
                   · {formatDate(step.managerRemarkAt)}
@@ -158,11 +168,10 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
 
       {open && (
         <div className="space-y-3 border-t border-slate-100 p-3">
-          {!hasDetails && (
-            <p className="text-xs italic text-slate-400">
-              No extra details for this step.
-            </p>
-          )}
+          <div className="space-y-0.5">
+            <StepAuthor step={meta} />
+            <StepHelp step={meta} />
+          </div>
 
           {step.description && (
             <div>
@@ -218,6 +227,25 @@ export default function BreakdownStepRow({ step, index, open, onToggle }) {
               )}
             </div>
           )}
+
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            <div>
+              <p className="text-[11px] text-slate-400">Employee remark</p>
+              <p className={`whitespace-pre-wrap text-sm ${step.employeeRemark ? "text-slate-700" : "italic text-slate-400"}`}>
+                {step.employeeRemark || "No remark added."}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-400">
+                Manager remark
+                {step.managerRemark && reviewer && ` · ${reviewer}`}
+                {step.managerRemark && step.managerRemarkAt && ` · ${formatDate(step.managerRemarkAt)}`}
+              </p>
+              <p className={`whitespace-pre-wrap text-sm ${step.managerRemark ? "text-slate-700" : "italic text-slate-400"}`}>
+                {step.managerRemark || "No remark from the manager yet."}
+              </p>
+            </div>
+          </div>
         </div>
       )}
     </li>

@@ -53,3 +53,8 @@ export const canDeactivateTask = (task, perms) =>
 export const assignedByLabel = (task) =>
   ({ self: "Self-assigned", manager: "Assigned by manager", hr: "Assigned by HR" })[task?.assignedByKind] ||
   (task?.isSelfAssigned ? "Self-assigned" : "Assigned");
+
+// Planning breakdown steps: the assignee or a helper, and anyone who
+// oversees the task (a manager for their team, HR for anyone). The server
+// checks again (breakdownEditorRole).
+export const canPlanBreakdown = (task, perms) => canWorkOn(task, perms) || canReviewTask(task, perms);
