@@ -1698,6 +1698,47 @@ await check("Dashboard", "the summary dashboard follows the attendance scope", a
   return { pass: e.data?.role === "employee" && m.data?.role === "manager" && h.data?.role === "hr", detail: `${e.data?.role} ${m.data?.role} ${h.data?.role}` };
 });
 
+// ---------- Home dashboard (docs/HOME_DASHBOARD.md) ----------
+await check("Home dashboard", "overview and calendar need a signed-in user", async () => {
+  const statuses = [(await call("GET", "/dashboard/overview", null)).status, (await call("GET", "/dashboard/calendar", null)).status];
+  return { pass: statuses.every((s) => s === 401), detail: statuses.join(" ") };
+});
+await check("Home dashboard", "an employee gets no organisation or team numbers (403)", async () => {
+  const o = await call("GET", "/dashboard/overview", emp2.token);
+  const c = await call("GET", `/dashboard/calendar?month=${TODAY.slice(0, 7)}`, emp2.token);
+  return { pass: o.status === 403 && c.status === 403 && o.data?.counts === undefined && c.data?.presentByDate === undefined, detail: `${msg(o)} | ${msg(c)}` };
+});
+let homeOrgExpected = null;
+await check("Home dashboard", "HR: organisation numbers for today, 7 present days, 6 hours days, departments", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${TODAY}`, hr);
+  homeOrgExpected = r.data?.counts?.expected ?? null;
+  return expect(r, 200, (d) =>
+    d.level === "org" && d.date === TODAY &&
+    ["expected", "onLeave"].every((k) => typeof d.counts?.[k] === "number") &&
+    Array.isArray(d.presentByDay) && d.presentByDay.length === 7 && d.presentByDay.every((x) => x.office === null && x.remote === null) &&
+    Array.isArray(d.hoursByDay) && d.hoursByDay.length === 6 &&
+    Array.isArray(d.departments));
+});
+await check("Home dashboard", "a manager: their team only, fewer people than the organisation", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${TODAY}`, mgr.token);
+  return expect(r, 200, (d) => d.level === "team" && typeof d.counts?.expected === "number" && homeOrgExpected !== null && d.counts.expected < homeOrgExpected);
+});
+await check("Home dashboard", "a future day: no attendance numbers, approved leave still counted", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${addDays(TODAY, 30)}`, hr);
+  return expect(r, 200, (d) => d.day?.future === true && d.counts?.present === null && d.counts?.late === null && typeof d.counts?.onLeave === "number");
+});
+await check("Home dashboard", "bad date and bad month are refused (400)", async () => {
+  const a = await call("GET", "/dashboard/overview?date=2026-13-40", hr);
+  const b = await call("GET", "/dashboard/calendar?month=2026-1", hr);
+  return { pass: a.status === 400 && b.status === 400, detail: `${msg(a)} | ${msg(b)}` };
+});
+await check("Home dashboard", "calendar: holidays, announcements, important tasks and present per past day", async () => {
+  const r = await call("GET", `/dashboard/calendar?month=${TODAY.slice(0, 7)}`, hr);
+  return expect(r, 200, (d) =>
+    d.month === TODAY.slice(0, 7) && ["holidays", "announcements", "tasks"].every((k) => Array.isArray(d[k])) &&
+    d.presentByDate && typeof d.presentByDate === "object" && Object.keys(d.presentByDate).every((date) => date <= TODAY));
+});
+
 // ---------- Day 5 across modules ----------
 await check("Day 5 rules", "every new route needs a signed-in user", async () => {
   const paths = ["/task-assignments", "/help-requests", "/reports/me/status", "/reports/summary", "/performance/reviews", "/performance/report", "/dashboard/work"];
