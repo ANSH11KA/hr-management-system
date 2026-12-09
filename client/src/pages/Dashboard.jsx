@@ -30,6 +30,8 @@ import { PeopleCards } from "../components/dashboard/PeopleCards";
 import { adminStats, managerStats } from "../components/dashboard/statConfig";
 import { leaveRow, reportRow } from "../components/dashboard/ListRows";
 import WorkDashboard from "../components/dashboard/WorkDashboard";
+import HomeOverview from "../components/home/HomeOverview";
+import { canSeeHome } from "../components/home/homeUtils";
 
 const istDay = v => new Date(v).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -146,6 +148,10 @@ const actions = [
 
   const who = admin || manager;
   return (
+    <div className="space-y-5">
+    {/* New Home dashboard (docs/HOME_DASHBOARD.md) for HR and managers;
+        everything below it is unchanged. Employees keep today's page. */}
+    {who && canSeeHome(user) && <HomeOverview />}
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
       <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
         <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
@@ -214,7 +220,6 @@ const actions = [
   </section>
 )}
 
-opus feble-coding
         <section className={`grid gap-4 ${charts.length > 1 ? "xl:grid-cols-2" : ""}`}>
           {charts.map(c => <TrendChart key={c.title} labels={t.dates || []} {...c} />)}
         </section>
@@ -229,6 +234,7 @@ opus feble-coding
           <ListCard title={who ? "Recent daily reports" : "My recent reports"} empty="No recent daily reports." items={d.recentReports || []} link="/reports" render={reportRow(who)} />
         </div>
       </div>
+    </div>
     </div>
   );
 }
