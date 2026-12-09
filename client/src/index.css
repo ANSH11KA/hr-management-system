@@ -114,6 +114,15 @@
   }
 }
 
+/* Text inputs and selects have a fixed height, so vertical padding only
+   squeezes the text: many pages still pass py-2 / py-2.5 from the old
+   42px fields, which clipped the text at 32px. Unlayered, so it beats
+   those utilities; single-line fields centre their text by themselves.
+   Horizontal padding and explicit heights (h-10 ...) are untouched. */
+:is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]), select) {
+  padding-block: 0;
+}
+
 @utility card {
   @apply rounded-xl border border-slate-200 bg-white shadow-sm;
 }
