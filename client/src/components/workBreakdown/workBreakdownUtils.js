@@ -12,6 +12,7 @@ export const workEntriesApi = {
     api.get("/work-entries/summary", { params: { tasks: taskIds.join(",") } }).then((r) => r.data?.tasks || {}),
   reportSummary: (reportId) =>
     api.get("/work-entries/summary", { params: { report: reportId } }).then((r) => r.data?.lines || {}),
+  removedLines: (reportId) => api.get("/work-entries", { params: { report: reportId, removed: 1 } }).then((r) => r.data),
   create: (parent, fields) => api.post("/work-entries", { ...parentParams(parent), ...fields }).then((r) => r.data),
   update: (id, fields) => api.patch(`/work-entries/${id}`, fields).then((r) => r.data),
   remove: (id, withChildren = false) =>

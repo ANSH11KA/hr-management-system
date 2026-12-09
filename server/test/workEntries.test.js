@@ -100,6 +100,7 @@ const matches = (entry, filter) =>
     if (key === "ancestors") return (entry.ancestors || []).some((a) => String(a) === String(value));
     if (key === "_id" && value?.$in) return value.$in.some((v) => String(v) === String(entry._id));
     if (value === null) return entry[key] == null;
+    if (value?.$nin) return !value.$nin.some((v) => String(v) === String(entry[key]));
     if (value?.$in) return value.$in.some((v) => String(v) === String(entry[key]));
     return String(entry[key]) === String(value);
   });
@@ -322,6 +323,20 @@ describe("a daily report line", () => {
     assert.equal(out.entries.length, 0);
     assert.deepEqual(out.fromTask.entries.map((e) => e.text), ["Same day"]);
     assert.equal(out.fromTask.task.title, "Client follow-up");
+  });
+
+  test("entries of a line removed from the report are listed read-only; others get 404", async () => {
+    const line = report.tasks[0]._id;
+    const gone = id();
+    entries.push(
+      entryDoc({ parentType: "dar_line", task: null, report: report._id, line, text: "Current line" }),
+      entryDoc({ parentType: "dar_line", task: null, report: report._id, line: gone, text: "Removed line" })
+    );
+    const { status, body: out } = await run(listEntries, req(manager, { query: { report: String(report._id), removed: "1" } }));
+    assert.equal(status, 200);
+    assert.deepEqual(out.entries.map((e) => e.text), ["Removed line"]);
+    assert.deepEqual(out.access, { canAdd: false, canRemark: false, locked: true });
+    assert.equal((await run(listEntries, req(colleague, { query: { report: String(report._id), removed: "1" } }))).status, 404);
   });
 
   test("another employee can't read a report line's entries", async () => {

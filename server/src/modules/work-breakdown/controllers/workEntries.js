@@ -160,7 +160,26 @@ const checkHelp = async (fields, parent) => {
 // Read
 // ---------------------------------------------------------------------
 
+// Entries of lines that were removed from a report: read-only, so nothing
+// typed disappears (GET /work-entries?report=ID&removed=1).
+const listRemovedLineEntries = async (req, res) => {
+  const reportId = objectId(req.query.report, { label: "Report", required: true });
+  if (!hasAny(req, DAR_READ)) throw fail(404, "Not found");
+  const report = await DailyReport.findById(reportId).select("employee tasks._id");
+  if (!report) throw fail(404, "Not found");
+  const { employeeIds } = await scopedEmployeeIds({ permissions: req.permissions, employee: req.employee, ...DAR_SCOPE });
+  assertCanRead(accessTo({ permissions: req.permissions, employee: req.employee, parentType: "dar_line", owner: report.employee, scopeIds: employeeIds, reviewIds: employeeIds }));
+  const lineIds = (report.tasks || []).map((line) => line._id);
+  const entries = await loadEntries({ parentType: "dar_line", report: report._id, line: { $nin: lineIds } });
+  return res.status(200).json({
+    entries: entries.map((entry) => present(entry, req)),
+    summary: summarise(entries),
+    access: { canAdd: false, canRemark: false, locked: true },
+  });
+};
+
 export const listEntries = wrap(async (req, res) => {
+  if (req.query?.report && ["1", "true"].includes(String(req.query.removed ?? ""))) return listRemovedLineEntries(req, res);
   const parent = await loadParent(req, parentRef(req.query));
   assertCanRead(parent.access);
 

@@ -1625,7 +1625,7 @@ await check("Work breakdown", "a daily report line: entries on the report date, 
     detail: `${msg(report)} add=${msg(add)} fromTask=${list.data?.fromTask?.entries?.length}`,
   };
 });
-await check("Work breakdown", "submitted: read-only but the manager can remark; revision requested: editable again", async () => {
+await check("Work breakdown", "the line keeps its id through submit; read-only but the manager can remark; revision: editable again, still the same line", async () => {
   const submit = await call("PUT", `/reports/${wbDar}`, emp2.token, { tasks: [{ _id: wbLine, taskAssignment: wbTask, description: "Onboarding", hoursSpent: 1 }] });
   const line = submit.data?.report?.tasks?.[0]?._id || wbLine;
   const locked = await wbAdd(emp2.token, { report: wbDar, line, text: "Too late", startTime: "14:00", endTime: "14:15" });
@@ -1633,9 +1633,12 @@ await check("Work breakdown", "submitted: read-only but the manager can remark; 
   const remark = await call("PATCH", `/work-entries/${entryId}/manager-remark`, mgr.token, { managerRemark: "Fine" });
   const review = await call("POST", `/reports/${wbDar}/review`, mgr.token, { decision: "revision", remarks: "Add the times" });
   const again = await wbAdd(emp2.token, { report: wbDar, line, text: "Follow-up", startTime: "14:00", endTime: "14:15" });
+  const resubmit = await call("PUT", `/reports/${wbDar}`, emp2.token, { tasks: [{ _id: line, taskAssignment: wbTask, description: "Onboarding, with times", hoursSpent: 1 }] });
+  const after = await wbList(emp2.token, { report: wbDar, line });
+  const sameLine = String(line) === String(wbLine) && String(resubmit.data?.report?.tasks?.[0]?._id) === String(wbLine);
   return {
-    pass: submit.status === 200 && locked.status === 400 && remark.status === 200 && review.status === 200 && again.status === 201,
-    detail: `submit=${msg(submit)} locked=${locked.status} remark=${remark.status} review=${msg(review)} again=${msg(again)}`.slice(0, 160),
+    pass: submit.status === 200 && sameLine && Boolean(entryId) && locked.status === 400 && remark.status === 200 && review.status === 200 && again.status === 201 && resubmit.status === 200 && after.data?.entries?.length === 2,
+    detail: `same=${sameLine} submit=${submit.status} locked=${locked.status} remark=${remark.status} review=${review.status} again=${again.status} resubmit=${resubmit.status} entries=${after.data?.entries?.length}`.slice(0, 160),
   };
 });
 
