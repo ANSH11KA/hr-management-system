@@ -19,9 +19,13 @@ Low is listed.
 | S2 | Medium | A sign-in token stayed valid for up to 24 h after the password was reset (`resetPassword.js`) or set from an invite: someone holding an old token kept access. | Fixed: `User.passwordChangedAt`, set wherever a password is set; `protect` refuses tokens issued before it (401 "Your password was changed"). Existing users have no value, so nothing changes for them. `test/passwordChange.test.js` |
 | S3 | Medium | No guard against MongoDB operators in JSON bodies (`{"x": {"$ne": null}}`). Every handler reviewed validates its fields (ids through `objectId`/`isId`, months, enums), so no exploitable filter was found, but one missed check would become an injection. | Fixed (defence in depth): any JSON body with a key starting with `$` is refused with 400 before the routes (`middleware/bodyGuard.js`); `test/bodyGuard.test.js` |
 | S4 | Low (Days 1–6 bug) | Express 5 leaves `req.body` undefined when a request has no body. `PATCH /leaves/:id/approve` and `/reject` (they write `req.body.status`) and every handler that destructures `req.body` answered 500 instead of a 400. | Fixed with S3: `defaultBody` sets `{}` (the Express 4 behaviour) |
-| S5 | Medium, **needs a decision** | Nothing checks `JWT_SECRET` at startup except that it is set when a token is used. `.env.example` has `change_me`; a short or copied production secret would let anyone sign tokens. | Not changed: enforcing a minimum (32+ random characters, different from dev) at startup would stop production from starting if its current secret is short. Proposed: the deploy runbook checks the production value's length first, then the API refuses to start in production with a missing or short secret. Rotating it signs everyone out once. |
+| S5 | Medium | Nothing checks `JWT_SECRET` at startup except that it is set when a token is used. `.env.example` has `change_me`; a short or copied production secret would let anyone sign tokens. | **Decided 2026-12-09, to build in step 4.** Deploy runbook: generate a new 32-byte random secret in the user's own PowerShell and set it on Render (the old value is not measured; everyone signs in again once), and confirm `NODE_ENV=production` on Render. The API then refuses to start in production when `JWT_SECRET` is missing or shorter than 32 characters. Development and tests are unaffected. |
 | S6 | Low | Tokens last 1 day and can't be revoked one by one (no sign-out on the server; signing out only removes the token in the browser). Deactivation (checked on every request) and now a password change end them. | Listed |
-| S7 | Low | No self-service "change my password"; the only reset is the server script. | Listed (product decision) |
+| S7 | Low | No self-service "change my password"; the only reset is the server script. | On the after-deploy feature list (docs/DAY7_PLAN.md): a "Change my password" screen and an HR-sent password reset link |
+
+S1 is also on production (main has the unlimited manager login): a hotfix
+with only that change is on branch `hotfix-login-limit`, made from
+`origin/main` (see docs/HANDOVER.md in the main folder).
 
 ## 1. Password hashing
 

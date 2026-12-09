@@ -98,12 +98,17 @@ In exact order, each production command dry run first:
 
 1. backup
 2. environment variables for Render and Vercel (names only, no values)
-3. new production keys
+3. new production keys, including a new `JWT_SECRET`: generate 32
+   random bytes in your own PowerShell and set it on Render (the old
+   value isn't measured; everyone signs in again once). Confirm
+   `NODE_ENV=production` on Render. From Day 7 the API refuses to start
+   in production when `JWT_SECRET` is missing or under 32 characters
+   (security review S5)
 4. merge
 5. every migration and init script from all days, including
    `init:permissions` on production, dry run first (Day 7 adds
    `payroll.own.read` to the manager default role: managers get "My
-   Salary")
+   Salary"; the dry run should show hr 76, manager 41, employee 29)
 6. second HR account
 7. permission grants
 8. cron jobs
@@ -132,3 +137,13 @@ In exact order, each production command dry run first:
    documents two ways to trigger it daily at 01:00 IST (a Render Cron
    Job, or a scheduled GitHub Actions workflow calling the endpoint);
    the user chooses at deploy. Nothing is scheduled now.
+
+## After deploy: features (not built in Day 7)
+
+Decided 2026-12-09; build only after the Day 7 deployment.
+
+1. "Change my password" screen for every signed-in user (current
+   password, new password twice; sets `passwordChangedAt`, so other
+   sessions end). Security review S7.
+2. HR sends a password reset link to an employee (one-use, expiring, like
+   the invite link; only a hash of the token stored). Security review S7.
