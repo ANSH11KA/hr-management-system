@@ -1985,7 +1985,7 @@ export default function Employees() {
   const currentTabIndex = FORM_TABS.findIndex(tab => tab.id === activeTab);
 
   return (
-    <div className="min-h-screen space-y-7 bg-slate-50/50 pb-8">
+    <div className="space-y-7 pb-8">
       {inviteFor && <InviteLinkDialog employee={inviteFor} onClose={() => setInviteFor(null)} />}
       {/* PAGE HEADER */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">

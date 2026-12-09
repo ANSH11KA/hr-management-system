@@ -67,6 +67,13 @@
   /* Radius: badge 4 (rounded), control 6 (rounded-md), card 8 (rounded-lg)
      are Tailwind's defaults; chips 14. */
   --radius-chip: 14px;
+
+  /* Announcement strip: one pass in 45s, looping (animate-strip). */
+  --animate-strip: strip-scroll 45s linear infinite;
+  @keyframes strip-scroll {
+    from { transform: translateX(0); }
+    to { transform: translateX(-100%); }
+  }
 }
 
 @layer base {

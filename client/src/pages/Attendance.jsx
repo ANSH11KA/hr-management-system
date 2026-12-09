@@ -992,7 +992,7 @@ export default function Attendance() {
   // ==========================================
 
   return (
-    <div className="min-h-screen space-y-6 pb-8">
+    <div className="space-y-6 pb-8">
 
       {/* PAGE HEADER */}
 

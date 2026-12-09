@@ -20,6 +20,7 @@ import {
 import { listCompanies } from "../services/organizationService";
 import { listBusinessUnits } from "../services/businessUnitService";
 import { errMsg } from "../../../api";
+import { scrollPage } from "../../../utils/scrollPage";
 
 const emptyForm = {
   company: "",
@@ -196,7 +197,7 @@ export default function Departments() {
 
     setError("");
     setSuccess("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    scrollPage({ top: 0, behavior: "smooth" });
   };
 
   const handleStatus = async (department) => {

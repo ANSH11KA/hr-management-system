@@ -1,112 +1,175 @@
-import { useEffect, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  LayoutDashboard, Users, Clock, FileText, CalendarDays, CalendarRange, User, LogOut, Menu, X,
-  ClipboardCheck, ClipboardList, Wallet, ReceiptText, Bell, CheckCheck,
-  AlertTriangle, RefreshCw, Check, Megaphone, BookOpen, Award, Building2, Network,  GitBranch,Layers3,
-  BriefcaseBusiness,
- MapPin,
- ArrowLeftRight,
- Scale,
- Settings2,
- KeyRound,
- FileSpreadsheet,
- IndianRupee,
- ShieldCheck,
- UserCog,
- History
+  LayoutDashboard, Users, Clock, CalendarDays, User, LogOut, X,
+  ClipboardList, Wallet, Bell, CheckCheck,
+  AlertTriangle, RefreshCw, Check, Megaphone, Award, Building2,
+  KeyRound,
+  ShieldCheck,
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
 import api from "../api";
-import { AnnouncementMarquee } from "../components/layout/AnnouncementMarquee";
+import { AnnouncementStrip } from "../components/layout/AnnouncementStrip";
 
+// Menu entries: [path, label, required permissions (any one), group].
+// Who sees an entry is unchanged from the old flat menu: the user's roles
+// pick the lists (HR before Manager before Employee for the same path) and
+// the user must hold one of its permissions. The group only decides where
+// it shows: as a tab inside a side-menu item, or in the user block ("me").
 const adminLinks = [
-  ["/", "Dashboard", LayoutDashboard, ["dashboard.read"]],
-  ["/employees", "Employees", Users, ["employee.read"]],
-  ["/organization/company", "Company Profile", Building2, ["organization.company.manage"]],
-  ["/organization/business-units", "Business Units", Network, ["organization.business_unit.manage"]],
-  ["/organization/departments", "Departments", GitBranch, ["organization.department.manage"]],
-  ["/organization/job-levels", "Job Levels", Layers3, ["organization.job_level.manage"]],
-  ["/organization/designations", "Designations", BriefcaseBusiness, ["organization.designation.manage"]],
-  ["/organization/locations", "Locations", MapPin, ["organization.location.manage"]],
-  ["/organization/transfers", "Employee Transfers", ArrowLeftRight, ["organization.transfer.manage"]],
-  ["/tasks", "All Tasks", ClipboardList, ["task.read"]],
-  ["/attendance", "Attendance", Clock, ["attendance.org.read"]],
-  ["/attendance/report", "Attendance Report", FileSpreadsheet, ["attendance.org.read"]],
-  ["/reports", "Daily Reports", FileText, ["dar.review"]],
-  ["/leaves", "Leave Requests", CalendarDays, ["leave.org.read", "leave.review"]],
-  ["/leave-balances", "Leave Balances", Scale, ["leave.org.read"]],
-  ["/leave-report", "Leave Report", FileSpreadsheet, ["leave.org.read"]],
-  ["/leave-policy", "Leave Policy", Settings2, ["leave.policy.manage"]],
-  ["/holidays", "Holidays", CalendarRange, ["holiday.manage", "holiday.read"]],
-  ["/shifts", "Shifts", Clock, ["shift.manage"]],
-  ["/payroll", "Payroll", Wallet, ["payroll.manage", "payroll.approve", "salary.read", "salary.manage"]],
-  ["/announcements", "Announcements", Megaphone, ["announcement.manage"]],
-  ["/policies", "Company Policies", FileText, ["policy.manage"]],
-  ["/performance", "Performance Reviews", Award, ["performance.hr.manage", "performance.review.finalise"]],
-  ["/hr-performance", "Monthly Ratings", Award, ["performance.hr.manage"]],
-  ["/access/roles", "Roles", ShieldCheck, ["role.read"]],
-  ["/access/users", "User Access", UserCog, ["user.access.manage"]],
-  ["/access/audit", "Access Audit", History, ["role.read"]],
+  ["/", "Dashboard", ["dashboard.read"], "dashboard"],
+  ["/employees", "Employees", ["employee.read"], "employees"],
+  ["/organization/company", "Company Profile", ["organization.company.manage"], "organisation"],
+  ["/organization/business-units", "Business Units", ["organization.business_unit.manage"], "organisation"],
+  ["/organization/departments", "Departments", ["organization.department.manage"], "organisation"],
+  ["/organization/job-levels", "Job Levels", ["organization.job_level.manage"], "organisation"],
+  ["/organization/designations", "Designations", ["organization.designation.manage"], "organisation"],
+  ["/organization/locations", "Locations", ["organization.location.manage"], "organisation"],
+  ["/organization/transfers", "Employee Transfers", ["organization.transfer.manage"], "employees"],
+  ["/tasks", "All Tasks", ["task.read"], "work"],
+  ["/attendance", "Attendance", ["attendance.org.read"], "attendance"],
+  ["/attendance/report", "Attendance Report", ["attendance.org.read"], "attendance"],
+  ["/reports", "Daily Reports", ["dar.review"], "work"],
+  ["/leaves", "Leave Requests", ["leave.org.read", "leave.review"], "leave"],
+  ["/leave-balances", "Leave Balances", ["leave.org.read"], "leave"],
+  ["/leave-report", "Leave Report", ["leave.org.read"], "leave"],
+  ["/leave-policy", "Leave Policy", ["leave.policy.manage"], "leave"],
+  ["/holidays", "Holidays", ["holiday.manage", "holiday.read"], "attendance"],
+  ["/shifts", "Shifts", ["shift.manage"], "attendance"],
+  ["/payroll", "Payroll", ["payroll.manage", "payroll.approve", "salary.read", "salary.manage"], "pay"],
+  ["/announcements", "Announcements", ["announcement.manage"], "updates"],
+  ["/policies", "Company Policies", ["policy.manage"], "updates"],
+  ["/performance", "Performance Reviews", ["performance.hr.manage", "performance.review.finalise"], "performance"],
+  ["/hr-performance", "Monthly Ratings", ["performance.hr.manage"], "performance"],
+  ["/access/roles", "Roles", ["role.read"], "access"],
+  ["/access/users", "User Access", ["user.access.manage"], "access"],
+  ["/access/audit", "Access Audit", ["role.read"], "access"],
 ];
 
 const managerLinks = [
-  ["/", "Dashboard", LayoutDashboard, ["dashboard.read"]],
-  ["/tasks", "Team Tasks", ClipboardList, ["task_assignment.read"]],
-  ["/attendance", "Team Attendance", Clock, ["attendance.team.read"]],
-  ["/attendance/report", "Team Attendance Report", FileSpreadsheet, ["attendance.team.read"]],
-  ["/reports", "Review Daily Reports", ClipboardCheck, ["dar.team.read", "dar.review"]],
-  ["/leaves", "Team Leave Requests", CalendarDays, ["leave.team.read", "leave.review"]],
-  ["/leave-balances", "Leave Balances", Scale, ["leave.team.read", "leave.own.read"]],
-  ["/leave-report", "Team Leave Report", FileSpreadsheet, ["leave.team.read"]],
-  ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
-  ["/my-announcements", "Announcements", Megaphone, ["announcement.read"]],
-  ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],
-  ["/performance", "Performance Reviews", Award, ["performance.team.read", "performance.own.read", "performance.review.finalise"]],
-  ["/manager-performance", "Earlier Daily Ratings", Award, ["performance.team.read"]],
-  ["/my-dscs", "My DSCs", KeyRound, ["dsc.own.manage"]],
-  ["/profile", "Profile", User, ["employee.profile.read"]],
+  ["/", "Dashboard", ["dashboard.read"], "dashboard"],
+  ["/tasks", "Team Tasks", ["task_assignment.read"], "work"],
+  ["/attendance", "Team Attendance", ["attendance.team.read"], "attendance"],
+  ["/attendance/report", "Team Attendance Report", ["attendance.team.read"], "attendance"],
+  ["/reports", "Review Daily Reports", ["dar.team.read", "dar.review"], "work"],
+  ["/leaves", "Team Leave Requests", ["leave.team.read", "leave.review"], "leave"],
+  ["/leave-balances", "Leave Balances", ["leave.team.read", "leave.own.read"], "leave"],
+  ["/leave-report", "Team Leave Report", ["leave.team.read"], "leave"],
+  ["/holidays", "Holidays", ["holiday.read"], "attendance"],
+  // Added 2026-12-09 (user's decision): managers' own salary and payslips.
+  ["/my-payroll", "My Salary", ["payroll.own.read"], "pay"],
+  ["/my-payslips", "My Payslips", ["payslip.own.read"], "pay"],
+  ["/my-announcements", "Announcements", ["announcement.read"], "updates"],
+  ["/company-policies", "Company Policies", ["policy.read"], "updates"],
+  ["/performance", "Performance Reviews", ["performance.team.read", "performance.own.read", "performance.review.finalise"], "performance"],
+  ["/manager-performance", "Earlier Daily Ratings", ["performance.team.read"], "performance"],
+  ["/my-dscs", "My DSCs", ["dsc.own.manage"], "me"],
+  ["/profile", "Profile", ["employee.profile.read"], "me"],
 ];
 
 const empLinks = [
-  ["/", "Dashboard", LayoutDashboard, ["dashboard.read"]],
-  ["/tasks", "My Tasks", ClipboardList, ["task_assignment.read"]],
-  ["/attendance", "My Attendance", Clock, ["attendance.own.read"]],
-  ["/reports", "My Reports", FileText, ["dar.own.read"]],
-  ["/leaves", "My Leaves", CalendarDays, ["leave.own.read"]],
-  ["/leave-balances", "My Leave Balance", Scale, ["leave.own.read"]],
-  ["/holidays", "Holidays", CalendarRange, ["holiday.read"]],
-  ["/my-payroll", "My Salary", IndianRupee, ["payroll.own.read"]],
-  ["/my-payslips", "My Payslips", ReceiptText, ["payslip.own.read"]],
-  ["/profile", "Profile", User, ["employee.profile.read"]],
-  ["/my-announcements", "Announcements", Megaphone, ["announcement.read"]],
-  ["/company-policies", "Company Policies", BookOpen, ["policy.read"]],
-  ["/performance", "My Performance", Award, ["performance.own.read", "performance.review.finalise"]],
-  ["/my-performance", "Earlier Ratings", Award, ["performance.own.read"]],
-  ["/my-dscs", "My DSCs", KeyRound, ["dsc.own.manage"]],
+  ["/", "Dashboard", ["dashboard.read"], "dashboard"],
+  ["/tasks", "My Tasks", ["task_assignment.read"], "work"],
+  ["/attendance", "My Attendance", ["attendance.own.read"], "attendance"],
+  ["/reports", "My Reports", ["dar.own.read"], "work"],
+  ["/leaves", "My Leaves", ["leave.own.read"], "leave"],
+  ["/leave-balances", "My Leave Balance", ["leave.own.read"], "leave"],
+  ["/holidays", "Holidays", ["holiday.read"], "attendance"],
+  ["/my-payroll", "My Salary", ["payroll.own.read"], "pay"],
+  ["/my-payslips", "My Payslips", ["payslip.own.read"], "pay"],
+  ["/profile", "Profile", ["employee.profile.read"], "me"],
+  ["/my-announcements", "Announcements", ["announcement.read"], "updates"],
+  ["/company-policies", "Company Policies", ["policy.read"], "updates"],
+  ["/performance", "My Performance", ["performance.own.read", "performance.review.finalise"], "performance"],
+  ["/my-performance", "Earlier Ratings", ["performance.own.read"], "performance"],
+  ["/my-dscs", "My DSCs", ["dsc.own.manage"], "me"],
 ];
 
+// Side-menu items, in this order (at most 10). Each shows when the user has
+// at least one of its entries; it opens the first one, the rest are tabs.
+const GROUPS = [
+  ["dashboard", "Dashboard", LayoutDashboard],
+  ["employees", "Employees", Users],
+  ["organisation", "Organisation", Building2],
+  ["attendance", "Attendance", Clock],
+  ["leave", "Leave", CalendarDays],
+  ["work", "Work", ClipboardList],
+  ["performance", "Performance", Award],
+  ["pay", "Pay", Wallet],
+  ["updates", "Updates", Megaphone],
+  ["access", "Access", ShieldCheck],
+];
+
+// The entry the current path belongs to: an exact match, else the longest
+// entry whose path is a parent of it (/employees/new → Employees).
+const entryFor = (links, pathname) => {
+  let best = null;
+  for (const link of links) {
+    const [path] = link;
+    const match = pathname === path || (path !== "/" && pathname.startsWith(`${path}/`));
+    if (match && (!best || path.length > best[0].length)) best = link;
+  }
+  return best;
+};
+
 const roleLabel = { hr: "HR", manager: "Manager", employee: "Employee" };
+const initialsOf = (name) => (name || "User").split(" ").filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
 
 const formatDate = d => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-");
 const formatTime = d => (d ? new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }) : "-");
 
 // ---------- the only place the logged-in user's details appear ----------
-function UserBadge({ user }) {
-  const initials = (user.name || "User").split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
-  const designation = user.designation || user.employee?.designation || "Designation not set";
+// Bottom of the side menu: avatar, name and role. It opens Profile, My DSCs
+// (for those who have them) and Log out.
+function UserBlock({ user, items, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const menuId = "user-menu";
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+
+  const role = roleLabel[user.role] || user.role;
+  const itemClass = "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-ui font-medium text-ink hover:bg-menu-hover";
+
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">{initials}</span>
-      <div className="min-w-0 max-w-[9rem] leading-tight sm:max-w-[14rem]">
-        <p className="truncate text-sm font-bold text-slate-900">{user.name || "User"}</p>
-        <p className="truncate text-xs text-slate-500">{designation}</p>
-      </div>
-      <span className="hidden rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 sm:inline">
-        {roleLabel[user.role] || user.role}
-      </span>
+    <div ref={ref} className="relative flex-none border-t border-divider pt-2 max-[720px]:border-t-0 max-[720px]:border-l max-[720px]:pl-2 max-[720px]:pt-0">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        title={`${user.name || "User"} (${role})`}
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full flex-col items-center gap-1 rounded-lg px-0.5 py-1 hover:bg-menu-hover max-[720px]:min-w-16"
+      >
+        <span className="grid h-7 w-7 place-items-center rounded-full bg-avatar-bg text-label font-semibold text-avatar-fg">{initialsOf(user.name)}</span>
+        <span className="w-full truncate text-center text-menu font-semibold text-ink">{user.name || "User"}</span>
+        <span className="w-full truncate text-center text-menu text-ink-muted">{role}</span>
+      </button>
+
+      {open && (
+        <div id={menuId} role="menu" aria-label="Your account"
+          className="absolute bottom-0 left-full z-50 ml-2 w-48 rounded-lg border border-line bg-surface p-1 shadow-lg max-[720px]:bottom-auto max-[720px]:left-auto max-[720px]:right-0 max-[720px]:top-full max-[720px]:ml-0 max-[720px]:mt-1">
+          <p className="truncate px-2.5 pb-1 pt-1.5 text-label text-ink-muted">{user.email}</p>
+          {items.map(([to, label]) => (
+            <Link key={to} to={to} role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
+              {to === "/profile" ? <User size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}{label}
+            </Link>
+          ))}
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); onLogout(); }} className={`${itemClass} text-error`}>
+            <LogOut size={14} aria-hidden="true" />Logout
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -212,7 +275,7 @@ function NotificationItem({ notification: n, onMarkRead, marking, onOpen }) {
 export default function Layout() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
-  const [open, setOpen] = useState(false);
+  const { pathname } = useLocation();
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unread, setUnread] = useState(0);
@@ -300,7 +363,7 @@ const userPermissions = Array.isArray(user.permissions)
 
 const seenPaths = new Set();
 
-const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
+const links = roleNavigation.filter(([path, , requiredPermissions]) => {
   if (seenPaths.has(path)) return false;
 
   const hasPermission = requiredPermissions.some((permission) =>
@@ -322,51 +385,64 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
     }
   };
 
+  // Side-menu items: the groups the user has at least one entry in; Profile
+  // and My DSCs live in the user block.
+  const menu = GROUPS
+    .map(([key, label, Icon]) => ({ key, label, Icon, tabs: links.filter((link) => link[3] === key) }))
+    .filter((group) => group.tabs.length > 0);
+  const meItems = ["/profile", "/my-dscs"].map((path) => links.find((link) => link[0] === path && link[3] === "me")).filter(Boolean);
+  const current = entryFor(links, pathname);
+  const activeGroup = current ? menu.find((group) => group.key === current[3]) : null;
+  const tabs = activeGroup?.tabs.length > 1 ? activeGroup.tabs : [];
+  const announcementsPage = links.find(([path]) => path === "/my-announcements" || path === "/announcements")?.[0];
+
+  // Exact match when another entry sits under this one (/attendance and
+  // /attendance/report), as in the old menu.
+  const exact = (to) => to === "/" || links.some(([other]) => other.startsWith(`${to}/`));
+
   return (
-    <div className="min-h-screen bg-slate-50 md:flex">
-      {open && <div className="fixed inset-0 z-20 bg-slate-900/50 backdrop-blur-sm md:hidden" onClick={() => setOpen(false)} />}
+    <div className="flex h-screen flex-col overflow-hidden bg-ground max-[720px]:h-auto max-[720px]:overflow-visible">
+      <AnnouncementStrip items={announcements} to={announcementsPage} />
 
-      <aside className={`fixed inset-y-0 left-0 z-30 flex w-60 flex-col bg-slate-900 text-slate-300 shadow-xl transition-transform duration-300 md:sticky md:top-0 md:h-screen md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
-          <div className="flex items-center gap-3 text-white">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-600 text-lg font-bold">H</span>
-            <div>
-              <p className="text-lg font-bold tracking-wide">HRMS</p>
-              <p className="text-[10px] text-slate-400">Management System</p>
+      {/* Side menu and content column. Must not wrap on desktop, or the
+          content stops scrolling (UI redesign spec, layout traps). */}
+      <div className="flex min-h-0 flex-1 max-[720px]:flex-col">
+        <aside className="flex w-[84px] flex-none flex-col gap-0.5 border-r border-line bg-surface px-1.5 py-2 max-[720px]:w-full max-[720px]:flex-row max-[720px]:items-center max-[720px]:gap-1 max-[720px]:overflow-x-auto max-[720px]:border-b max-[720px]:border-r-0">
+          <Link to="/" aria-label="HRMS home" title="HRMS"
+            className="mx-auto mb-1.5 grid h-9 w-9 flex-none place-items-center rounded-lg bg-accent text-ui font-bold text-white max-[720px]:mx-1 max-[720px]:mb-0">
+            H
+          </Link>
+
+          <nav aria-label="Main menu" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[720px]:flex-row max-[720px]:overflow-visible">
+            {menu.map(({ key, label, Icon, tabs: groupTabs }) => {
+              const active = activeGroup?.key === key;
+              return (
+                <Link key={key} to={groupTabs[0][0]} aria-current={active ? "page" : undefined}
+                  className={`flex flex-none flex-col items-center gap-0.5 rounded-lg px-0.5 py-1 text-center text-menu font-semibold transition-colors max-[720px]:min-w-16 ${
+                    active ? "bg-accent-soft text-accent" : "text-ink-menu hover:bg-menu-hover"
+                  }`}>
+                  <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
+                  <span className="w-full truncate">{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+
+          <UserBlock user={user} items={meItems} onLogout={handleLogout} />
+        </aside>
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden max-[720px]:overflow-visible">
+          <header className="flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2">
+            <div className="min-w-0">
+              <p className="truncate text-page-title font-bold text-ink">{activeGroup?.label || current?.[1] || "HRMS"}</p>
+              {current && <p className="truncate text-label text-ink-muted">{current[1]}</p>}
             </div>
-          </div>
-          <button className="rounded-lg p-2 hover:bg-slate-800 md:hidden" aria-label="Close menu" onClick={() => setOpen(false)}><X size={20} /></button>
-        </div>
-
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-          {links.map(([to, label, Icon]) => (
-            // Exact match when another link sits under this one
-            // (/attendance and /attendance/report).
-            <NavLink key={to} to={to} end={to === "/" || links.some(([other]) => other.startsWith(`${to}/`))} onClick={() => setOpen(false)}
-              className={({ isActive }) => `group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${isActive ? "bg-indigo-600 text-white" : "text-slate-400 hover:bg-white/10 hover:text-white"}`}>
-              <Icon size={18} />
-              <span className="flex-1">{label}</span>
-            </NavLink>
-          ))}
-        </nav>
-
-      </aside>
-
-      <div className="min-w-0 flex-1">
-        <header data-app-header className="sticky top-0 z-10 flex items-center gap-4 border-b border-slate-200 bg-white/90 px-4 py-2.5 backdrop-blur md:px-6">
-          <div className="flex shrink-0 items-center gap-3">
-            <button className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><Menu size={21} /></button>
-            <UserBadge user={user} />
-          </div>
-
-          <AnnouncementMarquee items={announcements} />
-
-          <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
           {hasInbox && (
             <div className="relative">
               <button type="button" aria-label="Notifications" title="HR Notifications"
                 onClick={() => { const next = !bellOpen; setBellOpen(next); if (next) fetchNotifications(true); }}
-                className="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-indigo-600">
+                className="relative grid h-8 w-8 place-items-center rounded-md border border-control bg-surface text-ink-menu hover:border-control-hover hover:text-accent">
                 <Bell size={20} />
                 {unread > 0 && (
                   <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full border-2 border-white bg-red-500 px-1 text-[10px] font-bold text-white">{unread > 99 ? "99+" : unread}</span>
@@ -376,7 +452,7 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
               {bellOpen && (
                 <>
                   <button type="button" aria-label="Close notifications" className="fixed inset-0 z-30 cursor-default" onClick={() => setBellOpen(false)} />
-                  <div className="absolute right-0 top-14 z-40 w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                  <div className="absolute right-0 top-full z-40 mt-2 w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
                     <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                       <div>
                         <h3 className="text-sm font-bold text-slate-800">HR Notifications</h3>
@@ -430,16 +506,27 @@ const links = roleNavigation.filter(([path, , , requiredPermissions]) => {
               )}
             </div>
           )}
-          <button type="button" onClick={handleLogout} title="Log out" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600">
-            <LogOut size={17} /><span className="hidden sm:inline">Logout</span>
-          </button>
-          </div>
-        </header>
+            </div>
+          </header>
 
-        {/* wide enough for the calendar to take one third of the screen */}
-        <main className="mx-auto max-w-[1600px] p-4 md:p-6">
-          <Outlet context={{ announcements, refreshAnnouncements }} />
-        </main>
+          {tabs.length > 0 && (
+            <nav aria-label={`${activeGroup.label} pages`}
+              className="flex flex-none gap-4 overflow-x-auto border-b border-line bg-surface px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {tabs.map(([to, label]) => (
+                <NavLink key={to} to={to} end={exact(to)}
+                  className={({ isActive }) => `-mb-px inline-flex h-[38px] flex-none items-center whitespace-nowrap border-b-2 text-ui font-semibold transition-colors ${
+                    isActive ? "border-accent text-accent" : "border-transparent text-ink-menu hover:text-ink"
+                  }`}>
+                  {label}
+                </NavLink>
+              ))}
+            </nav>
+          )}
+
+          <main data-app-main className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-3 max-[720px]:overflow-visible">
+            <Outlet context={{ announcements, refreshAnnouncements }} />
+          </main>
+        </div>
       </div>
     </div>
   );

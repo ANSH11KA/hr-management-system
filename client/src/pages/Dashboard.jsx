@@ -147,7 +147,7 @@ const actions = [
   const who = admin || manager;
   return (
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-      <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-20 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
+      <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
         <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
       </aside>
 

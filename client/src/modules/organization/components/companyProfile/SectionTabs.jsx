@@ -22,7 +22,7 @@ export default function SectionTabs({
   statuses = {},
   onNavigate,
   sticky = true,
-  className = "-mx-4 mb-4 md:-mx-6",
+  className = "-mx-4 mb-4",
 }) {
   const top = useAppHeaderHeight();
   const listRef = useRef(null);

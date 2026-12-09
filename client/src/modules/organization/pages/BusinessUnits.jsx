@@ -19,6 +19,7 @@ import {
 
 import { listCompanies } from "../services/organizationService";
 import { errMsg } from "../../../api";
+import { scrollPage } from "../../../utils/scrollPage";
 
 const emptyForm = {
   company: "",
@@ -141,7 +142,7 @@ export default function BusinessUnits() {
     setSelectedCompany(unit.company?._id || unit.company || "");
     setError("");
     setSuccess("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    scrollPage({ top: 0, behavior: "smooth" });
   };
 
   const handleStatus = async (unit) => {

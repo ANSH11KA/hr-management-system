@@ -150,3 +150,6 @@ Decided 2026-12-09; build only after the Day 7 deployment.
    sessions end). Security review S7.
 2. HR sends a password reset link to an employee (one-use, expiring, like
    the invite link; only a hash of the token stored). Security review S7.
+3. Self-host the Inter font (client/public) instead of the Google Fonts
+   link in client/index.html. UI redesign stage 1 kept the link
+   (2026-12-09).

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 
-// Height of the app's sticky top bar (Layout, [data-app-header]); its
-// height depends on the announcement bar, so it is measured. Lets page
-// content stick right below it.
+// Offset for page content that sticks to the top: the height of an app bar
+// marked [data-app-header] that overlays the scrolling area. Since the UI
+// redesign shell (Layout.jsx) the strip, top bar and tabs sit outside the
+// scrolling <main>, so nothing carries the marker and the offset is 0:
+// sticky content sticks to the top of the content area.
 export default function useAppHeaderHeight() {
   const [height, setHeight] = useState(0);
   useEffect(() => {

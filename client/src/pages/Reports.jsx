@@ -33,6 +33,7 @@ import DarReviewPanel from "../components/dar/DarReviewPanel";
 import DarAttachments from "../components/dar/DarAttachments";
 import DarReportDetails from "../components/dar/DarReportDetails";
 import { canAttachToReport, canEditReport, canReviewReport, darPermissions, isOwnReport, reportHours } from "../components/dar/darAccess";
+import { scrollPage } from "../utils/scrollPage";
 
 // --------------------------------------------------
 // Date helpers
@@ -785,7 +786,7 @@ export default function Reports() {
       setEditingId(null);
       setReloadKey((key) => key + 1);
 
-      window.scrollTo({
+      scrollPage({
         top: 0,
         behavior: "smooth",
       });
@@ -852,7 +853,7 @@ export default function Reports() {
       }),
     });
 
-    window.scrollTo({
+    scrollPage({
       top: 0,
       behavior: "smooth",
     });
