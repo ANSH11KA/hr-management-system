@@ -3,6 +3,7 @@
 import fs from "fs";
 
 import TaskAssignment from "../models/TaskAssignment.js";
+import { BREAKDOWN_POPULATE } from "../services/breakdownPopulate.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 import { objectId, text } from "../../../shared/validation/inputs.js";
 import { removeUploadedFile, resolveUploadPath } from "../../../middleware/uploadFactory.js";
@@ -35,7 +36,8 @@ const loadVisible = async (req, { populate = false } = {}) => {
       .populate("helpers.approvedBy", "name email")
       .populate("activityHistory.actorUser", "name email")
       .populate("comments.author", "name email")
-      .populate("attachments.uploadedBy", "name email");
+      .populate("attachments.uploadedBy", "name email")
+      .populate([...BREAKDOWN_POPULATE]);
   }
   const assignment = await query;
   if (!assignment) throw Object.assign(new Error("Task not found"), { statusCode: 404 });

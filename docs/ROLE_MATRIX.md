@@ -73,7 +73,7 @@ reaching only the public routes.
 | /reports | 11 | 11 | 6 | 11 | 10 | 10 | 0 |
 | /roles | 8 | 8 | 8 | 0 | 0 | 0 | 0 |
 | /shifts | 7 | 7 | 7 | 0 | 0 | 0 | 0 |
-| /task-assignments | 15 | 15 | 13 | 15 | 13 | 13 | 0 |
+| /task-assignments | 15 | 15 | 14 | 15 | 13 | 13 | 0 |
 | /tasks | 4 | 4 | 4 | 1 | 1 | 1 | 0 |
 
 ## HR without an employee profile
@@ -94,7 +94,6 @@ for team views, a profile or `leave.org.read`.
 - `POST /holidays/:id/choose`
 - `DELETE /holidays/:id/choose`
 - `PATCH /task-assignments/:id/progress`
-- `PUT /task-assignments/:id/breakdown`
 - `GET /help-requests/team-members`
 - `POST /help-requests`
 - `PATCH /help-requests/:id/helper-response`
@@ -544,7 +543,7 @@ for team views, a profile or `leave.org.read`.
 | GET | `/task-assignments/:id/attachments/:attachmentId` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | DELETE | `/task-assignments/:id/attachments/:attachmentId` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | PATCH | `/task-assignments/:id/progress` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
-| PUT | `/task-assignments/:id/breakdown` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| PUT | `/task-assignments/:id/breakdown` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | PATCH | `/task-assignments/:id/breakdown/:stepId/manager-remark` | ✓ | ✓ | ✓ | 403 | 403 | 401 |
 | PATCH | `/task-assignments/:id/deactivate` | ✓ | ✓ | ✓ | 403 | 403 | 401 |
 

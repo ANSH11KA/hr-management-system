@@ -55,9 +55,10 @@ r.post("/task-assignments/:id/attachments", protect, readTasks, taskAttachmentUp
 r.get("/task-assignments/:id/attachments/:attachmentId", protect, readTasks, taskDetail.downloadAttachment);
 r.delete("/task-assignments/:id/attachments/:attachmentId", protect, readTasks, taskDetail.removeAttachment);
 
-// Progress and breakdown: the assignee or a helper
+// Progress: the assignee or a helper. Breakdown steps: also their manager
+// or HR (breakdownEditorRole decides in the handler)
 r.patch("/task-assignments/:id/progress", protect, progressTasks, requireEmployeeProfile, taskAssignment.updateProgress);
-r.put("/task-assignments/:id/breakdown", protect, progressTasks, requireEmployeeProfile, taskAssignment.saveBreakdown);
+r.put("/task-assignments/:id/breakdown", protect, requireAnyPermission("task_assignment.progress", "task_assignment.review"), taskAssignment.saveBreakdown);
 
 // Review remark on a breakdown step, and deactivation (in scope; never on
 // one's own task, except deactivating one the user created)

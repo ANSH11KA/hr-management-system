@@ -624,8 +624,7 @@
   "path": "/task-assignments/:id/breakdown",
   "chain": [
    "middleware/auth.js#protect",
-   "requirePermission(task_assignment.progress)",
-   "middleware/auth.js#requireEmployeeProfile",
+   "requireAnyPermission(task_assignment.progress, task_assignment.review)",
    "modules/tasks/controllers/taskAssignment.js#saveBreakdown"
   ]
  },

@@ -442,7 +442,7 @@ Client calls with no matching route: 0.
 | GET | `/task-assignments/:id/attachments/:attachmentId` | any of `task_assignment.read`, `task_assignment.team.read`, `task_assignment.org.read` |  | yes |
 | DELETE | `/task-assignments/:id/attachments/:attachmentId` | any of `task_assignment.read`, `task_assignment.team.read`, `task_assignment.org.read` |  | yes |
 | PATCH | `/task-assignments/:id/progress` | `task_assignment.progress` | employee profile | yes |
-| PUT | `/task-assignments/:id/breakdown` | `task_assignment.progress` | employee profile | yes |
+| PUT | `/task-assignments/:id/breakdown` | any of `task_assignment.progress`, `task_assignment.review` |  | yes |
 | PATCH | `/task-assignments/:id/breakdown/:stepId/manager-remark` | `task_assignment.review` |  | yes |
 | PATCH | `/task-assignments/:id/deactivate` | `task_assignment.review` |  | yes |
 

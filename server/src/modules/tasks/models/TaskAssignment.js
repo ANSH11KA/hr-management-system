@@ -114,6 +114,37 @@ const breakdownStepSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+
+    // Who added the step and when; who last changed it. Steps saved
+    // before these fields existed have null (shown as "not recorded").
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    createdAt: {
+      type: Date,
+      default: null,
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    updatedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // The help request (one of this task's) that covers this step, if any.
+    helpRequest: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TeamHelpRequest",
+      default: null,
+    },
   },
   {
     _id: true,

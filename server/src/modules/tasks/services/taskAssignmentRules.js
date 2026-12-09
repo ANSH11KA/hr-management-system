@@ -234,3 +234,51 @@ export const assertCanDeactivateTask = ({ employeeIds, employee, user, assignmen
     throw fail(403, "You can't deactivate a task someone else assigned to you.");
   }
 };
+
+// =====================================================
+// TASK BREAKDOWN
+// =====================================================
+
+const ofId = (value) => value?._id ?? value;
+
+// Who may add and change a task's breakdown steps:
+//   "worker"   - the assignee or a helper (task_assignment.progress)
+//   "reviewer" - someone who oversees the task (task_assignment.review):
+//                a manager for their reporting tree, HR for anyone.
+// Throws 404 when the user can't see the task, 403 when they can see it
+// but may not plan it.
+export const breakdownEditorRole = ({ permissions = [], employeeIds, employee, assignment }) => {
+  const assignee = Boolean(employee?._id) && sameId(ofId(assignment.assignedTo), employee._id);
+  if (permissions.includes("task_assignment.progress") && (assignee || isHelper(assignment, employee))) return "worker";
+  if (!canSeeTask({ employeeIds, employee, assignment })) throw fail(404, "Active task assignment not found");
+  if (permissions.includes("task_assignment.review") && inScope(employeeIds, ofId(assignment.assignedTo))) return "reviewer";
+  throw fail(403, "Only the assignee, a helper, their manager or HR can plan this task's steps.");
+};
+
+// The fields of a step that count as a change (who changed it, and when).
+const blockerKey = (blocker = {}) =>
+  [blocker.hasBlocker ? 1 : 0, blocker.description || "", blocker.resolutionPlan || "", blocker.status || "Open", blocker.resolutionNote || ""].join("\u0000");
+
+export const stepChanged = (before, after) =>
+  ["title", "description", "date", "startTime", "endTime", "status", "employeeRemark"].some((key) => (before[key] ?? "") !== (after[key] ?? "")) ||
+  blockerKey(before.blocker) !== blockerKey(after.blocker) ||
+  String(ofId(before.helpRequest) ?? "") !== String(ofId(after.helpRequest) ?? "");
+
+// Fills in who added and who last changed a step. A new step is added by
+// the user now; an existing step keeps its author and gets the user as
+// its last editor only when something changed.
+export const stampStep = ({ step, existing, userId, now }) => {
+  if (!existing) return { ...step, createdBy: userId, createdAt: now, updatedBy: userId, updatedAt: now };
+  const kept = { createdBy: existing.createdBy ?? null, createdAt: existing.createdAt ?? null };
+  if (!stepChanged(existing, step)) return { ...step, ...kept, updatedBy: existing.updatedBy ?? null, updatedAt: existing.updatedAt ?? null };
+  return { ...step, ...kept, updatedBy: userId, updatedAt: now };
+};
+
+// The help requests a breakdown may link: those of the same task. ids are
+// the linked ids (strings); taskRequestIds the ids of this task's requests.
+// Returns the 1-based position of the first step linking another one, or 0.
+export const firstForeignHelpLink = (linkedIds, taskRequestIds) => {
+  const own = new Set(taskRequestIds.map(String));
+  const index = linkedIds.findIndex((id) => id && !own.has(String(id)));
+  return index + 1;
+};

@@ -2,6 +2,8 @@
 import mongoose from "mongoose";
 
 import TaskAssignment from "../../../modules/tasks/models/TaskAssignment.js";
+import TeamHelpRequest from "../models/TeamHelpRequest.js";
+import { BREAKDOWN_POPULATE, withBreakdown } from "../services/breakdownPopulate.js";
 import Employee from "../../../modules/employees/models/Employee.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 
@@ -21,6 +23,9 @@ import {
   assertCanReopen,
   assertCanReviewTask,
   assignedByKindFor,
+  breakdownEditorRole,
+  firstForeignHelpLink,
+  stampStep,
   planProgressUpdate,
   checkAssignee,
   checkStatusChange,
@@ -169,6 +174,7 @@ export const listAssignments = wrap(async (req, res) => {
         populate: { path: "user", select: "name email" },
       })
       .populate("helpers.approvedBy", "name email")
+      .populate([...BREAKDOWN_POPULATE])
       .sort({ dueDate: 1, createdAt: -1 })
       .skip(skip)
       .limit(limit),
@@ -303,7 +309,7 @@ export const updateProgress = wrap(async (req, res) => {
     await notifyTaskEvent("status_changed", assignment, { actorUser: req.user, actorEmployee: req.employee, fromStatus: from, toStatus: plan.status });
   }
 
-  const updatedAssignment = await TaskAssignment.findById(
+  const updatedAssignment = await withBreakdown(TaskAssignment.findById(
     assignment._id
   )
     .populate({
@@ -314,7 +320,7 @@ export const updateProgress = wrap(async (req, res) => {
         select: "name email",
       },
     })
-    .populate("assignedBy", "name email");
+    .populate("assignedBy", "name email"));
 
   return res.status(200).json({
     message: "Task progress updated successfully",
@@ -325,21 +331,17 @@ export const updateProgress = wrap(async (req, res) => {
 
 
 // =====================================
-// SAVE EMPLOYEE TASK BREAKDOWN
-// Employee: Own active assignment only
-// Manager remarks are preserved from the database
+// SAVE TASK BREAKDOWN
+// The assignee or a helper, their manager (reporting tree) or HR
+// (breakdownEditorRole). Each step records who added it and who last
+// changed it; a step may link one of this task's help requests.
+// Manager remarks are preserved from the database.
 // =====================================
 
 export const saveBreakdown = wrap(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
     return res.status(400).json({
       message: "Invalid task assignment ID",
-    });
-  }
-
-  if (!req.employee) {
-    return res.status(403).json({
-      message: "Employee profile not found",
     });
   }
 
@@ -358,14 +360,6 @@ export const saveBreakdown = wrap(async (req, res) => {
   const assignment = await TaskAssignment.findOne({
     _id: req.params.id,
     isActive: true,
-    $or: [
-      {
-        assignedTo: req.employee._id,
-      },
-      {
-        "helpers.employee": req.employee._id,
-      },
-    ],
   });
 
   if (!assignment) {
@@ -373,6 +367,10 @@ export const saveBreakdown = wrap(async (req, res) => {
       message: "Active task assignment not found",
     });
   }
+
+  const { employeeIds } = await taskScope(req);
+  breakdownEditorRole({ permissions: req.permissions, employeeIds, employee: req.employee, assignment });
+  const now = new Date();
 
   if (assignment.status === "Completed") {
     return res.status(400).json({
@@ -561,6 +559,18 @@ const protectedStepIds = new Set(
       });
     }
 
+    // The help request this step links (an id, or the populated object
+    // the client got back); checked against the task's requests below.
+    const helpRequestRaw = step.helpRequest?._id ?? step.helpRequest ?? null;
+
+    if (helpRequestRaw !== null && helpRequestRaw !== "" && !mongoose.Types.ObjectId.isValid(helpRequestRaw)) {
+      return res.status(400).json({
+        message: `Step ${index + 1}: Invalid help request`,
+      });
+    }
+
+    const helpRequest = helpRequestRaw ? String(helpRequestRaw) : null;
+
     let existingStep = null;
 
     if (step._id !== undefined && step._id !== null) {
@@ -620,13 +630,16 @@ if (existingStep?.managerRemark?.trim()) {
       managerRemarkBy: existingStep
         ? existingStep.managerRemarkBy
         : null,
+      helpRequest,
     };
 
     if (existingStep) {
       sanitizedStep._id = existingStep._id;
     }
 
-    sanitizedSteps.push(sanitizedStep);
+    sanitizedSteps.push(
+      stampStep({ step: sanitizedStep, existing: existingStep, userId: req.user._id, now })
+    );
   }
 
   const submittedStepIds = new Set(
@@ -645,14 +658,39 @@ if (removedProtectedStep) {
   });
 }
 
+  // Linked help requests must be this task's own.
+  const linkedHelp = sanitizedSteps.map((step) => step.helpRequest);
+
+  if (linkedHelp.some(Boolean)) {
+    const taskRequests = await TeamHelpRequest.find({
+      task: assignment._id,
+      _id: { $in: linkedHelp.filter(Boolean) },
+    })
+      .select("_id")
+      .lean();
+    const foreign = firstForeignHelpLink(linkedHelp, taskRequests.map((request) => request._id));
+
+    if (foreign) {
+      return res.status(400).json({
+        message: `Step ${foreign}: That help request isn't one of this task's.`,
+      });
+    }
+  }
+
+  // Store the steps. (This line was missing since 4 Dec 2026, commit
+  // 5f269b2: the save answered "saved" but kept nothing.)
+  assignment.breakdown = sanitizedSteps;
+
   assignment.activityHistory.push({
-    actor: req.employee._id,
+    actor: req.employee?._id ?? null,
+    actorUser: req.user._id,
     action: "breakdown_updated",
     details: "Task breakdown updated",
-    createdAt: new Date(),
+    createdAt: now,
   });
 
   await assignment.save();
+  await TaskAssignment.populate(assignment, [...BREAKDOWN_POPULATE]);
 
   return res.status(200).json({
     message: "Task breakdown saved successfully",
@@ -713,6 +751,7 @@ export const saveManagerRemark = wrap(async (req, res) => {
   step.managerRemarkBy = req.user._id;
 
   await assignment.save();
+  await TaskAssignment.populate(assignment, [...BREAKDOWN_POPULATE]);
 
   return res.status(200).json({
     message: "Manager remark saved successfully",
@@ -762,7 +801,7 @@ export const deactivateAssignment = wrap(async (req, res) => {
 // =====================================
 
 const populateTask = (query) =>
-  query
+  withBreakdown(query)
     .populate({
       path: "assignedTo",
       select: "employeeId personal department designation user",
