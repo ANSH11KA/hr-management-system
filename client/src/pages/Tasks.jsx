@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 
@@ -13,11 +13,11 @@ import TaskFilters from "../components/tasks/TaskFilters";
 import TaskList from "../components/tasks/TaskList";
 import CreateTaskModal from "../components/tasks/CreateTaskModal";
 import UpdateProgressModal from "../components/tasks/UpdateProgressModal";
-import TaskBreakdownModal from "../components/tasks/TaskBreakdownModal";
 import TaskDetailDrawer from "../components/tasks/TaskDetailDrawer";
 import HelpRequestsPanel from "../components/tasks/help/HelpRequestsPanel";
 import HelpRequestModal from "../components/tasks/help/HelpRequestModal";
 import { getEmployeeName } from "../components/tasks/taskUtils";
+import { workEntriesApi } from "../components/workBreakdown/workBreakdownUtils";
 import { EMPTY_FILTERS, canWorkOn, taskPermissions } from "../components/tasks/taskAccess";
 
 export default function Tasks() {
@@ -45,7 +45,6 @@ export default function Tasks() {
     createTask,
     updateProgress,
     deactivateTask,
-    applyBreakdown,
   } = useTaskAssignments(perms.canAssignOthers, filters);
 
   // requester asks -> helper accepts -> a reviewer approves where needed
@@ -68,7 +67,6 @@ export default function Tasks() {
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [progressTask, setProgressTask] = useState(null);
-  const [breakdownTaskId, setBreakdownTaskId] = useState(null);
   const [helpTask, setHelpTask] = useState(null);
 
   // ?task=<id> (from a notification) opens the task.
@@ -76,8 +74,25 @@ export default function Tasks() {
   const openDetails = (task) => setSearchParams({ task: task._id });
   const closeDetails = () => setSearchParams({});
 
-  // Look the task up by id so the modal always sees the latest data.
-  const breakdownTask = tasks.find((t) => t._id === breakdownTaskId) || null;
+  // Work breakdown counts and time per shown task (docs/WORK_BREAKDOWN.md).
+  const [breakdownSummaries, setBreakdownSummaries] = useState({});
+  const shownIds = shownTasks.map((task) => task._id).join(",");
+  const [summaryReload, setSummaryReload] = useState(0);
+  useEffect(() => {
+    const ids = shownIds ? shownIds.split(",") : [];
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 200) chunks.push(ids.slice(i, i + 200));
+    let alive = true;
+    Promise.all(chunks.map((chunk) => workEntriesApi.taskSummary(chunk)))
+      .then((parts) => alive && setBreakdownSummaries(Object.assign({}, ...parts)))
+      .catch(() => {
+        // Counts are extra; the tree shows its own errors.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [shownIds, summaryReload]);
+  const helpRequestsOf = (task) => (help.requests || []).filter((request) => String(request.task?._id || request.task) === String(task._id));
 
   const openCreateModal = () => {
     setError("");
@@ -147,7 +162,10 @@ export default function Tasks() {
           setProgressTask(task);
         }}
         onDeactivate={deactivateTask}
-        onOpenBreakdown={(task) => setBreakdownTaskId(task._id)}
+        breakdownSummaries={breakdownSummaries}
+        helpRequestsOf={helpRequestsOf}
+        loadPeople={perms.canHelpRequest ? help.loadTeamMembers : undefined}
+        onBreakdownChanged={() => setSummaryReload((n) => n + 1)}
         onRequestHelp={(task) => {
           setError("");
           setHelpTask(task);
@@ -180,15 +198,6 @@ export default function Tasks() {
             if (!message) setSuccess("Help request sent.");
             return message;
           }}
-        />
-      )}
-
-      {breakdownTask && (
-        <TaskBreakdownModal
-          task={breakdownTask}
-          isEmployee={canWorkOn(breakdownTask, perms)}
-          onClose={() => setBreakdownTaskId(null)}
-          onUpdated={applyBreakdown}
         />
       )}
 

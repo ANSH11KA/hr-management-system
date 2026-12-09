@@ -12,8 +12,11 @@ export default function TaskList({
   onOpenDetails,
   onUpdateProgress,
   onDeactivate,
-  onOpenBreakdown,
   onRequestHelp,
+  breakdownSummaries = {},
+  helpRequestsOf = () => [],
+  loadPeople,
+  onBreakdownChanged,
 }) {
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -69,7 +72,10 @@ export default function TaskList({
               onOpenDetails={onOpenDetails}
               onUpdateProgress={onUpdateProgress}
               onDeactivate={onDeactivate}
-              onOpenBreakdown={onOpenBreakdown}
+              breakdownSummary={breakdownSummaries[task._id]}
+              helpRequests={helpRequestsOf(task)}
+              loadPeople={loadPeople}
+              onBreakdownChanged={onBreakdownChanged}
               onRequestHelp={onRequestHelp}
             />
           ))}

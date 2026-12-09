@@ -11,7 +11,7 @@ worktree `..\hrms-work`.
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | The one-level steps embedded in a task (`TaskAssignment.breakdown`, branch `tasks-breakdown`) | Replaced by this feature in the screens. The embedded field stays in the model. Condition: no step a person typed may silently disappear; how existing steps carry over is decided before part C. |
+| D1 | The one-level steps embedded in a task (`TaskAssignment.breakdown`, branch `tasks-breakdown`) | Replaced by this feature in the screens. The embedded field stays in the model. Existing steps show read-only under the task as "Earlier steps" (decided 2026-12-09), so nothing typed disappears. |
 | D2 | Do a task's entries show under the DAR line linked to that task? | Yes, read-only, those dated on the report's date, marked "from the task". Stored once. |
 | D3 | Who adds entries | The owner (the task's assignee or the report's employee) and, on a task, its helpers. Everyone changes and deletes only their own entries. |
 | D4 | When a DAR's entries lock | Entries follow the report's own editable state: editable in Draft and Revision Required, read-only otherwise. A revision request makes them editable again (tested). |
@@ -72,9 +72,17 @@ Default role sizes after this: hr 78, manager 43, employee 30.
 ## Old one-level steps (D1)
 
 - hrms_dev, checked 2026-12-09 through the API as HR: 141 tasks, none with steps.
-- Production: steps could only have been saved between PR #1 (2026-11-28 22:36 IST, the feature) and PR #3 (2026-12-04 16:49 IST, the bug that stopped saving), and only if production ran main then. Not checked.
+- Production backup of 2026-12-08 17:00 IST, read offline: 5 tasks, 2 with steps, 5 steps, 1 with a manager remark.
+- Production: steps could only have been saved between PR #1 (2026-11-28 22:36 IST, the feature) and PR #3 (2026-12-04 16:49 IST, the bug that stopped saving), and only if production ran main then. 
 - If the save hotfix goes live, new steps will be stored on production until this feature deploys.
-- Proposal: show any old steps read-only under the task ("Earlier steps"), so nothing typed disappears; converting them to entries can follow later if wanted.
+- Decided: shown read-only under the task as "Earlier steps"; converting them to entries can follow later if wanted.
+
+## Screens
+
+Client: `client/src/components/workBreakdown/` (WorkBreakdownTree, WorkEntryRow, WorkEntryForm, EarlierSteps, workBreakdownUtils).
+
+- Tasks page: the arrow on a task card opens its work breakdown. The card's badge shows "N entries · time" (or the number of earlier steps). "Add entry" appears for those who may add; each entry's arrow shows when, who added and changed it, help, both remarks, the actions allowed (Add sub-entry, Edit, Delete, manager remark) and its sub-entries.
+- The old "Work breakdown" window (TaskBreakdownModal) is no longer opened; its files stay until the old steps are retired.
 
 ## Parts
 
@@ -82,6 +90,6 @@ Default role sizes after this: hr 78, manager 43, employee 30.
 |---|---|---|
 | A | Model, rules, unit tests | done |
 | B | API, permissions, handler and role tests | done |
-| C | Tasks page tree | |
+| C | Tasks page tree | done |
 | D | DAR page tree and manager review | |
 | E | Smoke section, browser check on :5175 | needs OK (writes to hrms_dev) |
