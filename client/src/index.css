@@ -278,6 +278,27 @@
     left: auto;
     right: 0;
   }
+  /* 720px or narrower: still one row, but it scrolls sideways; each card is
+     at least 130px and as wide as its label and value, so nothing is cut.
+     The detail box is off here: the scrolling row would clip it (and there's
+     no hover on touch). */
+  @media (max-width: 720px) {
+    .number-cards {
+      grid-auto-columns: minmax(max-content, 1fr);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x proximity;
+      -webkit-overflow-scrolling: touch;
+    }
+    .number-card-slot {
+      min-width: 130px;
+      scroll-snap-align: start;
+    }
+    .number-card:hover .number-card-tip,
+    .number-card:focus .number-card-tip {
+      display: none;
+    }
+  }
 }
 
 @utility page-title {
