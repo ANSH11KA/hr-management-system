@@ -148,15 +148,19 @@ const actions = [
     : [{ title: "Hours worked · last 7 days", series: [{ name: "Hours", color: "#6366f1", values: t.workHours }] }];
 
   const who = admin || manager;
+  const showHome = who && canSeeHome(user);
   return (
     <div className="space-y-5">
-    {/* New Home dashboard (docs/HOME_DASHBOARD.md) for HR and managers;
-        everything below it is unchanged. Employees keep today's page. */}
-    {who && canSeeHome(user) && <HomeOverview dashboard={d} work={work.data} workError={work.error} />}
+    {/* New Home dashboard (docs/HOME_DASHBOARD.md) for HR and managers; it
+        has its own month calendar, so the old calendar panel is shown only
+        without it. Employees keep today's page. */}
+    {showHome && <HomeOverview dashboard={d} work={work.data} workError={work.error} />}
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-      <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
-        <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
-      </aside>
+      {!showHome && (
+        <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
+          <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
+        </aside>
+      )}
 
       <div className="min-w-0 flex-1 space-y-5">
         <div className="flex items-center justify-between gap-3">
