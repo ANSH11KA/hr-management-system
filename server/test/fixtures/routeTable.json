@@ -2757,6 +2757,34 @@
  },
  {
   "method": "GET",
+  "path": "/dashboard/overview",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dashboard.read)",
+   "modules/dashboard/controllers/dashboard.js#overview"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/dashboard/calendar",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dashboard.read)",
+   "modules/dashboard/controllers/dashboard.js#calendar"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/dashboard/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dashboard.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/dashboard/controllers/dashboard.js#myHome"
+  ]
+ },
+ {
+  "method": "GET",
   "path": "/access/catalogue",
   "chain": [
    "middleware/auth.js#protect",

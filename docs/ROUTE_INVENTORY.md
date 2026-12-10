@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 310 | 4 | 4 | 302 | 251 |
+| 313 | 4 | 4 | 305 | 260 |
 
 Client calls with no matching route: 0.
 
@@ -80,6 +80,9 @@ Client calls with no matching route: 0.
 |---|---|---|---|---|
 | GET | `/dashboard` | `dashboard.read` | requireManagerProfile | yes |
 | GET | `/dashboard/work` | `dashboard.read` |  | - |
+| GET | `/dashboard/overview` | `dashboard.read` |  | yes |
+| GET | `/dashboard/calendar` | `dashboard.read` |  | yes |
+| GET | `/dashboard/me` | `dashboard.read` | employee profile | yes |
 
 ## /dscs
 
@@ -459,9 +462,9 @@ Client calls with no matching route: 0.
 
 | Method | Path | Access | Also | Client |
 |---|---|---|---|---|
-| GET | `/work-entries` | any of `task_assignment.read`, `task_assignment.team.read`, `task_assignment.org.read`, `dar.own.read`, `dar.team.read`, `dar.org.read` |  | - |
-| GET | `/work-entries/summary` | any of `task_assignment.read`, `task_assignment.team.read`, `task_assignment.org.read`, `dar.own.read`, `dar.team.read`, `dar.org.read` |  | - |
-| POST | `/work-entries` | `work_breakdown.write` |  | - |
-| PATCH | `/work-entries/:id` | `work_breakdown.write` |  | - |
-| DELETE | `/work-entries/:id` | `work_breakdown.write` |  | - |
-| PATCH | `/work-entries/:id/manager-remark` | `work_breakdown.remark` |  | - |
+| GET | `/work-entries` | any of `task_assignment.read`, `task_assignment.team.read`, `task_assignment.org.read`, `dar.own.read`, `dar.team.read`, `dar.org.read` |  | yes |
+| GET | `/work-entries/summary` | any of `task_assignment.read`, `task_assignment.team.read`, `task_assignment.org.read`, `dar.own.read`, `dar.team.read`, `dar.org.read` |  | yes |
+| POST | `/work-entries` | `work_breakdown.write` |  | yes |
+| PATCH | `/work-entries/:id` | `work_breakdown.write` |  | yes |
+| DELETE | `/work-entries/:id` | `work_breakdown.write` |  | yes |
+| PATCH | `/work-entries/:id/manager-remark` | `work_breakdown.remark` |  | yes |

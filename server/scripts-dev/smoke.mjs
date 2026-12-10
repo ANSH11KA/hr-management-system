@@ -1,12 +1,16 @@
 // API smoke test of Company Profile and the Day 4-6 flows (Day 6 payroll
-// included), against the dev
-// database only:
+// included):
 //
-//   npm run dev          (in another terminal; the API on hrms_dev)
-//   npm run smoke:dev    node --env-file=.env.development.local scripts-dev/smoke.mjs
+//   npm run smoke:local  the usual run: a fresh hrms_smoke on the local
+//                        MongoDB with its own API (scripts-dev/smokeLocal.mjs),
+//                        dropped afterwards; nothing written to Atlas
+//   npm run dev + npm run smoke:dev
+//                        on hrms_dev (Atlas), on purpose only (a final run
+//                        before a deploy); its data stays in hrms_dev
 //
-// Refuses to run unless EXPECTED_DB_NAME is hrms_dev, the connection string
-// points at hrms_dev, and the running API uses that same database. Creates
+// Refuses to run unless EXPECTED_DB_NAME matches the connection string, the
+// database is hrms_dev or a local hrms_smoke, and the running API uses that
+// same database. Creates
 // fresh employees, a company, leave and attendance each run (data stays in
 // hrms_dev). Dates are relative to today, so it can be rerun any day.
 // Fixtures the API can't create (a second HR user, past attendance) and the
@@ -35,9 +39,15 @@ import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/s
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
 import { todayStr } from "../src/shared/utils/time.js";
 
-const DEV_DB = "hrms_dev";
-if (process.env.EXPECTED_DB_NAME !== DEV_DB || dbNameFromUri(process.env.MONGO_URI) !== DEV_DB) {
-  console.error(`Refusing to run: the smoke test only runs against ${DEV_DB}. Use npm run smoke:dev (loads .env.development.local).`);
+// Two databases only: hrms_smoke on the local MongoDB (npm run smoke:local,
+// which creates it, starts its own API and drops it afterwards: the usual
+// run), or hrms_dev on Atlas on purpose (npm run smoke:dev, e.g. one final
+// run before a deploy).
+const SMOKE_DB = "hrms_smoke";
+const DEV_DB = dbNameFromUri(process.env.MONGO_URI);
+const localHost = /^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(process.env.MONGO_URI || "");
+if (process.env.EXPECTED_DB_NAME !== DEV_DB || !(DEV_DB === "hrms_dev" || (DEV_DB === SMOKE_DB && localHost))) {
+  console.error(`Refusing to run: the smoke test only runs against hrms_smoke on the local MongoDB (npm run smoke:local) or hrms_dev (npm run smoke:dev).`);
   process.exit(1);
 }
 await connectDB({ script: true });
@@ -1794,6 +1804,69 @@ await check("Dashboard", "HR: organisation statistics, productivity by departmen
 await check("Dashboard", "the summary dashboard follows the attendance scope", async () => {
   const [e, m, h] = [await call("GET", "/dashboard", emp2.token), await call("GET", "/dashboard", mgr.token), await call("GET", "/dashboard", hr)];
   return { pass: e.data?.role === "employee" && m.data?.role === "manager" && h.data?.role === "hr", detail: `${e.data?.role} ${m.data?.role} ${h.data?.role}` };
+});
+
+// ---------- Home dashboard (docs/HOME_DASHBOARD.md) ----------
+await check("Home dashboard", "overview and calendar need a signed-in user", async () => {
+  const statuses = [(await call("GET", "/dashboard/overview", null)).status, (await call("GET", "/dashboard/calendar", null)).status];
+  return { pass: statuses.every((s) => s === 401), detail: statuses.join(" ") };
+});
+await check("Home dashboard", "an employee gets no organisation or team numbers (403)", async () => {
+  const o = await call("GET", "/dashboard/overview", emp2.token);
+  const c = await call("GET", `/dashboard/calendar?month=${TODAY.slice(0, 7)}`, emp2.token);
+  return { pass: o.status === 403 && c.status === 403 && o.data?.counts === undefined && c.data?.presentByDate === undefined, detail: `${msg(o)} | ${msg(c)}` };
+});
+let homeOrgExpected = null;
+await check("Home dashboard", "HR: organisation numbers for today, 7 present days, 6 hours days, departments", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${TODAY}`, hr);
+  homeOrgExpected = r.data?.counts?.expected ?? null;
+  return expect(r, 200, (d) =>
+    d.level === "org" && d.date === TODAY &&
+    ["expected", "onLeave"].every((k) => typeof d.counts?.[k] === "number") &&
+    Array.isArray(d.presentByDay) && d.presentByDay.length === 7 && d.presentByDay.every((x) => x.office === null && x.remote === null) &&
+    Array.isArray(d.hoursByDay) && d.hoursByDay.length === 6 &&
+    Array.isArray(d.departments));
+});
+await check("Home dashboard", "a manager: their team only, fewer people than the organisation", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${TODAY}`, mgr.token);
+  return expect(r, 200, (d) => d.level === "team" && typeof d.counts?.expected === "number" && homeOrgExpected !== null && d.counts.expected < homeOrgExpected);
+});
+await check("Home dashboard", "a future day: no attendance numbers, approved leave still counted", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${addDays(TODAY, 30)}`, hr);
+  return expect(r, 200, (d) => d.day?.future === true && d.counts?.present === null && d.counts?.late === null && typeof d.counts?.onLeave === "number");
+});
+await check("Home dashboard", "bad date and bad month are refused (400)", async () => {
+  const a = await call("GET", "/dashboard/overview?date=2026-13-40", hr);
+  const b = await call("GET", "/dashboard/calendar?month=2026-1", hr);
+  return { pass: a.status === 400 && b.status === 400, detail: `${msg(a)} | ${msg(b)}` };
+});
+await check("Home dashboard", "calendar: holidays, announcements, important tasks and present per past day", async () => {
+  const r = await call("GET", `/dashboard/calendar?month=${TODAY.slice(0, 7)}`, hr);
+  return expect(r, 200, (d) =>
+    d.month === TODAY.slice(0, 7) && ["holidays", "announcements", "tasks"].every((k) => Array.isArray(d[k])) &&
+    d.presentByDate && typeof d.presentByDate === "object" && Object.keys(d.presentByDate).every((date) => date <= TODAY));
+});
+// Part D: the employee version (own month only).
+await check("Home dashboard", "employee version: own month, same counts as the Attendance page, nothing about other people", async () => {
+  const month = TODAY.slice(0, 7);
+  const r = await call("GET", `/dashboard/me?month=${month}`, emp2.token);
+  const a = await call("GET", `/attendance/me?month=${month}`, emp2.token);
+  const text = JSON.stringify(r.data || {});
+  const others = [mgr.id, hr2.id].filter(Boolean).map(String);
+  const leaks = ["counts", "departments", "presentByDate", "presentByDay", "assignee"].filter((k) => text.includes(`"${k}"`));
+  const sameSummary = ["Present", "Late", "Half Day", "Leave", "Absent"].every((k) => (r.data?.summary?.[k] || 0) === (a.data?.summary?.[k] || 0));
+  const lastDay = Number(addDays(`${addDays(`${month}-28`, 4).slice(0, 7)}-01`, -1).slice(8));
+  return {
+    pass: r.status === 200 && r.data?.level === "self" && r.data?.days?.length === lastDay && sameSummary &&
+      Array.isArray(r.data?.holidays) && Array.isArray(r.data?.announcements) &&
+      leaks.length === 0 && others.every((otherId) => !text.includes(otherId)),
+    detail: `${msg(r)} days=${r.data?.days?.length}/${lastDay} summary=${JSON.stringify(r.data?.summary)} vs ${JSON.stringify(a.data?.summary)} leaks=${leaks.join(",")}`,
+  };
+});
+await check("Home dashboard", "employee version: needs a signed-in user (401); a bad month is refused (400)", async () => {
+  const a = await call("GET", "/dashboard/me", null);
+  const b = await call("GET", "/dashboard/me?month=2026-13", emp2.token);
+  return { pass: a.status === 401 && b.status === 400, detail: `${a.status} | ${msg(b)}` };
 });
 
 // ---------- Day 5 across modules ----------

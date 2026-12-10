@@ -21,7 +21,7 @@ import { findUsersWithPermission } from "../../users/services/permissionService.
 import { loadDayStatuses } from "../../daily-reports/services/darStatusService.js";
 import { notifyDueAnnouncements } from "../../announcements/services/announcementService.js";
 import { currentVersionOf, inEffect } from "../../policies/services/policyRules.js";
-import { notifyOnce } from "../services/notify.js";
+import { notifyManyOnce } from "../services/notify.js";
 import { addDays } from "../../../shared/utils/rules.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { darReminder, darReminderKind, policyReminder, policyReminderBucket, taskReminder, taskReminderKind } from "./reminderRules.js";
@@ -30,16 +30,9 @@ const fail = (statusCode, message) => Object.assign(new Error(message), { status
 const idOf = (value) => String(value?._id ?? value ?? "");
 const activeUser = (employee) => employee?.user && employee.user.isActive !== false;
 
-// Sends each reminder at most once (recipient + dedupe key). Returns how
-// many were new.
-export const sendOnce = async (reminders) => {
-  let sent = 0;
-  for (const reminder of reminders) {
-    const { created } = await notifyOnce({ recipient: reminder.recipient, dedupeKey: reminder.dedupeKey }, reminder);
-    if (created) sent += 1;
-  }
-  return sent;
-};
+// Sends each reminder at most once (recipient + dedupe key), all in a fixed
+// number of queries (notifyManyOnce). Returns how many were new.
+export const sendOnce = async (reminders) => (await notifyManyOnce(reminders)).length;
 
 // --------------------------------------------------
 // The jobs (deps: replaced by tests)

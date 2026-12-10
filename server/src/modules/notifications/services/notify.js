@@ -4,6 +4,8 @@
 //                           other channels (email) for those that want it
 //   notifyOnce(filter, doc) the same for a notification that must exist at
 //                           most once (e.g. one late arrival per day)
+//   notifyManyOnce(list)    many at most once each (recipient + dedupeKey),
+//                           in a fixed number of queries (reminder jobs)
 //
 // Each item is a Notification document (models/Notification.js): recipient
 // (a user, or null with recipientRole "hr" for the HR inbox), type, title,
@@ -12,6 +14,8 @@
 //
 // In-app delivery is always on. Failures of other channels never undo or
 // block the in-app copy; callers still catch errors as before.
+import mongoose from "mongoose";
+
 import Notification from "../models/Notification.js";
 import { categoryOf } from "./notificationCategories.js";
 import { logger } from "../../../shared/utils/logger.js";
@@ -43,6 +47,50 @@ export const notify = async (list, { ordered = true } = {}) => {
   const stored = await Notification.insertMany(items, ordered ? undefined : { ordered: false });
   await deliverExternal(stored || []);
   return stored || [];
+};
+
+const isDuplicateOnly = (error) =>
+  error?.writeErrors?.length
+    ? error.writeErrors.every((w) => (w.code ?? w.err?.code) === 11000)
+    : error?.code === 11000;
+
+// Many notifications, each at most once per (recipient, dedupeKey), in a
+// fixed number of queries whatever the length of the list: one find for
+// those already stored, one insertMany for the rest, then the other
+// channels once for all the new ones. A copy stored by someone else between
+// the two (another run at the same moment) is skipped by the unique index
+// one_per_dedupe_key. Every item needs recipient and dedupeKey. Returns the
+// notifications stored now.
+export const notifyManyOnce = async (list) => {
+  const byKey = new Map();
+  for (const item of (list || []).filter(Boolean)) {
+    if (!item.recipient || !item.dedupeKey) throw new Error("notifyManyOnce needs a recipient and a dedupeKey on every item.");
+    const key = `${item.recipient}|${item.dedupeKey}`;
+    if (!byKey.has(key)) byKey.set(key, withCategory(item));
+  }
+  if (!byKey.size) return [];
+  const items = [...byKey.values()];
+
+  const existing = await Notification.find({
+    recipient: { $in: [...new Set(items.map((item) => String(item.recipient)))] },
+    dedupeKey: { $in: [...new Set(items.map((item) => item.dedupeKey))] },
+  })
+    .select("recipient dedupeKey")
+    .lean();
+  const stored = new Set(existing.map((n) => `${n.recipient}|${n.dedupeKey}`));
+  const fresh = items.filter((item) => !stored.has(`${item.recipient}|${item.dedupeKey}`)).map((item) => ({ _id: new mongoose.Types.ObjectId(), ...item }));
+  if (!fresh.length) return [];
+
+  let created;
+  try {
+    created = await Notification.insertMany(fresh, { ordered: false });
+  } catch (error) {
+    if (!isDuplicateOnly(error)) throw error;
+    // Some were stored meanwhile by someone else: keep only ours.
+    created = await Notification.find({ _id: { $in: fresh.map((item) => item._id) } }).lean();
+  }
+  await deliverExternal(created || []);
+  return created || [];
 };
 
 // Upserts by filter: inserted (and sent to other channels) only the first

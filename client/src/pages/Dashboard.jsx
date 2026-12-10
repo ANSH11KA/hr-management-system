@@ -30,6 +30,9 @@ import { PeopleCards } from "../components/dashboard/PeopleCards";
 import { adminStats, managerStats } from "../components/dashboard/statConfig";
 import { leaveRow, reportRow } from "../components/dashboard/ListRows";
 import WorkDashboard from "../components/dashboard/WorkDashboard";
+import HomeOverview from "../components/home/HomeOverview";
+import EmployeeHome from "../components/home/EmployeeHome";
+import { canSeeHome, canSeeMyHome } from "../components/home/homeUtils";
 
 const istDay = v => new Date(v).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -100,6 +103,7 @@ const actions = [
   const [reloadKey, setReloadKey] = useState(0);
   const [calOpen, setCalOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [work, setWork] = useState({ data: null, error: "" });
 
   useEffect(() => {
     let ignore = false;
@@ -145,11 +149,22 @@ const actions = [
     : [{ title: "Hours worked · last 7 days", series: [{ name: "Hours", color: "#6366f1", values: t.workHours }] }];
 
   const who = admin || manager;
+  const showHome = who && canSeeHome(user);
+  const showMine = !who && canSeeMyHome(user);
   return (
+    <div className="space-y-5">
+    {/* New Home dashboard (docs/HOME_DASHBOARD.md): HR and managers get the
+        organisation or team version, employees their own (part D). Both have
+        their own month calendar, so the old calendar panel is shown only
+        without them. */}
+    {showHome && <HomeOverview dashboard={d} work={work.data} workError={work.error} />}
+    {showMine && <EmployeeHome work={work.data} workError={work.error} />}
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-      <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
-        <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
-      </aside>
+      {!showHome && !showMine && (
+        <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
+          <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
+        </aside>
+      )}
 
       <div className="min-w-0 flex-1 space-y-5">
         <div className="flex items-center justify-between gap-3">
@@ -171,7 +186,7 @@ const actions = [
           </div>
         </section>
 
-        <WorkDashboard reloadKey={reloadKey} />
+        <WorkDashboard reloadKey={reloadKey} onData={setWork} />
 
 {actions.length > 0 && (
   <section>
@@ -228,6 +243,7 @@ const actions = [
           <ListCard title={who ? "Recent daily reports" : "My recent reports"} empty="No recent daily reports." items={d.recentReports || []} link="/reports" render={reportRow(who)} />
         </div>
       </div>
+    </div>
     </div>
   );
 }

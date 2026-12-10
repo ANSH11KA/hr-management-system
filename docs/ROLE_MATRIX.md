@@ -53,7 +53,7 @@ reaching only the public routes.
 | /announcements | 10 | 10 | 10 | 3 | 3 | 3 | 0 |
 | /attendance | 13 | 13 | 5 | 12 | 8 | 8 | 0 |
 | /auth | 5 | 5 | 5 | 5 | 5 | 5 | 4 |
-| /dashboard | 2 | 2 | 2 | 2 | 2 | 2 | 0 |
+| /dashboard | 5 | 5 | 4 | 5 | 5 | 5 | 0 |
 | /dscs | 4 | 4 | 0 | 4 | 4 | 4 | 0 |
 | /employee-drafts | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
 | /employees | 16 | 16 | 16 | 6 | 3 | 3 | 0 |
@@ -123,6 +123,7 @@ for team views, a profile or `leave.org.read`.
 - `POST /dscs/:dscId/accept`
 - `POST /dscs/:dscId/decline`
 - `POST /dscs/:dscId/return`
+- `GET /dashboard/me`
 
 ## /access
 
@@ -183,6 +184,9 @@ for team views, a profile or `leave.org.read`.
 |---|---|---|---|---|---|---|---|
 | GET | `/dashboard` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | GET | `/dashboard/work` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/dashboard/overview` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/dashboard/calendar` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/dashboard/me` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
 
 ## /dscs
 

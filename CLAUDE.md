@@ -39,7 +39,10 @@ npm run prod -- src/scripts/grantPermission.js --revoke <email> <permission> --r
                            # --reason is required for sensitive permissions; every grant/revoke is in the access audit
 npm run prod -- src/scripts/grantPermission.js --list <permission>             # read-only: who has it and how
 npm test                   # node --test test/*.test.js (server/test/)
-npm run smoke:dev          # API smoke test (scripts-dev/smoke.mjs) against hrms_dev only; needs npm run dev running; writes test data to hrms_dev
+npm run smoke:local        # the usual API smoke run: fresh hrms_smoke on the LOCAL MongoDB (127.0.0.1), seeded, own API on :5006
+                           # (SMOKE_LOCAL_PORT), dropped afterwards (-- --keep keeps it); writes nothing to Atlas; about 1 minute
+npm run smoke:dev          # the same checks against hrms_dev (Atlas), on purpose only (e.g. one final run before a deploy);
+                           # needs npm run dev running; its test data stays in hrms_dev
 
 # client/
 npm run dev                # http://localhost:5173
