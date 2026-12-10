@@ -34,8 +34,8 @@ export default function WorkEntryRow({ entry, ctx }) {
     setError("");
     const below = totals?.allCount || 0;
     const question = below
-      ? `Delete this entry and its ${below} sub-${below === 1 ? "entry" : "entries"}?`
-      : "Delete this entry?";
+      ? `Delete this breakdown and the ${below} ${below === 1 ? "breakdown" : "breakdowns"} under it?`
+      : "Delete this breakdown?";
     if (!window.confirm(question)) return;
     const message = await ctx.onDelete(entry, below > 0);
     if (message) setError(message);
@@ -56,7 +56,7 @@ export default function WorkEntryRow({ entry, ctx }) {
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          aria-label={open ? "Hide details and sub-entries" : "Show details and sub-entries"}
+          aria-label={open ? "Hide details and the breakdowns under it" : "Show details and the breakdowns under it"}
           className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-ink"
         >
           <ChevronRight size={16} className={`transition-transform ${open ? "rotate-90" : ""}`} />
@@ -137,7 +137,7 @@ export default function WorkEntryRow({ entry, ctx }) {
             <div className="flex flex-wrap gap-1.5">
               {canAddBelow && (
                 <button type="button" onClick={() => setMode("add")} className="btn-secondary btn-sm">
-                  <Plus size={14} /> Add sub-entry
+                  <Plus size={14} /> Add breakdown
                 </button>
               )}
               {canChange && (
@@ -171,7 +171,7 @@ export default function WorkEntryRow({ entry, ctx }) {
               within={ctx.parentWindow?.(entry)}
               people={ctx.people}
               helpRequests={ctx.helpRequests}
-              submitLabel="Save entry"
+              submitLabel="Save breakdown"
               onSubmit={async (fields) => done(await ctx.onEdit(entry, fields))}
               onCancel={() => setMode(null)}
             />
@@ -183,7 +183,7 @@ export default function WorkEntryRow({ entry, ctx }) {
               within={entry}
               people={ctx.people}
               helpRequests={ctx.helpRequests}
-              submitLabel="Add sub-entry"
+              submitLabel="Add breakdown"
               onSubmit={async (fields) => done(await ctx.onAdd(fields, entry))}
               onCancel={() => setMode(null)}
             />

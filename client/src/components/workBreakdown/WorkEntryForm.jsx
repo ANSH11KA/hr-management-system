@@ -35,7 +35,7 @@ export default function WorkEntryForm({ initial, fixedDate, within, people = [],
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!form.text.trim()) return setError("Say what was done.");
+    if (!form.text.trim()) return setError("Say which part of the task you did.");
     if (!form.startTime || !form.endTime) return setError("Enter the start and end time.");
     if (minutes === null || minutes <= 0) return setError("End time must be after the start time.");
     if (form.helped && form.helpers.length === 0) return setError("Pick who helped, or set Helped to No.");
@@ -58,10 +58,12 @@ export default function WorkEntryForm({ initial, fixedDate, within, people = [],
   return (
     <form onSubmit={submit} className="space-y-2.5 rounded-lg border border-line bg-surface p-3" noValidate>
       <div>
-        <label className="mb-1 block text-label font-semibold text-ink-label">What was done</label>
+        <label className="mb-1 block text-label font-semibold text-ink-label">Task breakdown</label>
         <textarea
           value={form.text}
           onChange={set("text")}
+          placeholder="Which part of the task did you do?"
+          aria-label="Task breakdown"
           maxLength={500}
           rows={2}
           autoFocus

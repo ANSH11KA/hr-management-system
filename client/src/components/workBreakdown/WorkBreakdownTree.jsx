@@ -120,14 +120,14 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
         </p>
         {canAdd && !adding && (
           <button type="button" onClick={() => setAdding(true)} className="btn-primary btn-sm">
-            <Plus size={14} /> Add entry
+            <Plus size={14} /> Add breakdown
           </button>
         )}
       </div>
 
       {warnings.length > 0 && (
         <div role="status" className="rounded-md bg-tone-warn-bg px-3 py-2 text-label text-tone-warn-fg">
-          Saved, but the time overlaps other entries: {warnings.join(" ")}
+          Saved, but the time overlaps other breakdowns:{warnings.join(" ")}
         </div>
       )}
 
@@ -136,7 +136,7 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
           fixedDate={ctx.fixedDate}
           people={people}
           helpRequests={helpRequests}
-          submitLabel="Add entry"
+          submitLabel="Add breakdown"
           onSubmit={async (fields) => {
             const message = await ctx.onAdd(fields, null);
             if (!message) setAdding(false);
@@ -155,7 +155,7 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
       ) : (
         !adding && (
           <p className="rounded-md border border-dashed border-control bg-surface px-3 py-2.5 text-label text-ink-muted">
-            {canAdd ? "No entries yet. Add what was done, with times." : "No breakdown entries yet."}
+            {canAdd ? "No breakdowns yet. Add which part of the task you did, with times." : "No breakdowns yet."}
           </p>
         )
       )}

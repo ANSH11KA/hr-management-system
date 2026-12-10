@@ -78,10 +78,10 @@ export const employeeName = (employee) => {
   return name || employee.user?.name || employee.employeeId || "Unknown";
 };
 
-// "3 entries · 2h 30m"
+// "3 breakdowns · 2h 30m"
 export const summaryLabel = (summary) => {
   if (!summary?.allCount) return "";
-  const count = `${summary.allCount} ${summary.allCount === 1 ? "entry" : "entries"}`;
+  const count = `${summary.allCount} ${summary.allCount === 1 ? "breakdown" : "breakdowns"}`;
   return summary.minutes ? `${count} · ${formatMinutes(summary.minutes)}` : count;
 };
 

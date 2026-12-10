@@ -81,7 +81,8 @@ Default role sizes after this: hr 78, manager 43, employee 30.
 
 Client: `client/src/components/workBreakdown/` (WorkBreakdownTree, WorkEntryRow, WorkEntryForm, EarlierSteps, workBreakdownUtils).
 
-- Tasks page: the arrow on a task card opens its work breakdown. The card's badge shows "N entries · time" (or the number of earlier steps). "Add entry" appears for those who may add; each entry's arrow shows when, who added and changed it, help, both remarks, the actions allowed (Add sub-entry, Edit, Delete, manager remark) and its sub-entries.
+- Screen wording: the screens call each work entry a "breakdown" ("Add breakdown", "2 breakdowns · 1h 30m", the form field "Task breakdown" with the placeholder "Which part of the task did you do?"). The code, API (/work-entries), database (workentries) and the API's error messages still say "entry".
+- Tasks page: the arrow on a task card opens its work breakdown. The card's badge shows "N breakdowns · time" (or the number of earlier steps). "Add breakdown" appears for those who may add; each breakdown's arrow shows when, who added and changed it, help, both remarks, the actions allowed (Add breakdown under it, Edit, Delete, manager remark) and the breakdowns under it.
 - Daily report page (/reports): under each line of a saved report, a "Work breakdown" row with an arrow and the line's entries and time. Opened, it shows the line's tree and, for a line linked to a task, that task's entries on the report date (read-only, "From the task"). The owner adds while the report is Draft or Revision Required; managers and HR in scope add manager remarks on each entry, next to the report's review panel.
 - The old "Work breakdown" window (TaskBreakdownModal) is no longer opened; its files stay until the old steps are retired.
 
