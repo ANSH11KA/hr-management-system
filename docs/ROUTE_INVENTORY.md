@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 306 | 4 | 4 | 298 | 251 |
+| 307 | 4 | 4 | 299 | 254 |
 
 Client calls with no matching route: 0.
 
@@ -80,8 +80,9 @@ Client calls with no matching route: 0.
 |---|---|---|---|---|
 | GET | `/dashboard` | `dashboard.read` | requireManagerProfile | yes |
 | GET | `/dashboard/work` | `dashboard.read` |  | - |
-| GET | `/dashboard/overview` | `dashboard.read` |  | - |
-| GET | `/dashboard/calendar` | `dashboard.read` |  | - |
+| GET | `/dashboard/overview` | `dashboard.read` |  | yes |
+| GET | `/dashboard/calendar` | `dashboard.read` |  | yes |
+| GET | `/dashboard/me` | `dashboard.read` | employee profile | yes |
 
 ## /dscs
 

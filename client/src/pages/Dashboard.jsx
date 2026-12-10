@@ -31,7 +31,8 @@ import { adminStats, managerStats } from "../components/dashboard/statConfig";
 import { leaveRow, reportRow } from "../components/dashboard/ListRows";
 import WorkDashboard from "../components/dashboard/WorkDashboard";
 import HomeOverview from "../components/home/HomeOverview";
-import { canSeeHome } from "../components/home/homeUtils";
+import EmployeeHome from "../components/home/EmployeeHome";
+import { canSeeHome, canSeeMyHome } from "../components/home/homeUtils";
 
 const istDay = v => new Date(v).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -149,14 +150,17 @@ const actions = [
 
   const who = admin || manager;
   const showHome = who && canSeeHome(user);
+  const showMine = !who && canSeeMyHome(user);
   return (
     <div className="space-y-5">
-    {/* New Home dashboard (docs/HOME_DASHBOARD.md) for HR and managers; it
-        has its own month calendar, so the old calendar panel is shown only
-        without it. Employees keep today's page. */}
+    {/* New Home dashboard (docs/HOME_DASHBOARD.md): HR and managers get the
+        organisation or team version, employees their own (part D). Both have
+        their own month calendar, so the old calendar panel is shown only
+        without them. */}
     {showHome && <HomeOverview dashboard={d} work={work.data} workError={work.error} />}
+    {showMine && <EmployeeHome work={work.data} workError={work.error} />}
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-      {!showHome && (
+      {!showHome && !showMine && (
         <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
           <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
         </aside>

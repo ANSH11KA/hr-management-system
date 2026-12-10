@@ -5,6 +5,8 @@ export const homeApi = {
   overview: (date) => api.get("/dashboard/overview", { params: date ? { date } : {} }).then((r) => r.data),
   calendar: (month, company) =>
     api.get("/dashboard/calendar", { params: { month, ...(company ? { company } : {}) } }).then((r) => r.data),
+  // Employee version: the signed-in employee's own month.
+  me: (month) => api.get("/dashboard/me", { params: { month } }).then((r) => r.data),
 };
 
 // Who gets the organisation / team dashboard (same rule as the server).
@@ -12,6 +14,34 @@ export const canSeeHome = (user) => {
   const codes = user?.permissions || [];
   return codes.includes("dashboard.read") && codes.some((code) => code === "attendance.org.read" || code === "attendance.team.read");
 };
+
+// Who gets the employee version: their own attendance, and no organisation
+// or team view.
+export const canSeeMyHome = (user) => {
+  const codes = user?.permissions || [];
+  return !canSeeHome(user) && codes.includes("dashboard.read") && codes.includes("attendance.own.read");
+};
+
+// One of the employee's own days (GET /dashboard/me days[]): a short word
+// for the calendar and a label for the status card.
+export const myDayStatus = (day, today) => {
+  if (!day) return { short: "", label: "—" };
+  if (day.leave && (day.future || !day.status || day.status === "Leave")) {
+    const half = day.leave.dayType === "HalfDay";
+    return { short: half ? "½ leave" : "Leave", label: half ? "Half-day leave" : "On leave" };
+  }
+  if (day.kind === "holiday") return { short: "", label: "Holiday" };
+  if (day.kind === "weekly_off") return { short: "", label: "Weekly off" };
+  if (day.future) return { short: "", label: "—" };
+  const words = { Present: "Present", Late: "Late", "Half Day": "Half day", Absent: "Absent", Leave: "On leave" };
+  if (day.status) return { short: day.status === "Half Day" ? "Half" : words[day.status] || day.status, label: words[day.status] || day.status };
+  return day.date === today ? { short: "", label: "Not checked in" } : { short: "", label: "No record" };
+};
+
+export const clock = (value) =>
+  value ? new Date(value).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—";
+
+export const hoursText = (minutes) => (minutes ? `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m` : "—");
 
 export const todayIST = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());

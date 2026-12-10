@@ -26,7 +26,9 @@ const monthName = (month) => {
 };
 
 
-export default function MonthCalendar({ month, onMonth, calendar, today, selected, onSelect }) {
+// notes: optional { "YYYY-MM-DD": short text } shown instead of the present
+// count (the employee version shows their own status); noteLegend explains it.
+export default function MonthCalendar({ month, onMonth, calendar, today, selected, onSelect, notes, noteLegend }) {
   const kinds = kindsByDay(calendar);
   const present = calendar?.presentByDate || {};
   const total = daysIn(month);
@@ -37,13 +39,15 @@ export default function MonthCalendar({ month, onMonth, calendar, today, selecte
   for (let day = 1; day <= total; day += 1) {
     const date = `${month}-${pad(day)}`;
     const dayKinds = ORDER.filter((kind) => kinds[date]?.[kind]);
-    const count = date <= today ? present[date] : undefined;
+    const note = notes ? notes[date] : undefined;
+    const count = notes ? undefined : date <= today ? present[date] : undefined;
     const isToday = date === today;
     const isSelected = date === selected;
     const label = [
       new Date(`${date}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }),
       isToday ? "today" : "",
       count !== undefined ? `${count} present` : "",
+      note || "",
       ...dayKinds.map((kind) => `${kinds[date][kind]} ${TAGS[kind].label.toLowerCase()}${kinds[date][kind] > 1 ? "s" : ""}`),
     ]
       .filter(Boolean)
@@ -64,6 +68,7 @@ export default function MonthCalendar({ month, onMonth, calendar, today, selecte
       >
         <span className={`text-label leading-4 ${isToday ? "font-bold text-accent" : "font-semibold text-ink"}`}>{day}</span>
         {count !== undefined && <span className="text-[11px] leading-[14px] text-ink-muted">{count}</span>}
+        {note && <span className="max-w-full truncate text-[11px] leading-[14px] text-ink-muted">{note}</span>}
         {dayKinds.length > 0 && (
           <span className="mt-auto flex flex-wrap gap-0.5" aria-hidden="true">
             {dayKinds.map((kind) => (
@@ -107,7 +112,7 @@ export default function MonthCalendar({ month, onMonth, calendar, today, selecte
             {TAGS[kind].label}
           </span>
         ))}
-        <span>Small number: present that day</span>
+        <span>{noteLegend || "Small number: present that day"}</span>
       </p>
     </div>
   );
