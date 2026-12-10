@@ -78,7 +78,7 @@ export const checkEntryInput = (input = {}, { today, nowMinutes, fixedDate = nul
 
   const date = fixedDate || (typeof input.date === "string" ? input.date.trim() : "");
   if (!isRealDate(date)) throw fail(400, "Date must be a real date (YYYY-MM-DD).");
-  if (fixedDate && input.date && input.date !== fixedDate) throw fail(400, "An entry under a daily report is on the report's date.");
+  if (fixedDate && input.date && input.date !== fixedDate) throw fail(400, "A breakdown under a daily report is on the report's date.");
   if (today && date > today) throw fail(400, "The date can't be in the future.");
 
   const startTime = typeof input.startTime === "string" ? input.startTime.trim() : "";
@@ -95,7 +95,7 @@ export const checkEntryInput = (input = {}, { today, nowMinutes, fixedDate = nul
       parentEntry.date === date &&
       toMinutes(startTime) >= toMinutes(parentEntry.startTime) &&
       toMinutes(endTime) <= toMinutes(parentEntry.endTime);
-    if (!inside) throw fail(400, "A sub-entry must be within the time of the entry above it.");
+    if (!inside) throw fail(400, "A breakdown must be within the time of the breakdown above it.");
   }
 
   if (input.helped !== undefined && typeof input.helped !== "boolean") throw fail(400, "Helped must be yes or no.");
@@ -130,15 +130,15 @@ export const checkRemark = (value) => {
 export const placeUnder = (parentEntry) => {
   if (!parentEntry) return { depth: 1, ancestors: [] };
   const depth = (parentEntry.depth || 1) + 1;
-  if (depth > LIMITS.maxDepth) throw fail(400, `Entries can go at most ${LIMITS.maxDepth} levels deep.`);
+  if (depth > LIMITS.maxDepth) throw fail(400, `Breakdowns can go at most ${LIMITS.maxDepth} levels deep.`);
   return { depth, ancestors: [...(parentEntry.ancestors || []), parentEntry._id] };
 };
 
 // siblings: entries already directly under the same parent; total: all
 // entries of the task or report line.
 export const checkRoom = ({ siblings, total }) => {
-  if (siblings >= LIMITS.maxChildren) throw fail(400, `At most ${LIMITS.maxChildren} entries under one row.`);
-  if (total >= LIMITS.maxPerParent) throw fail(400, `At most ${LIMITS.maxPerParent} entries in one breakdown.`);
+  if (siblings >= LIMITS.maxChildren) throw fail(400, `At most ${LIMITS.maxChildren} breakdowns under one row.`);
+  if (total >= LIMITS.maxPerParent) throw fail(400, `At most ${LIMITS.maxPerParent} breakdowns for one task or report line.`);
 };
 
 // Changing an entry's date or times: its direct sub-entries must still
@@ -151,7 +151,7 @@ export const assertChildrenFit = (children, entry) => {
       toMinutes(child.endTime) > toMinutes(entry.endTime)
   );
   if (outside.length) {
-    throw fail(400, `${outside.length} sub-${outside.length === 1 ? "entry" : "entries"} would fall outside the new time. Change them first.`);
+    throw fail(400, `${outside.length} ${outside.length === 1 ? "breakdown" : "breakdowns"} under it would fall outside the new time. Change them first.`);
   }
 };
 
@@ -199,7 +199,7 @@ export const assertCanRead = (access) => {
 
 export const assertCanAdd = (access, locked) => {
   assertCanRead(access);
-  if (!access.canAdd) throw fail(403, "Only the person the task or report belongs to (or a helper on the task) can add entries.");
+  if (!access.canAdd) throw fail(403, "Only the person the task or report belongs to (or a helper on the task) can add breakdowns.");
   if (locked) throw fail(400, "This breakdown is read-only now: the task is completed or the report has been submitted.");
 };
 
@@ -207,12 +207,12 @@ export const assertCanAdd = (access, locked) => {
 export const assertCanChange = (access, locked, entry, { user, employee }) => {
   assertCanAdd(access, locked);
   const own = sameId(entry.createdBy, user?._id) || (employee?._id && sameId(entry.createdByEmployee, employee._id));
-  if (!own) throw fail(403, "You can change only entries you added.");
+  if (!own) throw fail(403, "You can change only breakdowns you added.");
 };
 
 export const assertCanRemark = (access, entry, { employee }) => {
   assertCanRead(access);
-  if (employee?._id && sameId(entry.createdByEmployee, employee._id)) throw fail(403, "You can't add a manager remark to your own entry.");
+  if (employee?._id && sameId(entry.createdByEmployee, employee._id)) throw fail(403, "You can't add a manager remark to your own breakdown.");
   if (!access.canRemark) throw fail(403, "Only their manager or HR can add a manager remark.");
 };
 
@@ -225,7 +225,7 @@ export const assertCanRemark = (access, entry, { employee }) => {
 export const deletePlan = (entry, entries, { withChildren = false } = {}) => {
   const below = entries.filter((other) => (other.ancestors || []).some((id) => sameId(id, entry._id)));
   if (below.length && !withChildren) {
-    throw fail(409, `This entry has ${below.length} sub-${below.length === 1 ? "entry" : "entries"}. Delete them too, or delete them first.`);
+    throw fail(409, `This breakdown has ${below.length} ${below.length === 1 ? "breakdown" : "breakdowns"} under it. Delete them too, or delete them first.`);
   }
   return [entry._id, ...below.map((other) => other._id)];
 };
@@ -237,7 +237,7 @@ export const assertBranchIsOwn = (branch, { user, employee }) => {
     (entry) => !sameId(entry.createdBy, user?._id) && !(employee?._id && sameId(entry.createdByEmployee, employee._id))
   );
   if (others.length) {
-    throw fail(403, `${others.length} of the sub-entries ${others.length === 1 ? "was" : "were"} added by someone else, so this branch can't be deleted.`);
+    throw fail(403, `${others.length} of the breakdowns under it ${others.length === 1 ? "was" : "were"} added by someone else, so this branch can't be deleted.`);
   }
 };
 

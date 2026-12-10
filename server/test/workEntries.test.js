@@ -280,7 +280,7 @@ describe("deleting", () => {
     entries.push(top, child, grandchild);
     const blocked = await run(deleteEntry, req(owner, { params: { id: String(top._id) } }));
     assert.equal(blocked.status, 409);
-    assert.match(blocked.body.message, /2 sub-entries/);
+    assert.match(blocked.body.message, /2 breakdowns under it/);
     const ok = await run(deleteEntry, req(owner, { params: { id: String(top._id) }, query: { withChildren: "1" } }));
     assert.equal(ok.status, 200);
     assert.deepEqual(softDeleted.ids, [top, child, grandchild].map((e) => String(e._id)));

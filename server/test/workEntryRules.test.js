@@ -105,7 +105,7 @@ describe("nesting and limits", () => {
   test("entries per row and per breakdown are limited", () => {
     assert.doesNotThrow(() => checkRoom({ siblings: LIMITS.maxChildren - 1, total: 10 }));
     assert.throws(() => checkRoom({ siblings: LIMITS.maxChildren, total: 10 }), /under one row/);
-    assert.throws(() => checkRoom({ siblings: 1, total: LIMITS.maxPerParent }), /in one breakdown/);
+    assert.throws(() => checkRoom({ siblings: 1, total: LIMITS.maxPerParent }), /for one task or report line/);
   });
 
   test("overlapping siblings are found (for a warning)", () => {
@@ -206,12 +206,12 @@ describe("locks and access", () => {
     const user = { _id: id() };
     const own = access(owner, EMPLOYEE, [owner]);
     assert.doesNotThrow(() => assertCanChange(own, false, { createdBy: user._id }, { user, employee: { _id: owner } }));
-    assert.throws(() => assertCanChange(own, false, { createdBy: id(), createdByEmployee: helper }, { user, employee: { _id: owner } }), /only entries you added/);
+    assert.throws(() => assertCanChange(own, false, { createdBy: id(), createdByEmployee: helper }, { user, employee: { _id: owner } }), /only breakdowns you added/);
   });
 
   test("no manager remark on one's own entry or without the permission", () => {
     const helperAccess = access(helper, [...EMPLOYEE, REMARK], [helper, owner]);
-    assert.throws(() => assertCanRemark(helperAccess, { createdByEmployee: helper }, { employee: { _id: helper } }), /your own entry/);
+    assert.throws(() => assertCanRemark(helperAccess, { createdByEmployee: helper }, { employee: { _id: helper } }), /your own breakdown/);
     assert.throws(() => assertCanRemark(access(colleague, EMPLOYEE, [colleague, owner]), { createdByEmployee: owner }, { employee: { _id: colleague } }), status(403));
   });
 });
@@ -224,7 +224,7 @@ describe("delete and totals", () => {
   const all = [top, child, grandchild, other];
 
   test("an entry with sub-entries is deleted only with them", () => {
-    assert.throws(() => deletePlan(top, all), (e) => e.status === 409 && /2 sub-entries/.test(e.message));
+    assert.throws(() => deletePlan(top, all), (e) => e.status === 409 && /2 breakdowns under it/.test(e.message));
     assert.deepEqual(deletePlan(top, all, { withChildren: true }).map(String), [top, child, grandchild].map((e) => String(e._id)));
     assert.deepEqual(deletePlan(other, all).map(String), [String(other._id)]);
   });

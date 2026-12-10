@@ -95,7 +95,7 @@ export default function WorkEntryForm({ initial, fixedDate, within, people = [],
 
       {within && (
         <p className="text-label text-ink-muted">
-          Must fit within the entry above: {within.startTime}–{within.endTime}.
+          Must fit within the breakdown above: {within.startTime}–{within.endTime}.
         </p>
       )}
 

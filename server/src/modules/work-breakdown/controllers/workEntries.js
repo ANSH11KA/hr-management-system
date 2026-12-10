@@ -270,11 +270,11 @@ export const createEntry = wrap(async (req, res) => {
   const parent = await loadParent(req, parentRef(body));
   assertCanAdd(parent.access, parent.locked);
 
-  const parentEntryId = objectId(body.parentEntry, { label: "Entry above" }) ?? null;
+  const parentEntryId = objectId(body.parentEntry, { label: "Breakdown above" }) ?? null;
   let parentEntry = null;
   if (parentEntryId) {
     parentEntry = await WorkEntry.findOne({ _id: parentEntryId, ...parent.filter, deletedAt: null }).lean();
-    if (!parentEntry) throw fail(404, "The entry above wasn't found.");
+    if (!parentEntry) throw fail(404, "The breakdown above wasn't found.");
   }
 
   const place = placeUnder(parentEntry);
@@ -308,14 +308,14 @@ export const createEntry = wrap(async (req, res) => {
   });
 
   return res.status(201).json({
-    message: "Entry added.",
+    message: "Breakdown added.",
     entry: await presentOne(entry._id, req),
     warnings: overlapWarnings(overlapping(siblings, fields)),
   });
 });
 
 const loadOwnEntry = async (req) => {
-  const id = objectId(req.params.id, { label: "Entry", required: true });
+  const id = objectId(req.params.id, { label: "Breakdown", required: true });
   const entry = await WorkEntry.findOne({ _id: id, deletedAt: null });
   if (!entry) throw fail(404, "Not found");
   const parent = await loadParent(req, refOf(entry));
@@ -353,7 +353,7 @@ export const updateEntry = wrap(async (req, res) => {
   await entry.save();
 
   return res.status(200).json({
-    message: "Entry saved.",
+    message: "Breakdown saved.",
     entry: await presentOne(entry._id, req),
     warnings: overlapWarnings(overlapping(siblings, { ...fields, _id: entry._id })),
   });
@@ -371,7 +371,7 @@ export const deleteEntry = wrap(async (req, res) => {
   await WorkEntry.updateMany({ _id: { $in: ids } }, { $set: { deletedAt: new Date(), deletedBy: req.user._id } });
 
   return res.status(200).json({
-    message: ids.length === 1 ? "Entry deleted." : `Entry and ${ids.length - 1} sub-${ids.length === 2 ? "entry" : "entries"} deleted.`,
+    message: ids.length === 1 ? "Breakdown deleted." : `Breakdown and the ${ids.length - 1} ${ids.length === 2 ? "breakdown" : "breakdowns"} under it deleted.`,
     deleted: ids.map(String),
   });
 });
