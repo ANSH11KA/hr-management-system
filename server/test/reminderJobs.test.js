@@ -131,18 +131,24 @@ describe("jobs", () => {
     assert.equal(out.sent, 1);
   });
 
-  test("sendOnce: upserts by recipient and key; counts only new ones", async () => {
-    const calls = [];
-    let n = 0;
-    mock.method(Notification, "findOneAndUpdate", async (filter, update) => {
-      calls.push({ filter, update });
-      const created = n++ === 0;
-      return { value: { ...update.$setOnInsert }, lastErrorObject: { updatedExisting: !created } };
+  test("sendOnce: once per recipient and key; counts only new ones", async () => {
+    const recipient = oid();
+    let stored = [];
+    mock.method(Notification, "find", (filter) => {
+      const out = stored.filter((n) => filter.recipient.$in.includes(String(n.recipient)) && filter.dedupeKey.$in.includes(n.dedupeKey));
+      return chain(out);
     });
-    const reminder = { recipientRole: "user", recipient: oid(), type: "DAR_REMINDER_DUE", title: "t", message: "m", dedupeKey: "dar:2026-12-06:due" };
-    assert.equal(await jobs.sendOnce([reminder, reminder]), 1);
-    assert.deepEqual(Object.keys(calls[0].filter), ["recipient", "dedupeKey"]);
-    assert.equal(calls[0].update.$setOnInsert.category, "dar");
+    const inserted = [];
+    mock.method(Notification, "insertMany", async (docs) => {
+      inserted.push(...docs);
+      stored = [...stored, ...docs];
+      return docs;
+    });
+    const reminder = { recipientRole: "user", recipient, type: "DAR_REMINDER_DUE", title: "t", message: "m", dedupeKey: "dar:2026-12-06:due" };
+    assert.equal(await jobs.sendOnce([reminder, reminder]), 1, "the same reminder twice in one list is sent once");
+    assert.equal(inserted[0].category, "dar");
+    assert.equal(await jobs.sendOnce([reminder]), 0, "a second run sends nothing new");
+    assert.equal(inserted.length, 1);
   });
 
   test("runJob records the run, and a failure; unknown jobs are refused", async () => {
