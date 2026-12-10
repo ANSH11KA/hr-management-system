@@ -1,12 +1,16 @@
 // API smoke test of Company Profile and the Day 4-6 flows (Day 6 payroll
-// included), against the dev
-// database only:
+// included):
 //
-//   npm run dev          (in another terminal; the API on hrms_dev)
-//   npm run smoke:dev    node --env-file=.env.development.local scripts-dev/smoke.mjs
+//   npm run smoke:local  the usual run: a fresh hrms_smoke on the local
+//                        MongoDB with its own API (scripts-dev/smokeLocal.mjs),
+//                        dropped afterwards; nothing written to Atlas
+//   npm run dev + npm run smoke:dev
+//                        on hrms_dev (Atlas), on purpose only (a final run
+//                        before a deploy); its data stays in hrms_dev
 //
-// Refuses to run unless EXPECTED_DB_NAME is hrms_dev, the connection string
-// points at hrms_dev, and the running API uses that same database. Creates
+// Refuses to run unless EXPECTED_DB_NAME matches the connection string, the
+// database is hrms_dev or a local hrms_smoke, and the running API uses that
+// same database. Creates
 // fresh employees, a company, leave and attendance each run (data stays in
 // hrms_dev). Dates are relative to today, so it can be rerun any day.
 // Fixtures the API can't create (a second HR user, past attendance) and the
@@ -35,9 +39,15 @@ import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/s
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
 import { todayStr } from "../src/shared/utils/time.js";
 
-const DEV_DB = "hrms_dev";
-if (process.env.EXPECTED_DB_NAME !== DEV_DB || dbNameFromUri(process.env.MONGO_URI) !== DEV_DB) {
-  console.error(`Refusing to run: the smoke test only runs against ${DEV_DB}. Use npm run smoke:dev (loads .env.development.local).`);
+// Two databases only: hrms_smoke on the local MongoDB (npm run smoke:local,
+// which creates it, starts its own API and drops it afterwards: the usual
+// run), or hrms_dev on Atlas on purpose (npm run smoke:dev, e.g. one final
+// run before a deploy).
+const SMOKE_DB = "hrms_smoke";
+const DEV_DB = dbNameFromUri(process.env.MONGO_URI);
+const localHost = /^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(process.env.MONGO_URI || "");
+if (process.env.EXPECTED_DB_NAME !== DEV_DB || !(DEV_DB === "hrms_dev" || (DEV_DB === SMOKE_DB && localHost))) {
+  console.error(`Refusing to run: the smoke test only runs against hrms_smoke on the local MongoDB (npm run smoke:local) or hrms_dev (npm run smoke:dev).`);
   process.exit(1);
 }
 await connectDB({ script: true });

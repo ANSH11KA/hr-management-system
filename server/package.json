@@ -21,7 +21,8 @@
     "backup:db": "node src/scripts/backupDatabase.js",
     "build:pincodes": "node src/scripts/buildPincodeData.js",
     "test": "node --test test/*.test.js",
-    "smoke:dev": "node --env-file=.env.development.local scripts-dev/smoke.mjs"
+    "smoke:dev": "node --env-file=.env.development.local scripts-dev/smoke.mjs",
+    "smoke:local": "node --env-file=.env.development.local scripts-dev/smokeLocal.mjs"
   },
   "nodemonConfig": {
     "watch": [
