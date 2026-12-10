@@ -2721,6 +2721,16 @@
  },
  {
   "method": "GET",
+  "path": "/dashboard/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(dashboard.read)",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/dashboard/controllers/dashboard.js#myHome"
+  ]
+ },
+ {
+  "method": "GET",
   "path": "/access/catalogue",
   "chain": [
    "middleware/auth.js#protect",

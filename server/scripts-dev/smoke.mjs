@@ -1738,6 +1738,28 @@ await check("Home dashboard", "calendar: holidays, announcements, important task
     d.month === TODAY.slice(0, 7) && ["holidays", "announcements", "tasks"].every((k) => Array.isArray(d[k])) &&
     d.presentByDate && typeof d.presentByDate === "object" && Object.keys(d.presentByDate).every((date) => date <= TODAY));
 });
+// Part D: the employee version (own month only).
+await check("Home dashboard", "employee version: own month, same counts as the Attendance page, nothing about other people", async () => {
+  const month = TODAY.slice(0, 7);
+  const r = await call("GET", `/dashboard/me?month=${month}`, emp2.token);
+  const a = await call("GET", `/attendance/me?month=${month}`, emp2.token);
+  const text = JSON.stringify(r.data || {});
+  const others = [mgr.id, hr2.id].filter(Boolean).map(String);
+  const leaks = ["counts", "departments", "presentByDate", "presentByDay", "assignee"].filter((k) => text.includes(`"${k}"`));
+  const sameSummary = ["Present", "Late", "Half Day", "Leave", "Absent"].every((k) => (r.data?.summary?.[k] || 0) === (a.data?.summary?.[k] || 0));
+  const lastDay = Number(addDays(`${addDays(`${month}-28`, 4).slice(0, 7)}-01`, -1).slice(8));
+  return {
+    pass: r.status === 200 && r.data?.level === "self" && r.data?.days?.length === lastDay && sameSummary &&
+      Array.isArray(r.data?.holidays) && Array.isArray(r.data?.announcements) &&
+      leaks.length === 0 && others.every((otherId) => !text.includes(otherId)),
+    detail: `${msg(r)} days=${r.data?.days?.length}/${lastDay} summary=${JSON.stringify(r.data?.summary)} vs ${JSON.stringify(a.data?.summary)} leaks=${leaks.join(",")}`,
+  };
+});
+await check("Home dashboard", "employee version: needs a signed-in user (401); a bad month is refused (400)", async () => {
+  const a = await call("GET", "/dashboard/me", null);
+  const b = await call("GET", "/dashboard/me?month=2026-13", emp2.token);
+  return { pass: a.status === 401 && b.status === 400, detail: `${a.status} | ${msg(b)}` };
+});
 
 // ---------- Day 5 across modules ----------
 await check("Day 5 rules", "every new route needs a signed-in user", async () => {
