@@ -18,6 +18,7 @@
     "jobs:leave-credits": "node src/scripts/runLeaveCredits.js",
     "migrate:holidays": "node src/scripts/migrateHolidays.js",
     "migrate:aadhaar": "node src/scripts/migrateAadhaarLast4.js",
+    "migrate:task-steps": "node src/scripts/migrateTaskStepsToWorkEntries.js",
     "backup:db": "node src/scripts/backupDatabase.js",
     "build:pincodes": "node src/scripts/buildPincodeData.js",
     "test": "node --test test/*.test.js",

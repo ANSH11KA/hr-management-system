@@ -840,6 +840,60 @@
   ]
  },
  {
+  "method": "GET",
+  "path": "/work-entries",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.read, task_assignment.team.read, task_assignment.org.read, dar.own.read, dar.team.read, dar.org.read)",
+   "modules/work-breakdown/controllers/workEntries.js#listEntries"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/work-entries/summary",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(task_assignment.read, task_assignment.team.read, task_assignment.org.read, dar.own.read, dar.team.read, dar.org.read)",
+   "modules/work-breakdown/controllers/workEntries.js#summary"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/work-entries",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(work_breakdown.write)",
+   "modules/work-breakdown/controllers/workEntries.js#createEntry"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/work-entries/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(work_breakdown.write)",
+   "modules/work-breakdown/controllers/workEntries.js#updateEntry"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/work-entries/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(work_breakdown.write)",
+   "modules/work-breakdown/controllers/workEntries.js#deleteEntry"
+  ]
+ },
+ {
+  "method": "PATCH",
+  "path": "/work-entries/:id/manager-remark",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(work_breakdown.remark)",
+   "modules/work-breakdown/controllers/workEntries.js#saveManagerRemark"
+  ]
+ },
+ {
   "method": "POST",
   "path": "/leaves",
   "chain": [

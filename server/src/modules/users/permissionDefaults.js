@@ -67,6 +67,11 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View organization daily reports", "dar.org.read", "reports", "org_read"],
   ["Review daily reports", "dar.review", "reports", "review"],
 
+  // Work breakdown (docs/WORK_BREAKDOWN.md): entries under a task or a
+  // daily-report line. Reading follows the task and DAR read permissions.
+  ["Add own work breakdown entries", "work_breakdown.write", "work_breakdown", "write"],
+  ["Add manager remarks to work breakdown entries", "work_breakdown.remark", "work_breakdown", "remark"],
+
   // Leave
   ["Apply for leave", "leave.apply", "leaves", "apply"],
   ["View own leaves", "leave.own.read", "leaves", "own_read"],
@@ -199,6 +204,8 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "dar.own.read",
     "dar.team.read",
     "dar.review",
+    "work_breakdown.write",
+    "work_breakdown.remark",
     "leave.apply",
     "leave.own.read",
     "leave.cancel",
@@ -237,6 +244,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "dar.create",
     "dar.update",
     "dar.own.read",
+    "work_breakdown.write",
     "leave.apply",
     "leave.own.read",
     "leave.cancel",

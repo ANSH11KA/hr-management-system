@@ -14,6 +14,7 @@ export const MODULE_LABELS = Object.freeze({
   tasks: "Tasks",
   team_help: "Team help",
   reports: "Daily activity reports",
+  work_breakdown: "Work breakdown",
   leaves: "Leave",
   payroll: "Payroll",
   salary: "Salary",
@@ -66,6 +67,9 @@ export const PERMISSION_DESCRIPTIONS = Object.freeze({
   "help_request.respond": "Accept or decline help requests sent to them, and update progress.",
   "help_request.manage": "Approve or reject help requests that need a manager's review.",
   "help_request.org.read": "See every help request in the organisation.",
+
+  "work_breakdown.write": "Add breakdown entries under their own tasks and daily reports, and change their own entries.",
+  "work_breakdown.remark": "Add manager remarks to breakdown entries of the people they oversee.",
 
   "dar.create": "Write daily activity reports.",
   "dar.update": "Edit and resubmit their own daily reports.",

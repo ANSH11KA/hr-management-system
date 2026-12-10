@@ -1544,6 +1544,104 @@ await check("DAR", "monthly report for HR covers the organisation", async () => 
   return { pass: r.status === 200 && r.data?.period === "month" && ids.includes(emp2.id) && ids.includes(mgr.id), detail: `${msg(r)} rows=${ids.length}` };
 });
 
+// ---------- Work breakdown (docs/WORK_BREAKDOWN.md) ----------
+// emp2 owns a task and a daily report; mgr is their manager; helperEmp
+// helps on helpTasks.team; outsider is another employee.
+const WB_DAY = addDays(TODAY, -2);
+const wbTask = await ownTask("Breakdown");
+const wbAdd = (token, body) => call("POST", "/work-entries", token, body);
+const wbList = (token, query) => call("GET", `/work-entries?${new URLSearchParams(query)}`, token);
+const wb = {};
+await check("Work breakdown", "the owner adds three levels; totals count the top level's time once", async () => {
+  const top = await wbAdd(emp2.token, { task: wbTask, text: "Client onboarding", date: WB_DAY, startTime: "10:00", endTime: "12:00", employeeRemark: "Went well" });
+  wb.top = top.data?.entry?._id;
+  const child = await wbAdd(emp2.token, { task: wbTask, parentEntry: wb.top, text: "Kick-off call", date: WB_DAY, startTime: "10:00", endTime: "11:00" });
+  wb.child = child.data?.entry?._id;
+  const grand = await wbAdd(emp2.token, { task: wbTask, parentEntry: wb.child, text: "Agenda", date: WB_DAY, startTime: "10:00", endTime: "10:15" });
+  const list = await wbList(emp2.token, { task: wbTask });
+  const root = list.data?.summary?.root;
+  return {
+    pass: top.status === 201 && child.status === 201 && grand.status === 201 && grand.data?.entry?.depth === 3 && root?.count === 1 && root?.allCount === 3 && root?.minutes === 120 && list.data?.access?.canAdd === true,
+    detail: `${top.status} ${child.status} ${msg(grand)} root=${JSON.stringify(root)}`,
+  };
+});
+await check("Work breakdown", "a sub-entry outside its parent's time is refused; an overlap saves with a warning", async () => {
+  const outside = await wbAdd(emp2.token, { task: wbTask, parentEntry: wb.top, text: "Late", date: WB_DAY, startTime: "11:30", endTime: "12:30" });
+  const overlap = await wbAdd(emp2.token, { task: wbTask, parentEntry: wb.top, text: "Notes", date: WB_DAY, startTime: "10:30", endTime: "11:15", helped: true, helpers: [helperEmp.id] });
+  wb.overlap = overlap.data?.entry?._id;
+  return {
+    pass: outside.status === 400 && overlap.status === 201 && overlap.data?.warnings?.length === 1 && overlap.data?.entry?.helpers?.length === 1,
+    detail: `${msg(outside)} ${overlap.status} warnings=${overlap.data?.warnings?.length}`,
+  };
+});
+await check("Work breakdown", "another employee gets 404 on reading, adding, changing and deleting", async () => {
+  const read = await wbList(outsider.token, { task: wbTask });
+  const add = await wbAdd(outsider.token, { task: wbTask, text: "Mine", date: WB_DAY, startTime: "09:00", endTime: "09:30" });
+  const edit = await call("PATCH", `/work-entries/${wb.top}`, outsider.token, { text: "Changed" });
+  const del = await call("DELETE", `/work-entries/${wb.top}`, outsider.token);
+  const sum = await call("GET", `/work-entries/summary?tasks=${wbTask}`, outsider.token);
+  return {
+    pass: read.status === 404 && add.status === 404 && edit.status === 404 && del.status === 404 && sum.status === 200 && !sum.data?.tasks?.[wbTask],
+    detail: `${read.status} ${add.status} ${edit.status} ${del.status} summary=${JSON.stringify(sum.data?.tasks)}`,
+  };
+});
+await check("Work breakdown", "the manager reads and remarks (who and when) but doesn't add; the employee can't remark", async () => {
+  const list = await wbList(mgr.token, { task: wbTask });
+  const add = await wbAdd(mgr.token, { task: wbTask, text: "No", date: WB_DAY, startTime: "09:00", endTime: "09:30" });
+  const remark = await call("PATCH", `/work-entries/${wb.top}/manager-remark`, mgr.token, { managerRemark: "Good start" });
+  const own = await call("PATCH", `/work-entries/${wb.top}/manager-remark`, emp2.token, { managerRemark: "Me" });
+  const e = remark.data?.entry;
+  return {
+    pass: list.status === 200 && list.data?.access?.canRemark === true && list.data?.access?.canAdd === false && add.status === 403 && remark.status === 200 && e?.managerRemark === "Good start" && Boolean(e?.managerRemarkBy?.name) && Boolean(e?.managerRemarkAt) && own.status === 403,
+    detail: `${list.status} add=${add.status} ${msg(remark)} own=${own.status}`,
+  };
+});
+await check("Work breakdown", "a helper adds on the task they help with, but can't change the owner's entry", async () => {
+  const ownerEntry = await wbAdd(emp2.token, { task: helpTasks.team, text: "Owner work", date: WB_DAY, startTime: "14:00", endTime: "15:00" });
+  const mine = await wbAdd(helperEmp.token, { task: helpTasks.team, text: "Helped with data", date: WB_DAY, startTime: "15:00", endTime: "15:30" });
+  const edit = await call("PATCH", `/work-entries/${ownerEntry.data?.entry?._id}`, helperEmp.token, { text: "Changed" });
+  return { pass: ownerEntry.status === 201 && mine.status === 201 && edit.status === 403, detail: `${ownerEntry.status} ${msg(mine)} edit=${edit.status}` };
+});
+await check("Work breakdown", "deleting an entry with sub-entries needs confirmation, then the branch goes", async () => {
+  const blocked = await call("DELETE", `/work-entries/${wb.top}`, emp2.token);
+  const ok = await call("DELETE", `/work-entries/${wb.top}?withChildren=1`, emp2.token);
+  const list = await wbList(emp2.token, { task: wbTask });
+  return {
+    pass: blocked.status === 409 && ok.status === 200 && ok.data?.deleted?.length === 4 && list.data?.entries?.length === 0,
+    detail: `${msg(blocked)} ${ok.status} deleted=${ok.data?.deleted?.length} left=${list.data?.entries?.length}`,
+  };
+});
+let wbDar;
+let wbLine;
+await check("Work breakdown", "a daily report line: entries on the report date, the linked task's entries shown read-only", async () => {
+  const report = await call("POST", "/reports", emp2.token, { reportDate: WB_DAY, draft: true, tasks: [{ taskAssignment: wbTask, description: "Onboarding" }] });
+  wbDar = report.data?.report?._id;
+  wbLine = report.data?.report?.tasks?.[0]?._id;
+  await wbAdd(emp2.token, { task: wbTask, text: "Prepared the welcome pack", date: WB_DAY, startTime: "13:00", endTime: "13:30" });
+  const add = await wbAdd(emp2.token, { report: wbDar, line: wbLine, text: "Sent the welcome mail", startTime: "13:30", endTime: "13:45" });
+  const list = await wbList(emp2.token, { report: wbDar, line: wbLine });
+  return {
+    pass: report.status === 201 && add.status === 201 && add.data?.entry?.date === WB_DAY && list.data?.entries?.length === 1 && list.data?.fromTask?.entries?.length === 1,
+    detail: `${msg(report)} add=${msg(add)} fromTask=${list.data?.fromTask?.entries?.length}`,
+  };
+});
+await check("Work breakdown", "the line keeps its id through submit; read-only but the manager can remark; revision: editable again, still the same line", async () => {
+  const submit = await call("PUT", `/reports/${wbDar}`, emp2.token, { tasks: [{ _id: wbLine, taskAssignment: wbTask, description: "Onboarding", hoursSpent: 1 }] });
+  const line = submit.data?.report?.tasks?.[0]?._id || wbLine;
+  const locked = await wbAdd(emp2.token, { report: wbDar, line, text: "Too late", startTime: "14:00", endTime: "14:15" });
+  const entryId = (await wbList(mgr.token, { report: wbDar, line })).data?.entries?.[0]?._id;
+  const remark = await call("PATCH", `/work-entries/${entryId}/manager-remark`, mgr.token, { managerRemark: "Fine" });
+  const review = await call("POST", `/reports/${wbDar}/review`, mgr.token, { decision: "revision", remarks: "Add the times" });
+  const again = await wbAdd(emp2.token, { report: wbDar, line, text: "Follow-up", startTime: "14:00", endTime: "14:15" });
+  const resubmit = await call("PUT", `/reports/${wbDar}`, emp2.token, { tasks: [{ _id: line, taskAssignment: wbTask, description: "Onboarding, with times", hoursSpent: 1 }] });
+  const after = await wbList(emp2.token, { report: wbDar, line });
+  const sameLine = String(line) === String(wbLine) && String(resubmit.data?.report?.tasks?.[0]?._id) === String(wbLine);
+  return {
+    pass: submit.status === 200 && sameLine && Boolean(entryId) && locked.status === 400 && remark.status === 200 && review.status === 200 && again.status === 201 && resubmit.status === 200 && after.data?.entries?.length === 2,
+    detail: `same=${sameLine} submit=${submit.status} locked=${locked.status} remark=${remark.status} review=${review.status} again=${again.status} resubmit=${resubmit.status} entries=${after.data?.entries?.length}`.slice(0, 160),
+  };
+});
+
 // ---------- Performance reviews ----------
 // emp2 and helperEmp report to mgr; far reports to mgr2.
 const PERIOD = addDays(`${TODAY.slice(0, 7)}-01`, -1).slice(0, 7); // last month

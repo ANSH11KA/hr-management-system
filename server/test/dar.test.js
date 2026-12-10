@@ -233,6 +233,42 @@ describe("DAR controller", () => {
     assert.deepEqual(report.history.map((h) => [h.action, h.fromStatus, h.toStatus]), [["resubmitted", "Revision Required", "Submitted"]]);
   });
 
+  test("saving keeps each line's _id (work breakdown entries stay attached), never for two lines", async () => {
+    const A = id();
+    const B = id();
+    const report = {
+      _id: id(),
+      employee: employee._id,
+      reportDate: addDays(todayStr(), -1),
+      overallStatus: "Draft",
+      tasks: [
+        { _id: A, taskNameSnapshot: "Billing", hoursSpent: 1, review: { status: "Pending" } },
+        { _id: B, taskNameSnapshot: "Calls", hoursSpent: 1, review: { status: "Pending" } },
+      ],
+      history: [],
+      save: async () => {},
+      populate: async () => {},
+    };
+    mock.method(DailyReport, "findById", async () => report);
+    mock.method(Company, "findById", () => chain({ darDeadlineTime: "11:00" }));
+    const out = await run(updateReport, {
+      ...base,
+      params: { id: String(report._id) },
+      body: {
+        draft: true,
+        tasks: [
+          { _id: String(B), taskNameSnapshot: "Calls, renamed", hoursSpent: 1 },
+          { taskNameSnapshot: "New work", hoursSpent: 1 },
+          { _id: String(A), taskNameSnapshot: "Billing", hoursSpent: 1 },
+          { _id: String(A), taskNameSnapshot: "Billing", hoursSpent: 1 },
+        ],
+      },
+    });
+    assert.equal(out.status, 200, out.body.message);
+    const ids = report.tasks.map((line) => (line._id ? String(line._id) : null));
+    assert.deepEqual(ids, [String(B), null, String(A), null]);
+  });
+
   test("a submitted report can't be edited", async () => {
     mock.method(DailyReport, "findById", async () => ({ _id: id(), employee: employee._id, overallStatus: "Submitted", tasks: [], history: [] }));
     const out = await run(updateReport, { ...base, params: { id: String(id()) }, body: { challenges: "x" } });

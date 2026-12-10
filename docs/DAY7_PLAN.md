@@ -112,6 +112,17 @@ In exact order, each production command dry run first:
    `init:permissions` on production, dry run first (Day 7 adds
    `payroll.own.read` to the manager default role: managers get "My
    Salary"; the dry run should show hr 76, manager 41, employee 29)
+   - with the work breakdown (docs/WORK_BREAKDOWN.md): the dry run of
+     `init:permissions` shows hr 78, manager 43, employee 30, then
+     `npm run prod -- src/scripts/migrateTaskStepsToWorkEntries.js --dry-run`
+     and, if the counts look right, the same without `--dry-run`. It
+     converts the old one-level task steps into breakdown entries (one per
+     step, the full original kept), so nothing is lost when the new
+     breakdown replaces the old window. Production had 5 steps on 2 tasks
+     on 2026-12-08, and more can be added once hotfix-task-steps is live,
+     so run it after this deploy. It prints counts and ids only; skipped
+     steps stay visible under "Earlier steps"; running it again only adds
+     steps not converted yet
 6. second HR account
 7. permission grants
 8. cron jobs

@@ -33,6 +33,8 @@ import DarSummary from "../components/dar/DarSummary";
 import DarReviewPanel from "../components/dar/DarReviewPanel";
 import DarAttachments from "../components/dar/DarAttachments";
 import DarReportDetails from "../components/dar/DarReportDetails";
+import DarLineBreakdown from "../components/workBreakdown/DarLineBreakdown";
+import DarRemovedLineEntries from "../components/workBreakdown/DarRemovedLineEntries";
 import { canAttachToReport, canEditReport, canReviewReport, darPermissions, isOwnReport, reportHours } from "../components/dar/darAccess";
 import { scrollPage } from "../utils/scrollPage";
 
@@ -699,6 +701,7 @@ export default function Reports() {
         .filter((task) => !draft || task.taskAssignment || task.task || task.taskNameSnapshot.trim())
         .map((task) => {
         const taskPayload = {
+          ...(task._id ? { _id: task._id } : {}),
           description: task.description.trim(),
           startTime: task.startTime || null,
           endTime: task.endTime || null,
@@ -798,6 +801,8 @@ export default function Reports() {
         }
 
         return {
+          // Kept so the line (and its work breakdown) survives saving.
+          _id: task._id || null,
           mode,
           taskAssignment: assignmentId,
           task: legacyTaskId,
@@ -2150,10 +2155,14 @@ export default function Reports() {
                                 </p>
                               </div>
                             )}
+
+                            {task._id && <DarLineBreakdown reportId={report._id} lineId={task._id} />}
                           </div>
                         </div>
                       ))
                     )}
+
+                    <DarRemovedLineEntries reportId={report._id} />
 
                     <DarAttachments
                       reportId={report._id}
