@@ -32,8 +32,13 @@ The new Home dashboard for HR, managers and (part D) employees. Branch `home-das
 
 - Calendar: Monday first; months can be paged; the selected day's month stays loaded. Holidays are the user's company (HR without a profile: every company); the HR company picker is not built.
 - My day and Pending approvals make no request of their own: they use GET /dashboard and GET /dashboard/work, which the page already loads (WorkDashboard hands its data up through `onData`), and link to the same pages as the cards below.
-- Later, not now: HR choosing another company's holidays on the calendar (the API already takes `&company=ID`).
 - Pending approvals: HR, leave requests waiting for HR; managers, team leave requests, report tasks to review, overdue reviews, open blockers; anyone, performance reviews waiting for their evaluation and help requests waiting for their answer.
+
+## Stage 3 (later, not now)
+
+- Move the live working-hours and lunch timers into the new My day card. Until then employees keep the old "My Dashboard" row below the new layout.
+- Number cards on phones: tap to open a card's detail (the hover/focus box is off at 720px or narrower).
+- HR choosing another company's holidays on the calendar (the API already takes `&company=ID`).
 
 ## Parts
 
@@ -67,4 +72,4 @@ The new Home dashboard for HR, managers and (part D) employees. Branch `home-das
 - Page: `components/home/EmployeeHome.jsx` for users with `dashboard.read` and `attendance.own.read` and neither `attendance.team.read` nor `attendance.org.read`. Row 1: My status, Checked in, Hours worked, Important tasks (own, due that day; overdue in the detail). Row 2: the month calendar with the employee's own status as the small text (H/A/T tags as for HR), On this day, My attendance this month (the Attendance page's counts), My day. One request per month (GET /dashboard/me); the old summary, quick actions and work cards stay below.
 - Role test (`test/myHome.test.js`, models stubbed, every filter recorded): an employee's month loads only their own attendance, leave, chosen holidays and tasks (`employee` / `assignedTo` is their id), no employee list and no aggregate across people; the response carries no counts, departments, present-per-day or assignee and never another employee's id; the organisation and team endpoints stay 403; without `attendance.own.read` or without a profile, 403 and nothing loaded.
 - Browser check as an employee (emp@demo.com, signed session, no password): the page calls only GET /dashboard and GET /dashboard/me (never the overview or calendar), shows no organisation or team cards, no console errors, no failed API calls; at 390px the card rows scroll with no cut labels.
-- Open, for the user: the old employee summary row ("My Dashboard": Attendance, Working hours, Lunch, Today's DAR, Latest leave) still sits below the new layout, so today's status shows twice. Its live timers for working hours and lunch aren't in the new cards.
+- Decided 2026-12-10: keep it for now (see Stage 3). The old employee summary row ("My Dashboard": Attendance, Working hours, Lunch, Today's DAR, Latest leave) still sits below the new layout, so today's status shows twice. Its live timers for working hours and lunch aren't in the new cards.
