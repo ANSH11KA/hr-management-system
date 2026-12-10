@@ -31,6 +31,7 @@ The new Home dashboard for HR and managers. Branch `home-dashboard` (from
 
 - Calendar: Monday first; months can be paged; the selected day's month stays loaded. Holidays are the user's company (HR without a profile: every company); the HR company picker is not built.
 - My day and Pending approvals make no request of their own: they use GET /dashboard and GET /dashboard/work, which the page already loads (WorkDashboard hands its data up through `onData`), and link to the same pages as the cards below.
+- Later, not now: HR choosing another company's holidays on the calendar (the API already takes `&company=ID`).
 - Pending approvals: HR, leave requests waiting for HR; managers, team leave requests, report tasks to review, overdue reviews, open blockers; anyone, performance reviews waiting for their evaluation and help requests waiting for their answer.
 
 ## Parts
@@ -39,6 +40,17 @@ The new Home dashboard for HR and managers. Branch `home-dashboard` (from
 |---|---|---|
 | A | Endpoints, scope, indexes, tests | done |
 | B | Row 1 number cards, row 2 charts (donut, present each day, departments) | done (015d9ca) |
-| C | Row 3: month calendar, day list and hours line chart, My day and Pending approvals; the selected day | done; not browser-checked |
-| E | Speed check on local hrms_perf, smoke checks, browser check | |
+| C | Row 3: month calendar, day list and hours line chart, My day and Pending approvals; the selected day | done; browser-checked as HR in part E |
+| E | Speed check on local hrms_perf, smoke checks, browser check | done (0c39853, d827acb; results below) |
 | D | The employee version (last) | |
+
+## Part E results (2026-12-10)
+
+- Speed (local hrms_perf, 2,000 employees): organisation overview 92 ms uncached, 13 ms cached; team of 210, 76 ms; calendar 59 ms (organisation), 71 ms (team). Every main query uses an index. See 0c39853.
+- Server tests 1288/1288; client build passes.
+- smoke:dev on hrms_dev (API from this worktree on :5004): 330 passed, 1 failed. All 7 Home dashboard checks pass. The failure is "Roles: copy the Employee role": hrms_dev's Employee role holds `work_breakdown.write`, which only the `work-breakdown` branch defines, so this branch refuses it as unknown. Shared-database drift between branches, not this branch's code; it goes away once `work-breakdown` is merged in.
+- Browser check as HR (headless Edge, session signed with the dev JWT_SECRET like smoke's fallback; no password used or stored): at 1366 px all of rows 1-3 render with data, no console errors, no failed API calls, "opus feble-coding" absent; clicking a calendar day selects it and reloads the cards and charts; no horizontal scroll at 390 px.
+- Found, not changed (decisions for the user):
+  - At 390 px the four number cards stay in one row (`.number-cards`, the shared "one row, never wraps" rule), so their labels are cut ("Pres…", "On le…", "Impo…").
+  - The page's old `CalendarPanel` (Sunday first, Holiday/Meeting/Announcement) still renders below the new layout for HR and managers, so there are two calendars.
+- Manager view: covered by the smoke checks only; not browser-checked.
