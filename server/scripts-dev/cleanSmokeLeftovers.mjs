@@ -198,6 +198,25 @@ for (const [name, field, kind] of checks) {
   console.log(`  ${`${name}.${field}`.padEnd(34)} ${await col(name).countDocuments(filter)}`);
 }
 
+// Of the documents to delete: any on a kept company, or made by a kept user?
+const keptCompanyIds = ids(companies.filter((c) => !smokeCompanies.includes(c)));
+const emailById = new Map(users.map((u) => [String(u._id), u.email]));
+console.log("\nOf the documents to delete, those on a kept company or created by a kept user:");
+let flagged = 0;
+for (const p of plan) {
+  if (!p.match) continue;
+  const onKept = await col(p.name).countDocuments({ $and: [p.filter, { $or: [{ company: $in(keptCompanyIds) }, { "audience.companies": $in(keptCompanyIds) }] }] });
+  const byKept = await col(p.name)
+    .aggregate([{ $match: { $and: [p.filter, { createdBy: $in(keptUserIds) }] } }, { $group: { _id: "$createdBy", n: { $sum: 1 } } }])
+    .toArray();
+  if (onKept || byKept.length) {
+    flagged += 1;
+    const who = byKept.map((g) => `${emailById.get(String(g._id))} ${g.n}`).join(", ");
+    console.log(`  ${p.name.padEnd(28)} on a kept company: ${onKept}   created by a kept user: ${who || 0}`);
+  }
+}
+if (!flagged) console.log("  none");
+
 if (!apply) {
   console.log("\nDry run: nothing was deleted. Run with --apply (after npm run backup:db) to delete.");
   await mongoose.disconnect();
