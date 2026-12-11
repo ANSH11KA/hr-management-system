@@ -52,7 +52,7 @@ reaching only the public routes.
 | /access | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
 | /announcements | 10 | 10 | 10 | 3 | 3 | 3 | 0 |
 | /attendance | 13 | 13 | 5 | 12 | 8 | 8 | 0 |
-| /auth | 5 | 5 | 5 | 5 | 5 | 5 | 4 |
+| /auth | 8 | 8 | 8 | 8 | 8 | 8 | 6 |
 | /dashboard | 5 | 5 | 4 | 5 | 5 | 5 | 0 |
 | /dscs | 4 | 4 | 0 | 4 | 4 | 4 | 0 |
 | /employee-drafts | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
@@ -177,6 +177,9 @@ for team views, a profile or `leave.org.read`.
 | GET | `/auth/me` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | GET | `/auth/invite/:token` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | POST | `/auth/invite/:token` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| POST | `/auth/password-reset/request` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| POST | `/auth/password-reset/confirm` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| POST | `/auth/change-password` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 
 ## /dashboard
 

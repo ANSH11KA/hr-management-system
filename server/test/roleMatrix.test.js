@@ -155,6 +155,13 @@ describe("role matrix", () => {
   });
 
   test("no token: only the public routes answer", () => {
-    assert.deepEqual(passes(persona("none"), () => true).sort(), ["GET /auth/invite/:token", "POST /auth/invite/:token", "POST /auth/login", "POST /auth/manager-login"]);
+    assert.deepEqual(passes(persona("none"), () => true).sort(), [
+      "GET /auth/invite/:token",
+      "POST /auth/invite/:token",
+      "POST /auth/login",
+      "POST /auth/manager-login",
+      "POST /auth/password-reset/confirm",
+      "POST /auth/password-reset/request",
+    ]);
   });
 });

@@ -229,6 +229,7 @@ export default function Login() {
             </label>
 
             {/* Password */}
+            <div>
             <label className="block text-sm font-semibold text-slate-700">
               Password
 
@@ -254,6 +255,16 @@ export default function Login() {
                 />
               </div>
             </label>
+            <div className="mt-2 text-right">
+              <Link
+                to={isManagerLogin ? "/forgot-password?from=manager" : "/forgot-password"}
+                state={{ email: form.email.trim() }}
+                className="text-sm font-semibold text-indigo-600 hover:text-indigo-700"
+              >
+                Forgot password?
+              </Link>
+            </div>
+            </div>
 
             {/* Submit */}
             <button

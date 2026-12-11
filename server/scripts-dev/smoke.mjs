@@ -33,6 +33,8 @@ import Location from "../src/modules/organization/models/Location.js";
 import Holiday from "../src/modules/attendance/models/Holiday.js";
 import CompanyBankAccount from "../src/modules/organization/models/CompanyBankAccount.js";
 import Permission from "../src/modules/users/models/Permission.js";
+import PasswordAudit from "../src/modules/auth/models/PasswordAudit.js";
+import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
@@ -438,6 +440,80 @@ await check("Invite", "a used link can't be reused; no new invite once set", asy
   return { pass: reuse.status === 404 && regen.status === 409, detail: `reuse ${reuse.status}, regenerate ${regen.status}` };
 });
 await check("Invite", "malformed token -> 404", async () => expect(await call("GET", "/auth/invite/not-a-token", null), 404));
+
+// ---------- Password: forgot (6-digit code) and change (docs/PASSWORD_RESET.md) ----------
+// The dev email transport only logs, and never the code, so the run plants
+// a known code's hash on its own throwaway account (pwa.<run>).
+const pwa = await createEmployee("pwa", "employee");
+const pwb = await createEmployee("pwb", "employee");
+const pwaEmail = `pwa.${RUN}@demo.com`;
+const pwbEmail = `pwb.${RUN}@demo.com`;
+const pwaUser = await User.findOne({ email: pwaEmail }).select("_id").lean();
+const pwbUser = await User.findOne({ email: pwbEmail }).select("_id").lean();
+const plantCode = (code) =>
+  User.updateOne({ _id: pwaUser._id }, { $set: { resetCodeHash: hashCode(pwaUser._id, code), resetExpiresAt: new Date(Date.now() + 10 * 60000), resetAttempts: 0 } });
+const resetCall = (body) => call("POST", "/auth/password-reset/confirm", null, body);
+await check("Password", "forgot: the same answer for an unknown email and a real one; only a hash is stored; no code in the answer", async () => {
+  const real = await call("POST", "/auth/password-reset/request", null, { email: pwaEmail.toUpperCase() });
+  const unknown = await call("POST", "/auth/password-reset/request", null, { email: `nobody.${RUN}@demo.com` });
+  const stored = await User.findById(pwaUser._id).select("+resetCodeHash +resetExpiresAt +resetAttempts").lean();
+  return {
+    pass:
+      real.status === 200 && unknown.status === 200 && real.data?.message === unknown.data?.message &&
+      !/\b\d{6}\b/.test(JSON.stringify(real.data)) && /^[0-9a-f]{64}$/.test(stored?.resetCodeHash || "") && stored?.resetAttempts === 0,
+    detail: `${real.status}/${unknown.status} same=${real.data?.message === unknown.data?.message}`,
+  };
+});
+await check("Password", "forgot: wrong codes get the unknown-email answer; after 5 the code is dead, even the right one", async () => {
+  await plantCode("246810");
+  const unknown = await resetCall({ email: `nobody.${RUN}@demo.com`, resetCode: "246810", password: "Harbour2027!" });
+  const wrong = [];
+  for (let i = 0; i < 5; i += 1) wrong.push(await resetCall({ email: pwaEmail, resetCode: "135791", password: "Harbour2027!" }));
+  const right = await resetCall({ email: pwaEmail, resetCode: "246810", password: "Harbour2027!" });
+  const message = unknown.data?.message;
+  return {
+    pass: unknown.status === 400 && wrong.every((r) => r.status === 400 && r.data?.message === message) && right.status === 400 && right.data?.message === message,
+    detail: `${unknown.status} wrong=${wrong.map((r) => r.status).join(",")} right-after-5=${right.status}`,
+  };
+});
+await check("Password", "forgot: the right code sets the password once; older sessions end; the new password signs in; audited without the code", async () => {
+  await new Promise((resolve) => setTimeout(resolve, 1100)); // the old session's iat is a whole second earlier
+  await plantCode("246810");
+  const weak = await resetCall({ email: pwaEmail, resetCode: "246810", password: "short" });
+  const ok = await resetCall({ email: pwaEmail, resetCode: "246810", password: "Harbour2027!" });
+  const again = await resetCall({ email: pwaEmail, resetCode: "246810", password: "Another2027!" });
+  const oldSession = await call("GET", "/auth/me", pwa.token);
+  const signIn = await call("POST", "/auth/login", null, { email: pwaEmail, password: "Harbour2027!" });
+  const audits = await PasswordAudit.find({ user: pwaUser._id }).lean();
+  return {
+    pass:
+      weak.status === 400 && Boolean(weak.data?.fields?.password) && ok.status === 200 && again.status === 400 && oldSession.status === 401 && signIn.status === 200 &&
+      audits.some((a) => a.action === "reset_by_code") && audits.some((a) => a.action === "reset_code_sent") && !JSON.stringify(audits).includes("246810"),
+    detail: `weak=${weak.status} ok=${ok.status} reuse=${again.status} old=${oldSession.status} login=${signIn.status} audits=${audits.map((a) => a.action).join(",")}`,
+  };
+});
+await check("Password", "change mine: wrong current 400 (not 401); then other sessions end, this one gets a new token", async () => {
+  const otherDevice = await login(pwbEmail, false, NEW_PASSWORD);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const wrong = await call("POST", "/auth/change-password", pwb.token, { currentPassword: "not-it-1", newPassword: "Lantern2027!", confirmPassword: "Lantern2027!" });
+  const ok = await call("POST", "/auth/change-password", pwb.token, { currentPassword: NEW_PASSWORD, newPassword: "Lantern2027!", confirmPassword: "Lantern2027!" });
+  const old = await call("GET", "/auth/me", otherDevice);
+  const fresh = await call("GET", "/auth/me", ok.data?.token);
+  return {
+    pass: wrong.status === 400 && Boolean(wrong.data?.fields?.currentPassword) && ok.status === 200 && Boolean(ok.data?.token) && old.status === 401 && fresh.status === 200,
+    detail: `wrong=${wrong.status} ok=${ok.status} other=${old.status} this=${fresh.status}`,
+  };
+});
+await check("Password", "HR can't change another account's password through it: the body's user is ignored", async () => {
+  const r = await call("POST", "/auth/change-password", hr, { userId: String(pwbUser._id), email: pwbEmail, currentPassword: "Lantern2027!", newPassword: "Takeover2027!" });
+  const still = await call("POST", "/auth/login", null, { email: pwbEmail, password: "Lantern2027!" });
+  return { pass: r.status === 400 && still.status === 200, detail: `hr=${r.status} pwb still signs in=${still.status}` };
+});
+await check("Password", "forgot: a 6th code request for one email in the window is refused (429)", async () => {
+  const statuses = [];
+  for (let i = 0; i < 6; i += 1) statuses.push((await call("POST", "/auth/password-reset/request", null, { email: `limit.${RUN}@demo.com` })).status);
+  return { pass: statuses.slice(0, 5).every((s) => s === 200) && statuses[5] === 429, detail: statuses.join(",") };
+});
 
 let draft;
 await check("Drafts", "HR creates a draft", async () => {

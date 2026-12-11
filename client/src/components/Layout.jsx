@@ -5,6 +5,7 @@ import {
   ClipboardList, Wallet, Bell, CheckCheck,
   AlertTriangle, RefreshCw, Check, Megaphone, Award, Building2,
   KeyRound,
+  LockKeyhole,
   ShieldCheck,
 } from "lucide-react";
 
@@ -162,7 +163,7 @@ function UserBlock({ user, items, onLogout }) {
           <p className="truncate px-2.5 pb-1 pt-1.5 text-label text-ink-muted">{user.email}</p>
           {items.map(([to, label]) => (
             <Link key={to} to={to} role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
-              {to === "/profile" ? <User size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}{label}
+              {to === "/profile" ? <User size={14} aria-hidden="true" /> : to === "/change-password" ? <LockKeyhole size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}{label}
             </Link>
           ))}
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onLogout(); }} className={`${itemClass} text-error`}>
@@ -390,7 +391,8 @@ const links = roleNavigation.filter(([path, , requiredPermissions]) => {
   const menu = GROUPS
     .map(([key, label, Icon]) => ({ key, label, Icon, tabs: links.filter((link) => link[3] === key) }))
     .filter((group) => group.tabs.length > 0);
-  const meItems = ["/profile", "/my-dscs"].map((path) => links.find((link) => link[0] === path && link[3] === "me")).filter(Boolean);
+  // Change password: every signed-in user, so not from the permission-based links.
+  const meItems = [...["/profile", "/my-dscs"].map((path) => links.find((link) => link[0] === path && link[3] === "me")).filter(Boolean), ["/change-password", "Change password"]];
   const current = entryFor(links, pathname);
   const activeGroup = current ? menu.find((group) => group.key === current[3]) : null;
   const tabs = activeGroup?.tabs.length > 1 ? activeGroup.tabs : [];

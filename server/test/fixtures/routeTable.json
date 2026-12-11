@@ -36,6 +36,28 @@
   ]
  },
  {
+  "method": "POST",
+  "path": "/auth/password-reset/request",
+  "chain": [
+   "modules/auth/controllers/password.js#requestReset"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/auth/password-reset/confirm",
+  "chain": [
+   "modules/auth/controllers/password.js#confirmReset"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/auth/change-password",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/auth/controllers/password.js#changePassword"
+  ]
+ },
+ {
   "method": "GET",
   "path": "/employee-drafts",
   "chain": [

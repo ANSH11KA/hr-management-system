@@ -131,10 +131,27 @@ In exact order, each production command dry run first:
      and running it again changes nothing. Run it after
      `migrateTaskStepsToWorkEntries.js`, so the steps it converts get a
      status too
+   - before Forgot password goes live (docs/PASSWORD_RESET.md): every
+     active production account needs a real, working email, since a reset
+     code goes only to the email on the account. Run
+     `npm run prod -- src/scripts/listPlaceholderEmails.js` (reads only:
+     prints email, name, role and why it looks like a placeholder, e.g.
+     @demo.com) and give each listed account a real email first
 6. second HR account
 7. permission grants
 8. cron jobs
-9. SMTP
+9. SMTP (you create the free email-service account and paste its values
+   into Render yourself; names only here): `EMAIL_TRANSPORT=smtp`,
+   `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (true only for port 465),
+   `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` (an address the service lets you
+   send from). Real email goes out only with `NODE_ENV=production` on the
+   production database; otherwise the API logs "Using the log transport"
+   and why. Leave every `RATE_LIMIT_*` unset on Render. Verify after
+   deploy with one test email: on the live sign-in page, "Forgot
+   password?" with your own account's email; the code should arrive within
+   a minute (then you may ignore it: the password stays as it is). If it
+   doesn't, the Render log shows "Account message failed" with the SMTP
+   error (never the code)
 10. CORS and API base URL checks
 11. post-deploy verification
 12. rollback steps

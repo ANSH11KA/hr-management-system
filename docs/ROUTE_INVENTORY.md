@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 314 | 4 | 4 | 306 | 261 |
+| 317 | 6 | 5 | 306 | 264 |
 
 Client calls with no matching route: 0.
 
@@ -73,6 +73,9 @@ Client calls with no matching route: 0.
 | GET | `/auth/me` | Any signed-in user |  | yes |
 | GET | `/auth/invite/:token` | Public |  | yes |
 | POST | `/auth/invite/:token` | Public |  | yes |
+| POST | `/auth/password-reset/request` | Public |  | yes |
+| POST | `/auth/password-reset/confirm` | Public |  | yes |
+| POST | `/auth/change-password` | Any signed-in user |  | yes |
 
 ## /dashboard
 

@@ -8,6 +8,8 @@ import Layout from "./components/Layout";
 
 import Login from "./pages/Login";
 import SetPassword from "./pages/SetPassword";
+import ForgotPassword from "./pages/ForgotPassword";
+import ChangePassword from "./pages/ChangePassword";
 import Dashboard from "./pages/Dashboard";
 import Employees from "./pages/Employees";
 import Attendance from "./pages/Attendance";
@@ -61,6 +63,8 @@ export default function App() {
           <Route path="/manager-login" element={<Login />} />
           {/* Public: new employees set their password from an invite link */}
           <Route path="/set-password/:token" element={<SetPassword />} />
+          {/* Public: a 6-digit code by email, then a new password */}
+          <Route path="/forgot-password" element={<ForgotPassword />} />
 
           {/* Protected Routes */}
           <Route element={<ProtectedRoute />}>
@@ -79,6 +83,7 @@ export default function App() {
               <Route path="/holidays" element={<Holidays />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/profile" element={<Profile />} />
+              <Route path="/change-password" element={<ChangePassword />} />
               <Route element={<ProtectedRoute permission="dsc.own.manage" />}>
                 <Route path="/my-dscs" element={<MyDscs />} />
               </Route>
