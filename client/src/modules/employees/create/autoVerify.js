@@ -8,6 +8,8 @@
 //             PAN), a value fails its rule, or the Aadhaar check digit
 //             fails: nothing is filled; the field shows the reason and the
 //             OCR table offers "Choose value".
+//             A PAN whose characters were repaired from the scan (e.g.
+//             7 -> Z) is always "check": HR confirms it by choosing it.
 //   kept      HR typed something else by hand: never overwritten.
 // Editing a verified field removes the mark and adds an audit entry
 // (editField). Choosing between documents is audited too (chooseValue).
@@ -38,7 +40,9 @@ export const storedRead = (kind, read) => {
       address: { pin: text(a.pin), line1: text(a.line1), locality: text(a.locality), city: text(a.city), district: text(a.district), state: text(a.state) },
     };
   }
-  if (kind === "pan") return { pan: text(read.pan).toUpperCase(), name: text(read.name), fatherName: text(read.fatherName), dob: text(read.dob) };
+  if (kind === "pan") {
+    return { pan: text(read.pan).toUpperCase(), panRepaired: Boolean(read.panRepaired), name: text(read.name), fatherName: text(read.fatherName), dob: text(read.dob) };
+  }
   if (kind === "cheque") return { holderName: text(read.holderName), ifsc: text(read.ifsc).toUpperCase(), accountNumber: text(read.accountNumber), micr: text(read.micr) };
   return null;
 };
@@ -160,6 +164,8 @@ export const evaluate = (form, ctx = {}) => {
     const disagree = found.find((v) => !agree(field, v.value, found[0].value));
     // 3. Aadhaar: the check digit of a full number.
     const badChecksum = field.key === "aadhaarLast4" && form.reads?.aadhaar?.checksumValid === false;
+    // 4. A PAN repaired from look-alike characters.
+    const repairedPan = field.key === "panNumber" && form.reads?.pan?.panRepaired === true;
 
     if (disagree) {
       row.status = "check";
@@ -174,6 +180,10 @@ export const evaluate = (form, ctx = {}) => {
       row.status = "check";
       row.reason = `The cheque's holder (${found[0].value}) doesn't match the employee's name (${personName(form, values)}).`;
       row.options = [];
+    } else if (repairedPan) {
+      row.status = "check";
+      row.reason = "Some characters of the PAN were corrected from the scan. Check it against the card, then choose it or type it.";
+      row.options = found;
     } else if (badChecksum) {
       row.status = "check";
       row.reason = "The Aadhaar number's check digit doesn't match: it may be misread. Check the card.";

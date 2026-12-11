@@ -300,3 +300,7 @@ Decided 2026-12-09; build only after the Day 7 deployment.
 5. A screen (User access) to deactivate or reactivate any account, with or
    without an employee profile, like `scripts/setUserActive.js` does
    (2026-12-11).
+6. OCR: one Tesseract worker per page, reused between files, instead of a
+   new one for each file (a second read would be faster) (2026-12-11).
+7. OCR: straighten tilted pages before reading (Tesseract's page
+   orientation detection, or a deskew step) (2026-12-11).

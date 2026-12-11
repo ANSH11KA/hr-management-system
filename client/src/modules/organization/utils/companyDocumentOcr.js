@@ -129,5 +129,9 @@ export const extractDocumentFields = (text) => {
     if (dates.length === 1) issuedOn = dates[0].date;
   }
 
-  return { category, number: finder(text) || "", issuedOn, expiresOn };
+  const number = finder(text) || "";
+  // The number isn't in the text as it stands: a look-alike was changed.
+  const alnum = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const numberRepaired = Boolean(number) && !alnum(text).includes(alnum(number));
+  return { category, number, numberRepaired, issuedOn, expiresOn };
 };

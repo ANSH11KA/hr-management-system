@@ -138,7 +138,10 @@ describe("document OCR suggestions", () => {
     const pan = extractDocumentFields("INCOME TAX DEPARTMENT Permanent Account Number AAPCA1234F");
     assert.equal(pan.category, "pan_card");
     assert.equal(pan.number, "AAPCA1234F");
-    assert.deepEqual(extractDocumentFields("hello world"), { category: "", number: "", issuedOn: "", expiresOn: "" });
+    assert.deepEqual(extractDocumentFields("hello world"), { category: "", number: "", numberRepaired: false, issuedOn: "", expiresOn: "" });
+    // A number that only fits after a look-alike repair is flagged.
+    assert.equal(pan.numberRepaired, false);
+    assert.equal(extractDocumentFields("INCOME TAX DEPARTMENT Permanent Account Number AAPC7 1234F").numberRepaired, true);
     assert.equal(suggestCategory("Memorandum of Association of Acme"), "moa");
   });
 

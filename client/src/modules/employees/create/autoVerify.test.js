@@ -181,3 +181,18 @@ describe("HR's own values", () => {
     assert.equal(fieldMarks(form, evaluate(form, ctx))["personal.dateOfBirth"], undefined);
   });
 });
+
+describe("a PAN repaired from look-alike characters", () => {
+  test("is not filled or verified: HR checks it and chooses it", () => {
+    const form = applyVerified(withReads({ pan: pan({ panRepaired: true }) }), ctx);
+    assert.equal(form.identity.panNumber, "");
+    const r = row(form, "panNumber");
+    assert.equal(r.status, "check");
+    assert.match(r.reason, /corrected from the scan/);
+    assert.deepEqual(r.options.map((o) => o.value), ["ABCPR1234F"]);
+  });
+
+  test("an unrepaired PAN is still verified", () => {
+    assert.equal(row(withReads({ pan: pan({ panRepaired: false }) }), "panNumber").status, "verified");
+  });
+});

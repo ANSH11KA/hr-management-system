@@ -176,7 +176,7 @@ describe("PAN", () => {
       जन्म की तारीख / Date of Birth
       14/02/1994
     `;
-    assert.deepEqual(extractPanFields(text), { pan: "ABCPR1234K", panError: "", name: "ASHA RAO", fatherName: "MOHAN RAO", dob: "1994-02-14" });
+    assert.deepEqual(extractPanFields(text), { pan: "ABCPR1234K", panError: "", panRepaired: false, name: "ASHA RAO", fatherName: "MOHAN RAO", dob: "1994-02-14" });
   });
 
   it("old layout: name, father's name, DOB under the heading", () => {

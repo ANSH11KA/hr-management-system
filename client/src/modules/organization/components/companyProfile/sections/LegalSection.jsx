@@ -366,7 +366,7 @@ export default function LegalSection({ company, setDirty, registerActions }) {
         </div>
 
         {proofOcr.error && <Alert msg={{ type: "error", text: proofOcr.error }} />}
-        <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} />
+        <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} onRetry={readProof} />
 
         <FieldGrid>
           <FormField

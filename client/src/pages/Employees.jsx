@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { recognizeImage } from "../utils/ocr";
+import { OCR_ADVICE, extractText, ocrErrorMessage } from "../utils/ocr";
 import {
   Plus,
   Search,
@@ -1162,7 +1162,7 @@ export default function Employees() {
       setOcrMessage("");
       setOcrText("");
 
-      const recognizedText = await recognizeImage(selectedFile, { onProgress: setOcrProgress });
+      const { text: recognizedText } = await extractText(selectedFile, { onProgress: setOcrProgress });
       setOcrText(recognizedText);
 
       const documentType = target === "identity" ? identityDocumentType : addressDocumentType;
@@ -1226,7 +1226,7 @@ export default function Employees() {
       setActiveTab(target === "identity" ? "personal" : "address");
     } catch (scanError) {
       console.error("OCR scanning error:", scanError);
-      setOcrError("Unable to scan this image. Try a clearer JPG or PNG image.");
+      setOcrError(ocrErrorMessage(scanError));
       setOcrErrorTarget(target);
     } finally {
       setOcrLoading(false);
@@ -1259,7 +1259,7 @@ export default function Employees() {
       setBankOcrMessage("");
       setBankOcrText("");
 
-      const recognizedText = await recognizeImage(selectedFile, { onProgress: setBankOcrProgress });
+      const { text: recognizedText } = await extractText(selectedFile, { onProgress: setBankOcrProgress });
 
       setBankOcrText(recognizedText);
 
@@ -1310,7 +1310,7 @@ export default function Employees() {
       setActiveTab("bank");
     } catch (scanError) {
       console.error("Bank OCR error:", scanError);
-      setBankOcrError("Unable to scan this document. Please try a clearer image.");
+      setBankOcrError(ocrErrorMessage(scanError));
     } finally {
       setBankOcrLoading(false);
     }
@@ -1803,6 +1803,7 @@ export default function Employees() {
               {selectedFile?.name || "Choose document image"}
             </span>
             <span className="mt-1 text-xs text-slate-400">JPG, PNG or WEBP · Maximum 5 MB</span>
+            <span className="mt-1 text-xs text-slate-500">{OCR_ADVICE}</span>
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
@@ -2815,6 +2816,7 @@ export default function Employees() {
                           <span className="mt-2 text-sm font-semibold text-slate-800">Choose bank document</span>
 
                           <span className="mt-1 text-xs text-slate-500">JPG, PNG or WEBP · Maximum 5 MB</span>
+                          <span className="mt-1 text-xs text-slate-500">{OCR_ADVICE}</span>
                         </label>
 
                         {bankOcrFile && (

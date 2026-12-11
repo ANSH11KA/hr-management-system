@@ -30,6 +30,7 @@ test("reads the fields of an MCA certificate of incorporation", () => {
     llpin: "",
     pan: "AAPCA1234F",
     tan: "MUMA12345B",
+    repaired: { cin: false, llpin: false, pan: false, tan: false },
     legalName: "ACME TECHNOLOGIES PRIVATE LIMITED",
     incorporationDate: "2019-06-25",
     registeredAddress: "",
@@ -46,7 +47,8 @@ test("reads LLPIN near its keyword", () => {
 });
 
 test("prefers the PAN after the PAN keyword", () => {
-  assert.equal(findPan("Director PAN ABCPD1234E ... PAN of the company: AAPCA1234F"), "ABCPD1234E");
+  // A company's PAN (4th letter C) is preferred over a director's (P).
+  assert.equal(findPan("Director PAN ABCPD1234E ... PAN of the company: AAPCA1234F"), "AAPCA1234F");
   assert.equal(findPan("Ref ZZZZZ9999Z. Permanent Account Number AAPCA1234F"), "AAPCA1234F");
 });
 
@@ -68,6 +70,7 @@ test("returns empty strings when nothing is found", () => {
     llpin: "",
     pan: "",
     tan: "",
+    repaired: { cin: false, llpin: false, pan: false, tan: false },
     legalName: "",
     incorporationDate: "",
     registeredAddress: "",

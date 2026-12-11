@@ -106,6 +106,6 @@ Company Profile is the central company record. Do not mix its data into Business
 ## 7. Security & behaviour
 - Edit: organization.company.manage. Approve bank/portal changes: organization.company.approve; approver must differ from maker.
 - Mask account numbers and PAN in list views.
-- OCR: pdfjs text layer first, Tesseract for images/scans; validate OCR values with section 5 regexes; always show review table.
+- OCR: pdfjs text layer first, Tesseract for images/scans; validate OCR values with section 5 regexes; always show review table. The Tesseract worker, engine and English data are served from our own site (client/public/ocr, copied from node_modules by `npm run build` / `npm run dev`, folders named by version); no CDN. Images are enlarged (towards a 2500 px long side, at most 3x) and made greyscale first. Separate messages for "the reader could not load", "no text could be read" and the 60-second limit, each with Try again / Type the values by hand. IDs: O/0, I/L/1, S/5, B/8, Z/2/7 look-alikes are repaired only where the format needs it; a repaired value or one with a warning is not ticked. PAN: never from the TAN's line, no fallback to another ID, 4th letter C preferred for a company.
 - Daily expiry job: reminders 30, 15 and 7 days before DSC, licence or document expiry.
 - Warn about unsaved changes when switching sections.

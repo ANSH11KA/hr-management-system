@@ -7,7 +7,10 @@ import StatusBadge from "../shared/StatusBadge";
 //   extractedLabel / currentLabel: optional display text (e.g. an option label
 //   for a select value); comparison and onApply use the raw values.
 //   error: the extracted value failed validation; it cannot be applied.
-//   warning: shown under the value; the row can still be applied.
+//   warning: shown under the value; the row can still be applied, but
+//     isn't ticked by default.
+//   repaired: a look-alike character was changed (e.g. 7 -> Z); shown as a
+//     warning, not ticked by default.
 //   destination: where the value goes when it isn't this form ("Goes to: …").
 //   current: undefined when there is nothing to compare against here; the
 //     row then shows "Suggestion".
@@ -15,6 +18,8 @@ import StatusBadge from "../shared/StatusBadge";
 //     address isn't on this document."); shown instead of a value, never applied.
 // onApply({ field: extracted, ... }) gets only the ticked rows.
 // Nothing is saved: applying fills the form, and the section's Save does the rest.
+
+const REPAIRED_WARNING = "Some characters were corrected from the scan. Check it against the document before ticking.";
 
 const same = (a, b) =>
   String(a ?? "").trim().toUpperCase() === String(b ?? "").trim().toUpperCase();
@@ -38,9 +43,11 @@ export default function OcrReviewTable({
   const applicable = (row) => !row.absent && !row.error && !same(row.current, row.extracted);
 
   // New values are ticked by default; values that differ from what is
-  // already saved need an explicit tick.
+  // already saved, were repaired or carry a warning need an explicit tick.
   const [ticked, setTicked] = useState(() =>
-    Object.fromEntries(rows.map((row) => [row.field, applicable(row) && resultOf(row).value === "new"]))
+    Object.fromEntries(
+      rows.map((row) => [row.field, applicable(row) && resultOf(row).value === "new" && !row.warning && !row.repaired])
+    )
   );
 
   const selected = rows.filter((row) => ticked[row.field] && applicable(row));
@@ -111,7 +118,9 @@ export default function OcrReviewTable({
                       </span>
                     )}
                     {row.error && <p className="max-w-xs text-xs text-red-700">{row.error}</p>}
-                    {row.warning && <p className="max-w-xs text-xs font-medium text-tone-warn-fg">{row.warning}</p>}
+                    {(row.warning || row.repaired) && (
+                      <p className="max-w-xs text-xs font-medium text-tone-warn-fg">{row.warning || REPAIRED_WARNING}</p>
+                    )}
                   </td>
                   <td className="px-4 py-2 font-mono text-[13px] text-slate-600">{row.currentLabel || row.current || "—"}</td>
                   <td className="px-4 py-2">

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 
-import { extractPdfText, extractText } from "./ocr.js";
+import { OcrError, extractPdfText, extractText } from "./ocr.js";
 
 // Minimal PDF writer: objects in order, xref offsets computed.
 const buildPdf = (objects) => {
@@ -187,5 +187,50 @@ describe("extractPdfText with the real pdfjs-dist", () => {
     const result = await extractText(asFile(textPdf()), { pdfjs, ...noOcr });
     assert.equal(result.source, "pdf-text");
     assert.equal(typeof result.durationMs, "number");
+  });
+});
+
+// Images, with image preparation and Tesseract stubbed.
+describe("extractText: failure kinds and the time limit", () => {
+  const image = () => new File([new Uint8Array([1, 2, 3])], "card.png", { type: "image/png" });
+  const prepare = async () => "prepared";
+
+  test("text is read: no error", async () => {
+    const result = await extractText(image(), { prepare, recognize: async (input) => (input === "prepared" ? "PAN AAPCA1234F" : "") });
+    assert.equal(result.text, "PAN AAPCA1234F");
+    assert.equal(result.source, "image-ocr");
+  });
+
+  test("no readable text is 'empty', not a load failure", async () => {
+    await assert.rejects(extractText(image(), { prepare, recognize: async () => " .. \n" }), (error) => error.kind === "empty");
+  });
+
+  test("the reader failing to load is 'load'", async () => {
+    const recognize = async () => {
+      throw new OcrError("load", "blocked");
+    };
+    await assert.rejects(extractText(image(), { prepare, recognize }), (error) => error.kind === "load");
+  });
+
+  test("an image that can't be opened is 'failed'", async () => {
+    const broken = async () => {
+      throw new Error("decode");
+    };
+    await assert.rejects(extractText(image(), { prepare: broken, recognize: async () => "x" }), (error) => error.kind === "failed");
+  });
+
+  test("past the time limit it stops with 'timeout' and ends the running worker", async () => {
+    let terminated = false;
+    const recognize = (input, { job }) => {
+      job.workers.add({ terminate: async () => { terminated = true; } });
+      return new Promise(() => {}); // never finishes
+    };
+    await assert.rejects(extractText(image(), { prepare, recognize, timeLimitMs: 30 }), (error) => error.kind === "timeout");
+    assert.equal(terminated, true);
+  });
+
+  test("other file types are refused as 'type'", async () => {
+    const doc = new File(["x"], "a.docx", { type: "application/msword" });
+    await assert.rejects(extractText(doc), (error) => error.kind === "type");
   });
 });
