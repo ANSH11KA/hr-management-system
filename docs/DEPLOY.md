@@ -1,0 +1,224 @@
+# Deploy runbook
+
+The one document for deploy day: the `integration` branch going live on
+Render (API), Vercel (website) and MongoDB Atlas (database `hrms`).
+Rehearsed on 2026-12-11 against a local copy of production. Steps in this
+order; do not skip ahead.
+
+**Who**: **you** = the developer, in your own PowerShell or the hosting
+dashboards; **HR** = the company's HR person, in the app. Claude never runs
+anything on production.
+
+**Every production script**: run from `C:\NestBestCompProj\hrms-join\server`
+(or wherever `integration` is checked out, with `.env.production.local`)
+as `npm run prod -- src/scripts/<script>.js ...`. It prints the database
+name and asks you to type it: type `hrms`. Always `--dry-run` first, read
+the counts, then the same command without `--dry-run`.
+
+## Before the deploy
+
+### 1. Fresh production backup (you)
+
+```powershell
+cd C:\NestBestCompProj\hrms-join\server
+npm run prod -- src/scripts/backupDatabase.js
+```
+
+- Reads only. Writes `C:\hrms-backups\hrms-<yyyy-mm-dd-hhmm>`.
+- Good result: the folder name and a count per collection (59 collections
+  on 2026-12-11). Note the folder name: the rollback (step 14) uses it.
+- The backup of 2026-12-11 17:32 was for the drill only. Take a new one
+  right before the deploy.
+
+### 2. Environment variables (you, in the dashboards; names only here)
+
+**Render, the API web service** (Environment):
+
+| Name | Value / rule |
+|---|---|
+| `NODE_ENV` | `production` (required: real email, strict CORS, the secret check) |
+| `MONGO_URI` | the Atlas connection string for database `hrms` (already set) |
+| `EXPECTED_DB_NAME` | `hrms` (the API refuses any other database) |
+| `JWT_SECRET` | **new** in step 3: at least 32 characters, or the API won't start |
+| `CLIENT_URL` | the Vercel address, e.g. `https://<project>.vercel.app` (comma-separated if several; no trailing slash) |
+| `EMPLOYEE_DATA_KEY` | **keep the current value** (the stored employee data is encrypted with it) |
+| `COMPANY_DATA_KEY` | **keep the current value** (company data is encrypted with it) |
+| `DSC_SECRET_KEY` | keep the current value if set; if unset, DSC passwords and PINs can't be stored |
+| `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS` | as today (optional) |
+| `EMAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | step 11 |
+| `LOG_LEVEL` | optional, default `info` |
+| `IFSC_LOOKUP_URL` | optional; unset = Razorpay's public IFSC directory, `off` = no look-up |
+
+**Do not set on Render**: any `RATE_LIMIT_*` (production limits are fixed
+in the code and can only be tightened), `DEMO_PASSWORD`, `HRMS_TARGET`,
+`HRMS_PROD_CONFIRMED`, `DB_PROFILE`.
+
+**Vercel, the website project** (Settings, Environment Variables,
+Production): `VITE_API_URL` = the Render API address ending in `/api`,
+e.g. `https://<service>.onrender.com/api`. It is built into the site:
+after changing it, redeploy.
+
+### 3. New `JWT_SECRET` (you)
+
+In your own PowerShell (the value is shown only to you; paste it into
+Render, never into chat or a file):
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+Set it as `JWT_SECRET` on Render. Everyone signs in again once. Good
+result: the API starts; with a missing or short value the Render log shows
+"Refusing to start in production" and the deploy fails, which is the
+intended protection.
+
+## The deploy
+
+### 4. Merge (you)
+
+Open a pull request from `integration` into `main` on GitHub and merge
+it yourself. Render and Vercel deploy `main`.
+Good result: both dashboards show the new deploy as live; the Render log
+shows `Database: hrms (expected hrms)` and "API running".
+
+### 5. Permissions first (you)
+
+```powershell
+npm run prod -- src/scripts/initializePermissions.js --dry-run
+npm run prod -- src/scripts/initializePermissions.js
+```
+
+Right after the deploy: until this runs, HR and managers can't assign
+tasks to others and the work breakdown is closed to everyone.
+Good result (rehearsed): 86 permissions; hr 79 (+3), manager 44 (+4),
+employee 30 (+1); a second run changes nothing.
+
+### 6. Data migrations (you), in this order, each dry run first
+
+| # | Script | Good result (rehearsed 2026-12-11) |
+|---|---|---|
+| 1 | `src/scripts/linkDefaultRoles.js` | 0 accounts to link |
+| 2 | `src/scripts/migrateAadhaarLast4.js` | **2 employees** still have the full Aadhaar number; afterwards only the last 4 digits are kept. Second run: 0 |
+| 3 | `src/scripts/migrateHolidays.js` | drops the old index `unique_holiday_date`; "Every holiday has a company" |
+| 4 | `src/scripts/migrateTaskStepsToWorkEntries.js` | 5 steps on 2 tasks become 5 breakdowns (more if steps were added since); second run: 0 to convert |
+| 5 | `src/scripts/migrateWorkEntryStatus.js` | 0 to change |
+
+Each prints counts only. If a count is very different from the table,
+stop and look before the real run.
+
+### 7. Real emails on every active account (you)
+
+```powershell
+npm run prod -- src/scripts/listPlaceholderEmails.js
+```
+
+Reads only. On the copy of 2026-12-11: **3 active accounts with a
+placeholder email (@demo.com), all with an employee profile: the only HR
+account and 2 employees.** For each, with the real address:
+
+```powershell
+npm run prod -- src/scripts/setUserEmail.js <old-email> <real-email> --dry-run
+npm run prod -- src/scripts/setUserEmail.js <old-email> <real-email>
+```
+
+Good result: the dry run shows the old and new sign-in email, that the
+account's sessions end, and that no notice goes to a placeholder address.
+Forgot password works only once an account has a real email.
+
+## After the deploy
+
+### 8. Post-deploy checklist (you, then HR)
+
+Open the live site at 1366 px wide and on a phone:
+
+- [ ] `/login` and `/manager-login` load; "Forgot password?" shows under the password
+- [ ] sign in as HR: Dashboard, Employees, Attendance, Leave requests, All Tasks, Daily Reports, Announcements, Company Profile, Roles, User Access open without errors
+- [ ] All Tasks: "Assign Task" is there (permissions ran); open a task's breakdown
+- [ ] the account menu (bottom of the side menu) shows Profile and Change password
+- [ ] Company Profile, a document: "Read from file" reads a PDF (the OCR files load from the site itself)
+- [ ] sign in as a manager (`/manager-login`) and an employee: their own menus, Attendance check-in screen, My Leaves
+- [ ] the browser's developer tools, Network tab: no request to `localhost`, every API call goes to the Render address
+- [ ] Render log: no "Blocked CORS origin" for the live site's address
+
+### 9. Second HR account (HR)
+
+Employees, "Create employee" for the second HR person (real email), send
+the invite link; they set their own password. Then User Access, give them
+the HR role. Two HR accounts means one can always restore the other's
+access. Details: "Handover to the company" in docs/DAY7_PLAN.md.
+
+### 10. Permission grants (you, with the company's decision)
+
+Not given to anyone by default: `payroll.manage`, `payroll.approve`,
+`salary.read`, `salary.manage`, `organization.company.approve`,
+`dsc.secret.read`, `performance.review.finalise`. For each person the
+company names:
+
+```powershell
+npm run prod -- src/scripts/grantPermission.js <email> <permission> --reason "why"
+npm run prod -- src/scripts/grantPermission.js --list <permission>
+```
+
+Good result: the grant is listed and recorded in the access audit.
+
+### 11. Email (SMTP) (you)
+
+Create the free email-service account yourself and enter on Render:
+`EMAIL_TRANSPORT=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (`true`
+only for port 465), `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`. Render
+redeploys. Test: on the live sign-in page, "Forgot password?" with your
+own account's email. Good result: the code arrives within a minute (you
+may ignore it; the password stays as it is). If not, the Render log shows
+"Account message failed" with the SMTP error (never the code).
+
+### 12. Scheduled jobs (you, optional on day one)
+
+Nothing is scheduled yet. Each is a Render **Cron Job** (same repository
+and branch, Root Directory `server`, Build Command `npm ci`, the same
+environment variables as the web service), schedules in UTC:
+
+| Command | Suggested schedule | What it does |
+|---|---|---|
+| `npm run reminders:expiry` | `30 3 * * *` (09:00 IST) | bell reminders 30/15/7 days before DSC, registration and document expiry |
+| `npm run jobs:missed-punch` | decide | missed check-out handling |
+| `npm run jobs:leave-credits` | decide (monthly) | monthly leave credits |
+
+DAR, task and policy reminders can be run by HR from the app (Profile,
+Reminder jobs) until they are scheduled. Render bills cron jobs by run
+time.
+
+### 13. Handover
+
+"Handover to the company" in docs/DAY7_PLAN.md: the HR account's real
+email (step 7), HR sets their own password by Forgot password, the second
+HR account (step 9), managers and employees by invite link, and your
+developer access removed or reduced. Tell the company in writing that the
+three data keys stay known to you until the data is re-encrypted with new
+keys.
+
+## 14. Rollback
+
+**Code only** (something on the new pages is wrong; the data is fine).
+About 5 minutes, nothing lost.
+
+- Render: the API service, Events (or Deploys), the deploy before this
+  one, Rollback.
+- Vercel: the project, Deployments, the production deployment before this
+  one, the menu, Promote to Production.
+- The older code then meets the new permissions: **copying or editing a
+  role on the Roles page fails** ("unknown permission") until the new
+  code is back. Everything else works.
+
+**Data too** (only if a migration went wrong). Everything entered after
+step 1's backup is lost: only with the company's agreement. About 15
+minutes; the restore itself took 4.6 seconds for production's size in the
+drill.
+
+1. Roll the code back as above, so nothing writes meanwhile.
+2. In your own PowerShell, with the Atlas connection string typed in
+   place of `<connection string>` (never in chat or a file) and step 1's
+   folder:
+   ```powershell
+   mongorestore --uri "<connection string>" --nsInclude "hrms.*" --drop C:\hrms-backups\hrms-<yyyy-mm-dd-hhmm>
+   ```
+3. Sign in on the live site and check the main lists.

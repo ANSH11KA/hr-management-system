@@ -173,4 +173,11 @@ Checked and found in order:
   (`test/clientRoleChecks.test.js`).
 - **OCR files**: served from our own site with their licence files; no
   request to an outside host for OCR.
-- **Outgoing requests**: the server makes none (postal data is local).
+- **Outgoing requests**: one. The company bank form's IFSC look-up
+  (`organization/services/ifscLookup.js`) calls Razorpay's public IFSC
+  directory (`IFSC_LOOKUP_URL`, default `https://ifsc.razorpay.com`, or
+  `off`). Only the IFSC code is sent, after `validateIfsc` (so no other
+  text reaches the URL); 4-second timeout; answers cached; a failure only
+  asks the user to type the bank by hand. Postal data is local.
+  (Corrected 2026-12-11: an earlier line here said the server makes
+  none.)
