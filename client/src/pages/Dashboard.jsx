@@ -19,6 +19,7 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
+import { userRoles } from "../utils/accountRoles";
 import { MAX_LUNCH_MINUTES, fmtTime, fmtDuration, liveLunch, liveWorking } from "../components/dashboard/utils";
 import { StatCard } from "../components/dashboard/StatCard";
 import { TrendChart } from "../components/dashboard/TrendChart";
@@ -75,12 +76,7 @@ const employeeStats = (d, now) => {
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const assignedRoles = [
-  ...new Set([
-    ...(Array.isArray(user?.roles) ? user.roles : []),
-    user?.role,
-  ].filter(Boolean)),
-];
+  const assignedRoles = userRoles(user);
 
 const userPermissions = Array.isArray(user?.permissions)
   ? user.permissions

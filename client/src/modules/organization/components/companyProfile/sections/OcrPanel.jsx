@@ -3,6 +3,7 @@ import { ScanText } from "lucide-react";
 
 import OcrReviewTable from "../../../../../components/form/OcrReviewTable";
 import { useAuth } from "../../../../../hooks/useAuth";
+import { hasRole } from "../../../../../utils/accountRoles";
 
 const SOURCE_LABELS = {
   "pdf-text": "Read from the PDF's text",
@@ -65,7 +66,7 @@ function ExtractedText({ ocr }) {
 // ocr: the useOcr() object. rows: review rows, or null before reading.
 export default function OcrPanel({ ocr, rows, onApply, onDiscard, note }) {
   const { user } = useAuth();
-  const isHr = user?.role === "hr";
+  const isHr = hasRole(user, "hr");
 
   if (ocr.status === "reading") {
     return (

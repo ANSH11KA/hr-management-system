@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
+import { accessLabel, userRoles } from "../utils/accountRoles";
 import api from "../api";
 import { AnnouncementStrip } from "../components/layout/AnnouncementStrip";
 
@@ -114,7 +115,6 @@ const entryFor = (links, pathname) => {
   return best;
 };
 
-const roleLabel = { hr: "HR", manager: "Manager", employee: "Employee" };
 const initialsOf = (name) => (name || "User").split(" ").filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
 
@@ -138,7 +138,7 @@ function UserBlock({ user, items, onLogout }) {
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [open]);
 
-  const role = roleLabel[user.role] || user.role;
+  const role = accessLabel(user);
   const itemClass = "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-ui font-medium text-ink hover:bg-menu-hover";
 
   return (
@@ -301,7 +301,7 @@ export default function Layout() {
     refreshAnnouncements();
     const id = setInterval(refreshAnnouncements, 300000);
     return () => clearInterval(id);
-  }, [user?.role]);
+  }, [user?.id]);
 
   const fetchNotifications = async (loader = false) => {
     if (!hasInbox) return;
@@ -343,12 +343,7 @@ export default function Layout() {
 
   if (!user) return null;
 
-const assignedRoles = [
-  ...new Set([
-    ...(Array.isArray(user.roles) ? user.roles : []),
-    user.role,
-  ].filter(Boolean)),
-];
+const assignedRoles = userRoles(user);
 
 // HR takes priority over Manager, and Manager over Employee
 // when the same route exists in multiple navigation lists.

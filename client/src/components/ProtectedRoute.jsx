@@ -1,6 +1,7 @@
 
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
+import { userRoles } from "../utils/accountRoles";
 
 export default function ProtectedRoute({ role, permission, permissions }) {
   const { user, loading } = useAuth();
@@ -21,10 +22,7 @@ export default function ProtectedRoute({ role, permission, permissions }) {
   }
 
   // Support both legacy role and multiple assigned roles.
-  const assignedRoles = [
-    ...(Array.isArray(user.roles) ? user.roles : []),
-    user.role,
-  ].filter(Boolean);
+  const assignedRoles = userRoles(user);
 
   if (role) {
     const allowedRoles = Array.isArray(role) ? role : [role];

@@ -28,6 +28,7 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
+import { accessLevel } from "../utils/accountRoles";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
 import { NumberCards, NumberCard } from "../components/shared/NumberCards";
@@ -231,8 +232,8 @@ export default function Leaves() {
   const { user } = useAuth();
   const leaveTypes = useLeaveTypes();
 
-  const isHrRole = user?.role === "hr";
-  const isManagerRole = user?.role === "manager";
+  const isHrRole = accessLevel(user) === "hr";
+  const isManagerRole = accessLevel(user) === "manager";
   // HR and managers switch between the requests they review and their own
   // leave (applied like any employee; a manager's or HR user's leave is
   // approved by their own manager, or HR if they don't report to anyone).

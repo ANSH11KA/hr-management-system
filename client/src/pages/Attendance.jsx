@@ -25,6 +25,7 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
+import { accessLevel } from "../utils/accountRoles";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
 import { NumberCards, NumberCard } from "../components/shared/NumberCards";
@@ -547,7 +548,7 @@ function LateArrivalDialog({ lateInfo, onClose }) {
 export default function Attendance() {
   const { user } = useAuth();
 
-  const role = String(user?.role || "").toLowerCase();
+  const role = accessLevel(user);
 
   // HR and managers with an employee profile also keep their own
   // attendance: a toggle switches between their team or organisation view
