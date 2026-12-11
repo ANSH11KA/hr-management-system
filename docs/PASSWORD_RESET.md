@@ -36,6 +36,18 @@ No permission is needed: each acts only on the caller's own account. `test/route
 
 On hrms_dev nobody can read a code (log only, by design). The full reset is checked by `test/passwordResetCode.test.js` and by smoke (`Password` section), which plants a known code's hash on its own throwaway account.
 
+Timing: asking for a code does the same work whether or not the email belongs to an active account (one lookup, one code made and hashed, one conditional update that matches nothing when there's no active account); the email and the audit entry are sent after the answer and never awaited. Tested in `test/passwordResetCode.test.js` (same calls for a real, unknown and inactive email; the answer comes even when the email never finishes sending).
+
+### Trying it on the dev site (hrms_dev)
+
+`scripts-dev/setDevResetCode.mjs` sets a code you choose on one hrms_dev account. It refuses any database not named exactly `hrms_dev` (before and after connecting), takes only the email as an argument, asks for the 6-digit code twice at a hidden prompt, never prints or logs it, and stores only its hash (10 minutes, 0 tries).
+
+1. On the dev site, "Forgot password?", the account's email, "Send code" (this sets a random code you can't read).
+2. In your own PowerShell: `cd C:\NestBestCompProj\hrms-join\server`, then `node --env-file=.env.development.local scripts-dev/setDevResetCode.mjs <email>`, and type your code twice.
+3. Back on the page, enter that code and a new password. ("Send a new code" would replace yours.)
+
+Never on production: it is in `scripts-dev/`, not deployed as a script, and it refuses every database but hrms_dev.
+
 ## Never stored or logged
 
 Codes and passwords: not in responses, logs or audit entries. The logger redacts the keys `resetCode`, `resetCodeHash`, `codeHash`, `password`, `newPassword`, `currentPassword`, `confirmPassword`, and text like "code is 123456" (`test/passwordResetCode.test.js`). The request log has no bodies.
@@ -50,7 +62,9 @@ Codes and passwords: not in responses, logs or audit entries. The logger redacts
 | `RATE_LIMIT_RESET_CHECK_ACCOUNT_MAX` | email | failed code checks | 10 |
 | `RATE_LIMIT_PASSWORD_CHANGE_MAX` | user | failed changes | 5 |
 
-Per-email and per-user keys are hashed (`config/rateLimitKeys.js`). The limiter's memory is per server process (one Render instance).
+Per-email and per-user keys are hashed (`config/rateLimitKeys.js`). The per-user key is used only when the token's signature is valid (`JWT_SECRET`, as `protect` checks it); a missing, forged or expired token counts against the IP. So a forged token carrying someone's user id can't use up that person's limit (tested). The limiter's memory is per server process (one Render instance).
+
+Logger: the reset-code text patterns match only exactly 6 digits after "resetCode", "reset code" or "otp" (`:` or `=`), or after "code is". Other numbers stay readable, e.g. MongoDB's "code: 11000" or "E11000" (tested).
 
 ## Deploy
 

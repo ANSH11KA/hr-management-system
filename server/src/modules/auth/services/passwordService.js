@@ -71,19 +71,28 @@ const audit = (user, action) =>
 // What every successful password change also clears.
 const CLEARED = { resetCodeHash: 1, resetExpiresAt: 1, inviteTokenHash: 1, inviteExpiresAt: 1 };
 
+// An id no account has: the update for an unknown email matches nothing.
+const NO_ACCOUNT = "000000000000000000000000";
+
 // ---- Forgot password: ask for a code ----
 // Returns the message; sends a code only to an active account's own email.
+// Same work either way, so the time taken says nothing about the account:
+// one lookup, one code made and hashed, one conditional update (matching
+// nothing when there's no active account). The email and the audit entry
+// go out after the answer, never awaited.
 export const requestResetCode = async ({ email }) => {
   const address = normaliseEmail(email);
   if (!address) throw httpError(400, "Enter your email address.", { email: "Enter your email address." });
   const user = await passwordDeps.findByEmail(address);
-  if (user && user.isActive !== false && user.email) {
-    const code = makeCode();
-    // Replaces any earlier code: that one stops working.
-    await passwordDeps.update(
-      { _id: user._id },
-      { $set: { resetCodeHash: hashCode(user._id, code), resetExpiresAt: new Date(passwordDeps.now().getTime() + RESET_CODE_MINUTES * 60000), resetAttempts: 0 } }
-    );
+  const active = Boolean(user && user.isActive !== false && user.email);
+  const code = makeCode();
+  const id = active ? user._id : NO_ACCOUNT;
+  // Replaces any earlier code: that one stops working.
+  await passwordDeps.update(
+    { _id: id, isActive: { $ne: false } },
+    { $set: { resetCodeHash: hashCode(id, code), resetExpiresAt: new Date(passwordDeps.now().getTime() + RESET_CODE_MINUTES * 60000), resetAttempts: 0 } }
+  );
+  if (active) {
     deliver(user, resetCodeMessage(code));
     audit(user, "reset_code_sent");
   }

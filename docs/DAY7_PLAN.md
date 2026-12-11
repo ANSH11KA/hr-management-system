@@ -136,7 +136,9 @@ In exact order, each production command dry run first:
      code goes only to the email on the account. Run
      `npm run prod -- src/scripts/listPlaceholderEmails.js` (reads only:
      prints email, name, role and why it looks like a placeholder, e.g.
-     @demo.com) and give each listed account a real email first
+     @demo.com) and give each listed account a real email first.
+     `scripts-dev/setDevResetCode.mjs` is a dev-only test tool (refuses any
+     database but hrms_dev); it is never run on production
 6. second HR account
 7. permission grants
 8. cron jobs

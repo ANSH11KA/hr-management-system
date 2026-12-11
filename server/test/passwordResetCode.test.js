@@ -41,6 +41,7 @@ const fieldMatches = (value, cond) => {
   if (cond && typeof cond === "object" && !(cond instanceof Date)) {
     if ("$gt" in cond) return value != null && new Date(value).getTime() > new Date(cond.$gt).getTime();
     if ("$lt" in cond) return (value ?? 0) < cond.$lt;
+    if ("$ne" in cond) return value !== cond.$ne;
   }
   return String(value) === String(cond);
 };
@@ -132,6 +133,37 @@ describe("asking for a code", () => {
     await settle();
     assert.equal(new Set(answers.map((a) => JSON.stringify(a))).size, 1);
     assert.equal(sent.length, 1);
+  });
+
+  test("timing: the same work whether or not the account exists, and the answer doesn't wait for the email", async () => {
+    users.push(person());
+    users.push(person({ _id: "u2", email: "gone@example.com", isActive: false }));
+    const work = async (email) => {
+      const calls = { find: 0, update: 0, hits: 0 };
+      const { findByEmail, update } = passwordDeps;
+      passwordDeps.findByEmail = async (e) => ((calls.find += 1), findByEmail(e));
+      passwordDeps.update = async (f, u) => {
+        calls.update += 1;
+        const r = await update(f, u);
+        if (r) calls.hits += 1;
+        return r;
+      };
+      try {
+        await requestResetCode({ email });
+      } finally {
+        Object.assign(passwordDeps, { findByEmail, update });
+      }
+      return calls;
+    };
+    // An email that never finishes sending: the answer still comes.
+    accountChannel.current = { name: "stuck", send: () => new Promise(() => {}) };
+    const real = await work("asha.rao@example.com");
+    const unknown = await work("nobody@example.com");
+    const inactive = await work("gone@example.com");
+    for (const calls of [real, unknown, inactive]) assert.deepEqual({ find: calls.find, update: calls.update }, { find: 1, update: 1 });
+    assert.equal(real.hits, 1);
+    assert.equal(unknown.hits + inactive.hits, 0, "nothing is written for them");
+    assert.equal(users[1].resetCodeHash, undefined);
   });
 
   test("no email: 400", async () => {
@@ -324,6 +356,22 @@ describe("messages and logs", () => {
     for (const secret of ["482913", '"x"', '"y"', '"z"', '"1"']) assert.ok(!out.includes(secret), secret);
     assert.ok(!redactText("Your code is 482913").includes("482913"));
     assert.ok(!redactText("resetCode=482913").includes("482913"));
+    assert.ok(!redactText('reset_code: "482913"').includes("482913"));
+    assert.ok(!redactText("otp=482913").includes("482913"));
+  });
+
+  test("other numbers stay readable: MongoDB error codes, counts, ports", () => {
+    for (const text of [
+      "MongoServerError: E11000 duplicate key error collection: hrms.users index: email_1, code: 11000",
+      "{ code: 11000, codeName: 'DuplicateKey' }",
+      "error code=13 Unauthorized",
+      "status code: 429",
+      "listening on 5004; 120000 ms timeout",
+      "code: 123456", // a bare "code:" isn't a reset code
+    ]) {
+      assert.equal(redactText(text), text, text);
+    }
+    assert.equal(redact({ code: 11000, statusCode: 409 }).code, 11000);
   });
 });
 
@@ -352,9 +400,40 @@ describe("rate limits", () => {
     assert.notEqual(byEmail({ ...ip, body: { email: "a@b.com" } }), byEmail({ ...ip, body: { email: "c@b.com" } }));
     assert.match(byEmail({ ...ip, body: {} }), /^ip:/);
     assert.ok(!byEmail({ ...ip, body: { email: "a@b.com" } }).includes("a@b.com"), "no address kept");
-    const token = jwt.sign({ id: "user-1" }, "k");
+    const token = jwt.sign({ id: "user-1" }, process.env.JWT_SECRET);
     assert.equal(byUser({ ...ip, headers: { authorization: `Bearer ${token}` } }), byUser({ ip: "10.9.9.9", headers: { authorization: `Bearer ${token}` } }));
+    assert.match(byUser({ ...ip, headers: { authorization: `Bearer ${token}` } }), /^user:/);
     assert.match(byUser(ip), /^ip:/);
+  });
+
+  test("byUser: a forged, expired or garbled token counts against the IP, never the user it names", () => {
+    const req = (token) => ({ ip: "10.0.0.7", headers: { authorization: `Bearer ${token}` } });
+    const forged = jwt.sign({ id: "victim" }, "not-the-secret");
+    const expired = jwt.sign({ id: "victim", exp: Math.floor(Date.now() / 1000) - 10 }, process.env.JWT_SECRET);
+    const unsigned = `${Buffer.from('{"alg":"none"}').toString("base64url")}.${Buffer.from('{"id":"victim"}').toString("base64url")}.`;
+    for (const token of [forged, expired, unsigned, "garbage"]) assert.match(byUser(req(token)), /^ip:/, token.slice(0, 12));
+  });
+
+  test("byUser: forged tokens with another user's id don't use up that user's Change my password limit", async () => {
+    const limit = RATE_LIMIT_DEFAULTS.passwordChange.limit;
+    const app = express();
+    app.set("trust proxy", true);
+    app.use("/c", rateLimit({ windowMs: 60000, limit, keyGenerator: byUser, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false }));
+    // Fails (400) unless the header carries the victim's real token.
+    const real = jwt.sign({ id: "victim" }, process.env.JWT_SECRET);
+    app.post("/c", (req, res) => res.status(req.headers.authorization === `Bearer ${real}` ? 200 : 400).json({}));
+    const server = http.createServer(app).listen(0);
+    const port = server.address().port;
+    const post = (token, ip) => fetch(`http://127.0.0.1:${port}/c`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Forwarded-For": ip } }).then((r) => r.status);
+    try {
+      const forged = jwt.sign({ id: "victim" }, "attacker-key");
+      const attacker = [];
+      for (let i = 0; i < limit + 3; i += 1) attacker.push(await post(forged, "10.6.6.6"));
+      assert.equal(attacker.at(-1), 429, "the attacker's own IP is limited");
+      assert.equal(await post(real, "10.1.1.1"), 200, "the victim is not");
+    } finally {
+      server.close();
+    }
   });
 
   test("the per-email limit answers 429 after 5 requests for one email, from any IP; other emails go on", async () => {

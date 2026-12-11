@@ -83,7 +83,11 @@ const keyIsSensitive = (key) => SENSITIVE.has(String(key).toLowerCase().replace(
 // Patterns masked inside any logged text.
 const PATTERNS = [
   [/\b(password|passwd|pwd|secret|token|pin)(\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/gi, `$1$2${REDACTED}`], // key=value in text
-  [/\b(reset[ _-]?code|otp|code)(\s*(?:[:=]|is)\s*)("?\d{4,8}"?)/gi, `$1$2${REDACTED}`], // a reset code in text ("code: 123456", "code is 123456")
+  // A reset code in text: exactly 6 digits after "resetCode", "reset code"
+  // or "otp" (: or =), or after "code is". Other numbers stay readable,
+  // e.g. "code: 11000" (MongoDB duplicate key) or "E11000".
+  [/\b(reset[ _-]?code|otp)(\s*[:=]\s*)("?)\d{6}\b\3/gi, `$1$2${REDACTED}`],
+  [/\b(code is\s+)\d{6}\b/gi, `$1${REDACTED}`],
   [/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, REDACTED], // JWT
   [/\b(Bearer|Basic)\s+[\w.~+/=-]+/gi, `$1 ${REDACTED}`],
   [/(mongodb(?:\+srv)?:\/\/)[^@\s/]+@/gi, `$1${REDACTED}@`], // credentials in a connection string
