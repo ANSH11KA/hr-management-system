@@ -192,6 +192,13 @@ every change is in the account audit (`accountaudits`).
    employee" for that person (with a real email), share the invite link
    with them, then User access (`/access/users`) to give them the HR role.
    Two HR accounts means one can always restore the other's access.
+   Note (2026-12-11): an HR given the role this way has the same 78
+   permissions, side menu and sign-in page (`/login`) as an account-type
+   HR, and the server treats them the same. Some screens still go by the
+   account type and show them the employee view (Employees without "Create
+   employee" or edit actions; Leave and Leave balances without the
+   organisation view; Attendance with "My Attendance" only). Fix those
+   before relying on a promoted HR.
 5. **HR creates managers and employees** (HR): "Create employee" for each,
    and the invite link to the person; each sets their own password from it.
    Nobody gets a password from HR or from you.
@@ -208,6 +215,32 @@ every change is in the account audit (`accountaudits`).
 
    Until the database user and the three data keys are dealt with, you can
    still read or change production data. Say so plainly at handover.
+
+### Alternative: the existing HR account has no employee profile
+
+When `listPlaceholderEmails.js` shows the HR account with "employee
+profile: no", the real HR person can't mark attendance or apply for leave
+from it, and nothing adds a profile later. Instead:
+
+1. SMTP and the test email (step 2 above).
+2. (You, signed in as the existing HR account, as today) "Create employee"
+   for the real HR person with their real email (this makes their employee
+   profile), and give the invite link to them only.
+3. (You) User access: give that new account the HR role.
+4. (The HR person) set their password from the invite link and sign in at
+   `/login`.
+5. (The HR person) deactivate the old placeholder HR account. **Not
+   possible in the app yet** (2026-12-11): accounts are deactivated only
+   per employee on the Employees page, so an account with no employee
+   profile can't be, and a promoted HR doesn't see the Employees page's
+   actions until the screen fix above. The system already refuses to
+   deactivate the last account able to manage roles.
+6. Then steps 4 to 6 above.
+
+Which to prefer: if the existing HR account already has an employee
+profile, keep it and give it the real email (main path). If it has none,
+use this alternative, so the HR person gets a profile for their own
+attendance and leave.
 
 ### Fresh installation (an empty production database)
 
@@ -260,3 +293,7 @@ Decided 2026-12-09; build only after the Day 7 deployment.
 3. Self-host the Inter font (client/public) instead of the Google Fonts
    link in client/index.html. UI redesign stage 1 kept the link
    (2026-12-09).
+4. Add an employee profile to an existing account (e.g. an HR account
+   made without one), so that person can mark attendance and apply for
+   leave. Today only `createFirstHr.js --employee-id` makes one, and only
+   together with a new account (2026-12-11).

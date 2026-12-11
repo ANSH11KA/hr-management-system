@@ -269,6 +269,8 @@ describe("the scripts and the placeholder list", () => {
     assert.equal(setEmailCommand("hr@demo.com"), "npm run prod -- src/scripts/setUserEmail.js hr@demo.com <real-email> --dry-run");
     const src = read("src/scripts/listPlaceholderEmails.js");
     assert.match(src, /setEmailCommand\(row\.email\)/);
+    assert.match(src, /employee profile: \$\{withProfile\.has\(String\(row\._id\)\) \? "yes" : "no"\}/, "shows whether each has an employee profile");
+    assert.doesNotMatch(src, /\.(updateOne|updateMany|insertOne|deleteOne|deleteMany|bulkWrite|findOneAndUpdate)\(/, "still read-only");
     assert.doesNotMatch(src, /setUserEmail\.js"\)|child_process|import\(.*setUserEmail/);
   });
 });
