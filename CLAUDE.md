@@ -41,6 +41,7 @@ npm run prod -- src/scripts/grantPermission.js --list <permission>             #
 npm run prod -- src/scripts/listPlaceholderEmails.js     # read-only: accounts with placeholder emails, and the setUserEmail command for each
 npm run prod -- src/scripts/setUserEmail.js <current> <new> --dry-run   # change a sign-in email (any role); ends its sessions; audited
 npm run prod -- src/scripts/createFirstHr.js <email> --name "..." --dry-run   # fresh installation only: refuses if an active HR exists
+npm run prod -- src/scripts/setUserActive.js <email> --deactivate|--activate --dry-run   # any account; deactivating ends its sessions; never the last role.manage holder
                            # both: dry run first; the real run asks for the database name again; see docs/DAY7_PLAN.md "Handover to the company"
 npm test                   # node --test test/*.test.js (server/test/)
 npm run smoke:local        # the usual API smoke run: fresh hrms_smoke on the LOCAL MongoDB (127.0.0.1), seeded, own API on :5006

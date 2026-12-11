@@ -1,6 +1,7 @@
 // Account changes made from a script by the person running production:
 //   scripts/setUserEmail.js   change one account's sign-in email
 //   scripts/createFirstHr.js  the first HR account of a fresh installation
+//   scripts/setUserActive.js  deactivate or reactivate one account
 // docs/DAY7_PLAN.md, "Handover to the company". The plans are pure (tested
 // in test/accountAdmin.test.js); the database work is behind accountDeps.
 // Nothing here sets, prints, logs or stores a password or a code.
@@ -12,6 +13,7 @@ import Permission from "../models/Permission.js";
 import Employee from "../../employees/models/Employee.js";
 import AccountAudit from "../../auth/models/AccountAudit.js";
 import { unusablePasswordHash } from "./inviteService.js";
+import { assertCanDeactivateUser } from "./userAccessService.js";
 import { placeholderReason } from "./placeholderEmail.js";
 import { normaliseEmail } from "../../auth/services/passwordService.js";
 import { maskEmail, smtpTransport, transportChoice } from "../../notifications/services/emailTransport.js";
@@ -93,7 +95,9 @@ export const emailChangedMessage = ({ oldEmail, newEmail, origin = appOrigin() }
 export const accountDeps = {
   now: () => new Date(),
   findUserByEmail: (email) => User.findOne({ email }).select("name email role roles isActive mustSetPassword inviteExpiresAt").lean(),
-  findProfile: (userId) => Employee.findOne({ user: userId }).select("employeeId contact.personalEmail").lean(),
+  findProfile: (userId) => Employee.findOne({ user: userId }).select("employeeId employmentStatus contact.personalEmail").lean(),
+  // Refuses (409) when the user is the last active holder of role.manage.
+  assertCanDeactivate: (userId) => assertCanDeactivateUser(userId),
   updateUser: (filter, update) => User.findOneAndUpdate(filter, update, { returnDocument: "after" }).select("_id email").lean(),
   updateProfile: (filter, update) => Employee.updateOne(filter, update),
   audit: (entry) => AccountAudit.create(entry),
@@ -175,6 +179,101 @@ export const applyEmailChange = async ({ user, oldEmail, newEmail, profileUpdate
   return done;
 };
 
+// ---------------- Deactivate / reactivate an account ----------------
+
+const PROFILE_OFF = "inactive";
+
+// setUserActive.js arguments -> { email, mode, dryRun } or { error }.
+export const parseActiveArgs = (argv) => {
+  const dryRun = argv.includes("--dry-run");
+  const modes = argv.filter((a) => a === "--deactivate" || a === "--activate");
+  const unknown = argv.filter((a) => a.startsWith("-") && !["--dry-run", "--deactivate", "--activate"].includes(a));
+  const rest = argv.filter((a) => !a.startsWith("-"));
+  if (unknown.length) return { error: `Unknown option ${unknown[0]}.` };
+  if (modes.length !== 1) return { error: "Say exactly one of --deactivate or --activate." };
+  if (rest.length !== 1) return { error: "Give exactly one email." };
+  return { email: rest[0], mode: modes[0].slice(2), dryRun };
+};
+
+// mode "deactivate" | "activate". Pure.
+//   user    { _id, name, email, role, isActive }
+//   profile the linked Employee ({ employeeId, employmentStatus }) or null
+// -> { error } or { mode, lines, profileUpdate }
+export const planActiveChange = ({ user, profile = null, mode }) => {
+  if (!["deactivate", "activate"].includes(mode)) return { error: "Say --deactivate or --activate. Nothing was changed." };
+  if (!user) return { error: "No account with that email. Nothing was changed." };
+  const active = user.isActive !== false;
+  if (mode === "deactivate" && !active) return { error: `${user.email} is already deactivated. Nothing was changed.` };
+  if (mode === "activate" && active) return { error: `${user.email} is already active. Nothing was changed.` };
+  const status = profile?.employmentStatus || "";
+  // The Employees page's Deactivate switches both off together; nothing
+  // today switches both on together except the lifecycle's Rejoin.
+  const profileUpdate = Boolean(mode === "deactivate" && profile && status !== PROFILE_OFF);
+  const profileLine = !profile
+    ? "Employee profile: none (works the same without one)"
+    : mode === "deactivate"
+      ? profileUpdate
+        ? `Employee profile: ${profile.employeeId}, status ${status} -> inactive (the same as Deactivate on the Employees page, which switches both off)`
+        : `Employee profile: ${profile.employeeId}, status already ${status}: unchanged`
+      : `Employee profile: ${profile.employeeId}, status ${status || "?"}: unchanged. Only the sign-in comes back; ${status === PROFILE_OFF || status === "terminated" ? "to bring the person back as an employee, HR uses Rejoin on the Employees page (that also turns the sign-in on)" : "the profile is already in use"}`;
+  const lines = [
+    `Account:          ${user.name || "(no name)"} <${user.email}> · account type ${user.role || "?"} · now ${active ? "active" : "deactivated"}`,
+    mode === "deactivate"
+      ? "Change:           deactivate: the account can't sign in, and every current session ends at once"
+      : "Change:           reactivate: the account can sign in again with its existing password (or Forgot password)",
+    profileLine,
+    mode === "deactivate" ? "Safety:           refused if it would leave no active account able to manage roles (role.manage)" : "Safety:           roles and permissions are unchanged",
+    "Password:         not touched; nothing about it is shown or stored",
+  ];
+  return { mode, profileUpdate, lines };
+};
+
+export const loadActiveChange = async ({ email, mode }) => {
+  const user = await accountDeps.findUserByEmail(normaliseEmail(email));
+  if (!user) return planActiveChange({ user: null, mode });
+  const profile = await accountDeps.findProfile(user._id);
+  const plan = planActiveChange({ user, profile, mode });
+  if (!plan.error && mode === "deactivate") {
+    try {
+      await accountDeps.assertCanDeactivate(user._id);
+    } catch (error) {
+      return { error: `${error?.message || "Refused."} Nothing was changed.` };
+    }
+  }
+  return { user, profile, ...plan };
+};
+
+export const applyActiveChange = async ({ user, mode, profileUpdate }, { database = "", account = scriptAccount() } = {}) => {
+  const now = accountDeps.now();
+  const deactivate = mode === "deactivate";
+  // Checked again right before the change.
+  if (deactivate) await accountDeps.assertCanDeactivate(user._id);
+  const updated = await accountDeps.updateUser(
+    { _id: user._id, isActive: deactivate ? { $ne: false } : false },
+    deactivate
+      ? // passwordChangedAt ends every session issued before now (middleware/auth.js).
+        { $set: { isActive: false, passwordChangedAt: now, resetAttempts: 0 }, $unset: { resetCodeHash: 1, resetExpiresAt: 1 } }
+      : { $set: { isActive: true } }
+  );
+  if (!updated) throw new Error("The account changed while this ran. Nothing was changed.");
+  const done = [deactivate ? `${user.email} deactivated; every session has ended.` : `${user.email} can sign in again.`];
+  if (profileUpdate) {
+    const r = await accountDeps.updateProfile({ user: user._id, employmentStatus: { $ne: PROFILE_OFF } }, { $set: { employmentStatus: PROFILE_OFF } });
+    done.push(r?.modifiedCount ? "Employee profile status set to inactive." : "Employee profile status had changed meanwhile: left as it is.");
+  }
+  await accountDeps.audit({
+    user: user._id,
+    userEmail: user.email,
+    action: deactivate ? "account_deactivated" : "account_activated",
+    via: "script",
+    scriptAccount: account,
+    database,
+    note: profileUpdate ? "employee profile status set to inactive" : "",
+    performedAt: now,
+  });
+  done.push("Written to the account audit.");
+  return done;
+};
 // ---------------- The first HR account ----------------
 
 // createFirstHr.js arguments -> { email, name, employeeId, joiningDate, department, designation, dryRun } or { error }.

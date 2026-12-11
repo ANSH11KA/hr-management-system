@@ -9,9 +9,10 @@ import { makeAppendOnly } from "../../../shared/utils/appendOnly.js";
 //   password_changed  the user changed it while signed in
 //   email_changed     the sign-in email was changed (scripts/setUserEmail.js)
 //   first_hr_created  the first HR account was made (scripts/createFirstHr.js)
+//   account_deactivated / account_activated  (scripts/setUserActive.js)
 // Roles and permissions are in AccessAudit.
 
-export const ACCOUNT_ACTIONS = Object.freeze(["reset_code_sent", "reset_by_code", "password_changed", "email_changed", "first_hr_created"]);
+export const ACCOUNT_ACTIONS = Object.freeze(["reset_code_sent", "reset_by_code", "password_changed", "email_changed", "first_hr_created", "account_deactivated", "account_activated"]);
 
 const accountAuditSchema = new mongoose.Schema(
   {

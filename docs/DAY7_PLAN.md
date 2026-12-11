@@ -194,11 +194,10 @@ every change is in the account audit (`accountaudits`).
    Two HR accounts means one can always restore the other's access.
    Note (2026-12-11): an HR given the role this way has the same 78
    permissions, side menu and sign-in page (`/login`) as an account-type
-   HR, and the server treats them the same. Some screens still go by the
-   account type and show them the employee view (Employees without "Create
-   employee" or edit actions; Leave and Leave balances without the
-   organisation view; Attendance with "My Attendance" only). Fix those
-   before relying on a promoted HR.
+   HR, and the server and every screen treat them the same (fixed
+   2026-12-11: the screens use `client/src/utils/accountRoles.js`, the
+   server's rule; the same holds for an employee given the Manager role,
+   who signs in at `/manager-login`).
 5. **HR creates managers and employees** (HR): "Create employee" for each,
    and the invite link to the person; each sets their own password from it.
    Nobody gets a password from HR or from you.
@@ -211,7 +210,7 @@ every change is in the account audit (`accountaudits`).
    | `EMPLOYEE_DATA_KEY`, `COMPANY_DATA_KEY`, `DSC_SECRET_KEY` | **These stay known to you until the data is re-encrypted with new keys.** They can't simply be replaced: the stored Aadhaar, PAN, bank and DSC data is encrypted with them and would be unreadable. Re-encrypting needs a script that doesn't exist yet. **Tell the company this in writing at handover.** |
    | Render, Vercel, GitHub | Transfer each to the company's account, or remove yourself, or keep read-only access only. |
    | The free email-service account | Transfer it, or the company changes its password and its SMTP key on Render. |
-   | Your own app account on production, if any | HR deactivates it (Employees page, or User access). Removing the HR role on User access works only when it was given there; an account created as HR keeps it, so deactivate instead. |
+   | Your own app account on production, if any | Deactivate it: `npm run prod -- src/scripts/setUserActive.js <your-email> --deactivate --dry-run`, then without `--dry-run` (works with or without an employee profile; ends its sessions at once). HR can also use Deactivate on the Employees page if it has a profile. Removing the HR role on User access works only when it was given there; an account created as HR keeps it, so deactivate instead. |
 
    Until the database user and the three data keys are dealt with, you can
    still read or change production data. Say so plainly at handover.
@@ -229,12 +228,13 @@ from it, and nothing adds a profile later. Instead:
 3. (You) User access: give that new account the HR role.
 4. (The HR person) set their password from the invite link and sign in at
    `/login`.
-5. (The HR person) deactivate the old placeholder HR account. **Not
-   possible in the app yet** (2026-12-11): accounts are deactivated only
-   per employee on the Employees page, so an account with no employee
-   profile can't be, and a promoted HR doesn't see the Employees page's
-   actions until the screen fix above. The system already refuses to
-   deactivate the last account able to manage roles.
+5. (You, once the HR person confirms they can sign in) deactivate the old
+   placeholder HR account:
+   `npm run prod -- src/scripts/setUserActive.js <old-hr-email> --deactivate --dry-run`,
+   then without `--dry-run`. Its sessions end at once. It is refused if it
+   would leave no active account able to manage roles, so the new HR must
+   already have the HR role. (No screen does this for an account without
+   an employee profile yet.)
 6. Then steps 4 to 6 above.
 
 Which to prefer: if the existing HR account already has an employee
@@ -297,3 +297,6 @@ Decided 2026-12-09; build only after the Day 7 deployment.
    made without one), so that person can mark attendance and apply for
    leave. Today only `createFirstHr.js --employee-id` makes one, and only
    together with a new account (2026-12-11).
+5. A screen (User access) to deactivate or reactivate any account, with or
+   without an employee profile, like `scripts/setUserActive.js` does
+   (2026-12-11).

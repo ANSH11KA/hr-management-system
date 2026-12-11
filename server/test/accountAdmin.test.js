@@ -1,4 +1,4 @@
-// setUserEmail.js and createFirstHr.js (modules/users/services/accountAdmin.js):
+// setUserEmail.js, createFirstHr.js and setUserActive.js (modules/users/services/accountAdmin.js):
 // plans, the apply steps against in-memory fakes, and static checks of the
 // two scripts (same production pattern as the others, no password or code).
 import { after, beforeEach, describe, it } from "node:test";
@@ -10,8 +10,12 @@ import { fileURLToPath } from "node:url";
 process.env.JWT_SECRET ||= "test-secret";
 const {
   accountDeps,
+  applyActiveChange,
   applyEmailChange,
   applyFirstHr,
+  loadActiveChange,
+  parseActiveArgs,
+  planActiveChange,
   emailChangedMessage,
   loadEmailChange,
   loadFirstHr,
@@ -249,7 +253,7 @@ describe("createFirstHr", () => {
 
 describe("the scripts and the placeholder list", () => {
   it("both scripts load env and runScript, take --dry-run, confirm by typing the database name, and never touch a password", () => {
-    for (const file of ["src/scripts/setUserEmail.js", "src/scripts/createFirstHr.js"]) {
+    for (const file of ["src/scripts/setUserEmail.js", "src/scripts/createFirstHr.js", "src/scripts/setUserActive.js"]) {
       const src = read(file);
       assert.match(src, /import "\.\.\/config\/loadEnv\.js";/, file);
       assert.match(src, /runScript\(/, file);
@@ -262,7 +266,7 @@ describe("the scripts and the placeholder list", () => {
   });
 
   it("the account audit knows the new actions", () => {
-    for (const a of ["email_changed", "first_hr_created", "password_changed"]) assert.ok(ACCOUNT_ACTIONS.includes(a));
+    for (const a of ["email_changed", "first_hr_created", "password_changed", "account_deactivated", "account_activated"]) assert.ok(ACCOUNT_ACTIONS.includes(a));
   });
 
   it("listPlaceholderEmails prints the setUserEmail command for each account, dry run first, without running it", () => {
@@ -272,5 +276,95 @@ describe("the scripts and the placeholder list", () => {
     assert.match(src, /employee profile: \$\{withProfile\.has\(String\(row\._id\)\) \? "yes" : "no"\}/, "shows whether each has an employee profile");
     assert.doesNotMatch(src, /\.(updateOne|updateMany|insertOne|deleteOne|deleteMany|bulkWrite|findOneAndUpdate)\(/, "still read-only");
     assert.doesNotMatch(src, /setUserEmail\.js"\)|child_process|import\(.*setUserEmail/);
+  });
+});
+
+describe("setUserActive", () => {
+  const acct = { _id: "u9", name: "Old HR", email: "hr@demo.com", role: "hr", isActive: true };
+
+  it("parses its arguments", () => {
+    assert.deepEqual(parseActiveArgs(["a@b.in", "--deactivate", "--dry-run"]), { email: "a@b.in", mode: "deactivate", dryRun: true });
+    assert.match(parseActiveArgs(["a@b.in"]).error, /exactly one of/);
+    assert.match(parseActiveArgs(["a@b.in", "--activate", "--deactivate"]).error, /exactly one of/);
+    assert.match(parseActiveArgs(["a@b.in", "--activate", "--force"]).error, /Unknown option/);
+  });
+
+  it("works without a profile; with one, deactivating sets its status inactive as the Employees page does; activating leaves it", () => {
+    assert.match(planActiveChange({ user: acct, mode: "deactivate" }).lines.join("\n"), /Employee profile: none/);
+    const off = planActiveChange({ user: acct, profile: { employeeId: "EMP001", employmentStatus: "active" }, mode: "deactivate" });
+    assert.equal(off.profileUpdate, true);
+    assert.match(off.lines.join("\n"), /status active -> inactive/);
+    assert.equal(planActiveChange({ user: acct, profile: { employeeId: "E", employmentStatus: "inactive" }, mode: "deactivate" }).profileUpdate, false);
+    const on = planActiveChange({ user: { ...acct, isActive: false }, profile: { employeeId: "E", employmentStatus: "inactive" }, mode: "activate" });
+    assert.equal(on.profileUpdate, false);
+    assert.match(on.lines.join("\n"), /unchanged.*Rejoin/);
+  });
+
+  it("refuses a no-op and an unknown account", () => {
+    assert.match(planActiveChange({ user: { ...acct, isActive: false }, mode: "deactivate" }).error, /already deactivated/);
+    assert.match(planActiveChange({ user: acct, mode: "activate" }).error, /already active/);
+    assert.match(planActiveChange({ user: null, mode: "activate" }).error, /No account/);
+  });
+
+  const fakes = (state) => {
+    Object.assign(accountDeps, {
+      now: () => NOW,
+      findUserByEmail: async (email) => state.users.find((u) => u.email === email) || null,
+      findProfile: async (id) => state.profiles.find((p) => p.user === id) || null,
+      assertCanDeactivate: async (id) => {
+        const holders = state.users.filter((u) => u.isActive !== false && u.roleManage).map((u) => u._id);
+        if (holders.length === 1 && holders[0] === id) throw Object.assign(new Error("At least one active user must keep role.manage."), { status: 409 });
+      },
+      updateUser: async (filter, update) => {
+        const u = state.users.find((x) => x._id === filter._id && (filter.isActive === false ? x.isActive === false : x.isActive !== false));
+        if (!u) return null;
+        Object.assign(u, update.$set);
+        for (const k of Object.keys(update.$unset || {})) delete u[k];
+        return u;
+      },
+      updateProfile: async (filter, update) => {
+        const p = state.profiles.find((x) => x.user === filter.user && x.employmentStatus !== "inactive");
+        if (p) Object.assign(p, update.$set);
+        return { modifiedCount: p ? 1 : 0 };
+      },
+      audit: async (entry) => state.audits.push(entry),
+    });
+  };
+
+  it("deactivating ends every session, sets the profile inactive and audits; reactivating turns sign-in back on only", async () => {
+    const state = {
+      users: [{ ...acct, roleManage: true, resetCodeHash: "r" }, { _id: "u2", email: "asha@nestnbest.in", isActive: true, roleManage: true }],
+      profiles: [{ user: "u9", employeeId: "EMP001", employmentStatus: "active" }],
+      audits: [],
+    };
+    fakes(state);
+    const plan = await loadActiveChange({ email: " HR@demo.com ", mode: "deactivate" });
+    assert.ok(!plan.error, plan.error);
+    await applyActiveChange(plan, { database: "hrms_smoke", account: "dev" });
+    assert.equal(state.users[0].isActive, false);
+    assert.equal(state.users[0].passwordChangedAt, NOW, "every session ends");
+    assert.equal("resetCodeHash" in state.users[0], false);
+    assert.equal(state.profiles[0].employmentStatus, "inactive");
+    assert.equal(state.audits[0].action, "account_deactivated");
+    assert.equal(state.audits[0].via, "script");
+
+    const back = await loadActiveChange({ email: "hr@demo.com", mode: "activate" });
+    await applyActiveChange(back, { database: "hrms_smoke" });
+    assert.equal(state.users[0].isActive, true);
+    assert.equal(state.profiles[0].employmentStatus, "inactive", "the profile is left to HR's Rejoin");
+    assert.equal(state.audits[1].action, "account_activated");
+    assert.doesNotMatch(JSON.stringify(state.audits), /password(?!ChangedAt)|hash/i);
+  });
+
+  it("refuses to deactivate the last active account able to manage roles, in the dry run and at apply time", async () => {
+    const state = { users: [{ ...acct, roleManage: true }, { _id: "u2", email: "asha@nestnbest.in", isActive: true, roleManage: true }], profiles: [], audits: [] };
+    fakes(state);
+    const plan = await loadActiveChange({ email: "hr@demo.com", mode: "deactivate" });
+    assert.ok(!plan.error);
+    state.users[1].isActive = false; // the other holder goes meanwhile
+    await assert.rejects(applyActiveChange(plan), /role\.manage/);
+    assert.equal(state.users[0].isActive, true);
+    assert.equal(state.audits.length, 0);
+    assert.match((await loadActiveChange({ email: "hr@demo.com", mode: "deactivate" })).error, /role\.manage.*Nothing was changed/);
   });
 });

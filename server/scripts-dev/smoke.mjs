@@ -34,7 +34,7 @@ import Holiday from "../src/modules/attendance/models/Holiday.js";
 import CompanyBankAccount from "../src/modules/organization/models/CompanyBankAccount.js";
 import Permission from "../src/modules/users/models/Permission.js";
 import AccountAudit from "../src/modules/auth/models/AccountAudit.js";
-import { applyEmailChange, loadEmailChange, loadFirstHr } from "../src/modules/users/services/accountAdmin.js";
+import { applyActiveChange, applyEmailChange, loadActiveChange, loadEmailChange, loadFirstHr } from "../src/modules/users/services/accountAdmin.js";
 import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
@@ -543,7 +543,29 @@ await check("Account scripts", "set email: dry plan, then the change: old sessio
     await User.updateOne({ _id: pwbUser._id }, { $set: { email: pwbEmail } });
   }
 });
-await check("Account scripts", "first HR: refused while an active HR exists, and for a placeholder email", async () => {
+await check("Account scripts", "set active: deactivate ends sessions and blocks sign-in, profile inactive; activate lets sign-in back; both audited", async () => {
+  const session = await login(pwbEmail, false, "Lantern2027!");
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const pwbEmployee = await Employee.findOne({ user: pwbUser._id }).select("employmentStatus").lean();
+  try {
+    const off = await loadActiveChange({ email: pwbEmail.toUpperCase(), mode: "deactivate" });
+    await applyActiveChange(off, { database: User.db.name });
+    const old = await call("GET", "/auth/me", session);
+    const blocked = await call("POST", "/auth/login", null, { email: pwbEmail, password: "Lantern2027!" });
+    const profile = await Employee.findOne({ user: pwbUser._id }).select("employmentStatus").lean();
+    const on = await loadActiveChange({ email: pwbEmail, mode: "activate" });
+    await applyActiveChange(on, { database: User.db.name });
+    const back = await call("POST", "/auth/login", null, { email: pwbEmail, password: "Lantern2027!" });
+    const audits = (await AccountAudit.find({ user: pwbUser._id, action: { $in: ["account_deactivated", "account_activated"] } }).lean()).map((a) => a.action);
+    return {
+      pass: !off.error && old.status === 401 && blocked.status !== 200 && profile?.employmentStatus === "inactive" && back.status === 200 && audits.includes("account_deactivated") && audits.includes("account_activated"),
+      detail: `old session=${old.status} sign-in while off=${blocked.status} profile=${profile?.employmentStatus} sign-in after=${back.status} audits=${audits.join(",")}`,
+    };
+  } finally {
+    await User.updateOne({ _id: pwbUser._id }, { $set: { isActive: true } });
+    await Employee.updateOne({ user: pwbUser._id }, { $set: { employmentStatus: pwbEmployee?.employmentStatus || "active" } });
+  }
+});await check("Account scripts", "first HR: refused while an active HR exists, and for a placeholder email", async () => {
   const exists = await loadFirstHr({ email: `first.${RUN}@smoke-mail.in`, name: "First Hr" });
   const placeholder = await loadFirstHr({ email: `first.${RUN}@demo.com`, name: "First Hr" });
   const made = await User.exists({ email: `first.${RUN}@smoke-mail.in` });
