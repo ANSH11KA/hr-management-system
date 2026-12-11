@@ -75,7 +75,7 @@ reaching only the public routes.
 | /shifts | 7 | 7 | 7 | 0 | 0 | 0 | 0 |
 | /task-assignments | 15 | 15 | 13 | 15 | 13 | 13 | 0 |
 | /tasks | 4 | 4 | 4 | 1 | 1 | 1 | 0 |
-| /work-entries | 6 | 6 | 6 | 6 | 5 | 5 | 0 |
+| /work-entries | 7 | 7 | 7 | 7 | 6 | 6 | 0 |
 
 ## HR without an employee profile
 
@@ -571,4 +571,5 @@ for team views, a profile or `leave.org.read`.
 | POST | `/work-entries` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | PATCH | `/work-entries/:id` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | DELETE | `/work-entries/:id` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| PATCH | `/work-entries/:id/move` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | PATCH | `/work-entries/:id/manager-remark` | ✓ | ✓ | ✓ | 403 | 403 | 401 |

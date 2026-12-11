@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 
-// Work breakdown entries (docs/WORK_BREAKDOWN.md): what was done, when and
-// with whose help, under a task or under a line of a daily report, nested
+// Work breakdown entries (docs/WORK_BREAKDOWN.md): what is planned or was
+// done, when and with whose help, under a task or under a line of a daily report, nested
 // up to MAX_DEPTH levels. Rules: work-breakdown/services/workEntryRules.js.
 //
 // One document per entry (not embedded), so a task or report can have
@@ -32,12 +32,21 @@ const workEntrySchema = new mongoose.Schema(
     // Every entry above this one, top first.
     ancestors: { type: [{ type: ObjectId, ref: "WorkEntry" }], default: [] },
 
+    // A plan ("todo") or a record ("done"). A DAR line's are always done.
+    // Older records have no status: done (scripts/migrateWorkEntryStatus.js).
+    status: { type: String, enum: ["todo", "done"], default: "done" },
+    doneAt: { type: Date, default: null },
+    doneBy: { type: ObjectId, ref: "User", default: null },
+
     text: { type: String, required: true, trim: true, maxlength: 500 },
     date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
-    startTime: { type: String, required: true, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
-    endTime: { type: String, required: true, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
-    // From start and end; stored for totals.
-    minutes: { type: Number, min: 1, max: 1440, required: true },
+    // Required when done; a plan may leave both out (null).
+    startTime: { type: String, default: null, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
+    endTime: { type: String, default: null, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
+    // From start and end; stored for totals (null without times).
+    minutes: { type: Number, min: 1, max: 1440, default: null },
+    // Manual order among siblings without times on the same date.
+    position: { type: Number, default: 0 },
 
     helped: { type: Boolean, default: false },
     helpers: { type: [{ type: ObjectId, ref: "Employee" }], default: [] },

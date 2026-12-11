@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 313 | 4 | 4 | 305 | 260 |
+| 314 | 4 | 4 | 306 | 261 |
 
 Client calls with no matching route: 0.
 
@@ -467,4 +467,5 @@ Client calls with no matching route: 0.
 | POST | `/work-entries` | `work_breakdown.write` |  | yes |
 | PATCH | `/work-entries/:id` | `work_breakdown.write` |  | yes |
 | DELETE | `/work-entries/:id` | `work_breakdown.write` |  | yes |
+| PATCH | `/work-entries/:id/move` | `work_breakdown.write` |  | yes |
 | PATCH | `/work-entries/:id/manager-remark` | `work_breakdown.remark` |  | yes |

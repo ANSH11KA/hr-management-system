@@ -40,8 +40,22 @@ One `WorkEntry` document per entry (`server/src/modules/work-breakdown/models/Wo
 - Manager remark: `work_breakdown.remark`, in review scope, never on one's own entry; allowed when locked.
 - Locked: a task while Completed (reopening unlocks); a report from Submitted on.
 - Limits: 5 levels; 50 entries under one row; 500 per task or report line; text 500 characters; remarks 1,000; 10 helpers.
-- Times: HH:mm, end after start on the same day; not in the future (IST); a DAR entry is on the report's date; a sub-entry lies within its parent entry's time.
-- Totals: each row shows its entries (direct and all levels) and the time of its direct entries; sub-entries split up their parent's time and aren't counted again.
+- Times: HH:mm, end after start on the same day; a done entry not in the future (IST); a DAR entry is on the report's date; an entry with times lies within its parent's time when the parent has times too.
+- Totals: each row shows its entries (direct and all levels), how many are done, the done time and the planned time. An entry inside another with times and the same status splits up that one's time and isn't counted again; planned time never counts as done.
+
+## Plans (decided 2026-12-11)
+
+On a task, a breakdown is a plan as well as a record: the employee lays out what to do first, second and third (breakdowns under breakdowns) and ticks them off. Rules in `workEntryRules.js`, tests in `test/workEntryPlans.test.js` (pure) and `test/workEntries.test.js` (API).
+
+1. Status `todo` (To do) or `done` (Done), shown as a tick box. Breakdowns made before this are Done (`npm run migrate:breakdown-status`). A POST without a status is Done, as before.
+2. To do: any date, also in the future; start and end optional (both or neither). A date after the task's due date saves with a warning.
+3. Done: start and end required; date and end time not in the future. Ticking a plan without times (or dated in the future) asks for the date and times first. Unticking sets it back to To do. `doneAt` / `doneBy`: who ticked it and when.
+4. Under another: inside the parent's time only when both have times. Giving a parent times later: its timed children must fit.
+5. Order among siblings: by date; on a date, those with times by start time, then those without in a manual order (`position`), moved with Move up / Move down (`PATCH /work-entries/:id/move`, one's own only).
+6. Task totals: "3 of 5 done · 2h 30m done · 4h planned". A daily report line keeps "N breakdowns · time".
+7. Daily reports: under a line linked to a task, only the task's done breakdowns of the report date. A line's own breakdowns are always done, on the report date.
+8. Who: unchanged. Ticking is a change, so only on breakdowns one added (owner or helper); the manager and HR read and remark.
+9. Completing a task lists its breakdowns still To do in the confirmation; it doesn't block.
 
 ## API
 
@@ -52,7 +66,8 @@ Routes in `server/src/routes/workBreakdown.routes.js`, handlers in `work-breakdo
 | `GET /work-entries?task=ID` or `?report=ID&line=ID` | a task or DAR read permission, then the parent's scope | the entries, totals, what the user may do, and (DAR line linked to a task) the task's entries on the report date |
 | `GET /work-entries/summary?tasks=ID,ID` or `?report=ID` | same | counts and time per task or per report line (tasks the user can't see are left out) |
 | `POST /work-entries` | `work_breakdown.write` | add (body: `task` or `report` + `line`, optional `parentEntry`, fields); answers overlap warnings |
-| `PATCH /work-entries/:id` | `work_breakdown.write` | change one's own entry; a new time must still hold its sub-entries |
+| `PATCH /work-entries/:id` | `work_breakdown.write` | change one's own entry, also tick it Done or back to To do (`status`); a new time must still hold its sub-entries; answers overlap and due-date warnings |
+| `PATCH /work-entries/:id/move` | `work_breakdown.write` | `{ direction: "up" \| "down" }`: one's own breakdown without a time, among its siblings without a time on that date |
 | `DELETE /work-entries/:id?withChildren=1` | `work_breakdown.write` | soft delete; with sub-entries only when confirmed, and only if every entry in the branch is one's own |
 | `PATCH /work-entries/:id/manager-remark` | `work_breakdown.remark` | the manager remark, with who and when |
 
@@ -90,6 +105,7 @@ Client: `client/src/components/workBreakdown/` (WorkBreakdownTree, WorkEntryRow,
 
 1. `init:permissions`, dry run first (hr 78, manager 43, employee 30).
 2. `migrateTaskStepsToWorkEntries.js --dry-run`, then for real: each old one-level task step becomes a top-level entry under its task (title -> what was done; description, status, blocker and old remark -> employee remark; manager remark and its time kept; the full original step kept in `legacyStep`). Converted steps no longer show under "Earlier steps"; skipped ones (no valid date or times, no user account) stay there. Safe to run again. Rules: `services/legacySteps.js`, tests: `test/legacySteps.test.js`.
+3. `migrateWorkEntryStatus.js --dry-run`, then for real: every breakdown without a status becomes Done (doneAt = last change, doneBy = who added it), position 0. Safe to run again. (Converted steps from step 2 are created with status Done.)
 
 ## Parts
 

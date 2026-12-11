@@ -13,9 +13,17 @@
 //   read    - the parent's read scope (task or DAR), plus a task's helpers
 // Locked: a task while Completed; a report unless Draft or Revision
 // Required (so from Submitted on).
-// Times: same day, end after start, not in the future (IST), a DAR entry
-// on the report's date, a sub-entry inside its parent's window. Siblings
-// may overlap (the screen warns).
+// Status (decided 2026-12-11): a breakdown is a plan ("todo") or a record
+// ("done"); the screen shows a tick box. On a task either; on a DAR line
+// always done.
+//   todo  any date (a warning past the task's due date); times optional
+//   done  start and end required; date and end not in the future (IST)
+// Ticking done is a change, so only one's own (as edit).
+// Times: same day, end after start; a DAR entry on the report's date; a
+// breakdown with times inside its parent's window when the parent has
+// times too. Siblings may overlap (the screen warns).
+// Order: by date; on a date, timed by start time, then untimed in their
+// manual order (position, moved up and down).
 // Deleting an entry with sub-entries needs withChildren; then the branch
 // goes.
 
@@ -64,33 +72,54 @@ const idList = (value) => (Array.isArray(value) ? value : []).map((item) => Stri
 // INPUT
 // =====================================================
 
+export const STATUSES = Object.freeze(["todo", "done"]);
+
+// Records made before statuses existed have none: they are done.
+export const statusOf = (entry) => (entry?.status === "todo" ? "todo" : "done");
+export const hasTimes = (entry) => toMinutes(entry?.startTime) !== null && toMinutes(entry?.endTime) !== null;
+
 // Checks and tidies an entry's fields. Context:
 //   today, nowMinutes - IST date and minutes since midnight
-//   fixedDate         - a DAR entry's date (the report's)
+//   fixedDate         - a DAR entry's date (the report's); such entries
+//                       are always done
 //   parentEntry       - the entry above, if any ({ date, startTime, endTime })
 //   isObjectId        - (value) => boolean, for helper and request ids
-// Returns { text, date, startTime, endTime, minutes, helped, helpers,
-// helpRequest, employeeRemark }.
+// Returns { status, text, date, startTime, endTime, minutes, helped,
+// helpers, helpRequest, employeeRemark } (times and minutes null for a
+// plan without times).
 export const checkEntryInput = (input = {}, { today, nowMinutes, fixedDate = null, parentEntry = null, isObjectId = () => true } = {}) => {
+  const rawStatus = input.status === undefined || input.status === null ? "done" : input.status;
+  if (!STATUSES.includes(rawStatus)) throw fail(400, "Status must be To do or Done.");
+  if (fixedDate && rawStatus !== "done") throw fail(400, "A breakdown under a daily report is always done.");
+  const status = rawStatus;
+  const done = status === "done";
+
   const text = typeof input.text === "string" ? input.text.trim() : "";
-  if (!text) throw fail(400, "Say what was done.");
-  if (text.length > LIMITS.text) throw fail(400, `What was done must be at most ${LIMITS.text} characters.`);
+  if (!text) throw fail(400, "Say which part of the task you did.");
+  if (text.length > LIMITS.text) throw fail(400, `A breakdown must be at most ${LIMITS.text} characters.`);
 
   const date = fixedDate || (typeof input.date === "string" ? input.date.trim() : "");
   if (!isRealDate(date)) throw fail(400, "Date must be a real date (YYYY-MM-DD).");
   if (fixedDate && input.date && input.date !== fixedDate) throw fail(400, "A breakdown under a daily report is on the report's date.");
-  if (today && date > today) throw fail(400, "The date can't be in the future.");
+  if (done && today && date > today) throw fail(400, "A done breakdown can't be in the future. Change the date, or keep it To do.");
 
   const startTime = typeof input.startTime === "string" ? input.startTime.trim() : "";
   const endTime = typeof input.endTime === "string" ? input.endTime.trim() : "";
-  if (toMinutes(startTime) === null || toMinutes(endTime) === null) throw fail(400, "Start and end times must use HH:mm.");
-  const minutes = minutesBetween(startTime, endTime);
-  if (minutes <= 0) throw fail(400, "End time must be after the start time (same day).");
-  if (today && date === today && Number.isFinite(nowMinutes) && toMinutes(endTime) > nowMinutes) {
-    throw fail(400, "The end time can't be in the future.");
+  if (!startTime && !endTime && done) throw fail(400, "A done breakdown needs its start and end time.");
+  if (Boolean(startTime) !== Boolean(endTime)) throw fail(400, "Give both the start and end time, or neither.");
+  const timed = Boolean(startTime);
+  let minutes = null;
+  if (timed) {
+    if (toMinutes(startTime) === null || toMinutes(endTime) === null) throw fail(400, "Start and end times must use HH:mm.");
+    minutes = minutesBetween(startTime, endTime);
+    if (minutes <= 0) throw fail(400, "End time must be after the start time (same day).");
+    if (done && today && date === today && Number.isFinite(nowMinutes) && toMinutes(endTime) > nowMinutes) {
+      throw fail(400, "The end time can't be in the future.");
+    }
   }
 
-  if (parentEntry) {
+  // Inside the parent's window only when both have times.
+  if (parentEntry && timed && hasTimes(parentEntry)) {
     const inside =
       parentEntry.date === date &&
       toMinutes(startTime) >= toMinutes(parentEntry.startTime) &&
@@ -112,8 +141,13 @@ export const checkEntryInput = (input = {}, { today, nowMinutes, fixedDate = nul
   const employeeRemark = typeof input.employeeRemark === "string" ? input.employeeRemark.trim() : "";
   if (employeeRemark.length > LIMITS.remark) throw fail(400, `The remark must be at most ${LIMITS.remark} characters.`);
 
-  return { text, date, startTime, endTime, minutes, helped, helpers, helpRequest, employeeRemark };
+  return { status, text, date, startTime: timed ? startTime : null, endTime: timed ? endTime : null, minutes, helped, helpers, helpRequest, employeeRemark };
 };
+
+// A plan dated after the task's due date: saved, with a warning.
+// dueDate: the task's due date as YYYY-MM-DD (IST), or null.
+export const dueDateWarning = (fields, dueDate) =>
+  dueDate && fields.date > dueDate ? `The date is after the task's due date (${dueDate}).` : null;
 
 export const checkRemark = (value) => {
   if (typeof value !== "string") throw fail(400, "The remark must be text.");
@@ -141,14 +175,16 @@ export const checkRoom = ({ siblings, total }) => {
   if (total >= LIMITS.maxPerParent) throw fail(400, `At most ${LIMITS.maxPerParent} breakdowns for one task or report line.`);
 };
 
-// Changing an entry's date or times: its direct sub-entries must still
-// fit inside.
+// Changing an entry's date or times: its direct sub-entries with times
+// must still fit inside, when it has times.
 export const assertChildrenFit = (children, entry) => {
+  if (!hasTimes(entry)) return;
   const outside = children.filter(
     (child) =>
-      child.date !== entry.date ||
-      toMinutes(child.startTime) < toMinutes(entry.startTime) ||
-      toMinutes(child.endTime) > toMinutes(entry.endTime)
+      hasTimes(child) &&
+      (child.date !== entry.date ||
+        toMinutes(child.startTime) < toMinutes(entry.startTime) ||
+        toMinutes(child.endTime) > toMinutes(entry.endTime))
   );
   if (outside.length) {
     throw fail(400, `${outside.length} ${outside.length === 1 ? "breakdown" : "breakdowns"} under it would fall outside the new time. Change them first.`);
@@ -156,15 +192,63 @@ export const assertChildrenFit = (children, entry) => {
 };
 
 // Siblings whose time overlaps the candidate's (the screen warns; saving
-// is allowed). Ignores the candidate itself when it has an _id.
+// is allowed). Ignores the candidate itself when it has an _id, and
+// anything without times.
 export const overlapping = (siblings, candidate) =>
-  siblings.filter(
-    (entry) =>
-      !sameId(entry._id, candidate._id) &&
-      entry.date === candidate.date &&
-      toMinutes(entry.startTime) < toMinutes(candidate.endTime) &&
-      toMinutes(candidate.startTime) < toMinutes(entry.endTime)
-  );
+  !hasTimes(candidate)
+    ? []
+    : siblings.filter(
+        (entry) =>
+          !sameId(entry._id, candidate._id) &&
+          hasTimes(entry) &&
+          entry.date === candidate.date &&
+          toMinutes(entry.startTime) < toMinutes(candidate.endTime) &&
+          toMinutes(candidate.startTime) < toMinutes(entry.endTime)
+      );
+
+// =====================================================
+// ORDER
+// =====================================================
+
+const created = (entry) => new Date(entry.createdAt || 0).getTime();
+
+// Siblings' order: by date; on a date, those with times by start time,
+// then those without in their manual order (position, then when added).
+export const compareEntries = (a, b) => {
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  const ta = hasTimes(a);
+  const tb = hasTimes(b);
+  if (ta !== tb) return ta ? -1 : 1;
+  if (ta && a.startTime !== b.startTime) return a.startTime < b.startTime ? -1 : 1;
+  if (!ta && (a.position || 0) !== (b.position || 0)) return (a.position || 0) - (b.position || 0);
+  return created(a) - created(b);
+};
+
+// A flat list in tree order's sibling order (depth first is up to the
+// screen; siblings keep this order).
+export const orderEntries = (entries) => [...entries].sort((a, b) => (a.depth || 1) - (b.depth || 1) || compareEntries(a, b));
+
+// Moving an untimed breakdown up or down among its untimed siblings on the
+// same date. siblings: every live entry under the same parent (the entry
+// included). Returns [{ _id, position }] for the ones whose position
+// changes (the group renumbered 1..n).
+export const movePlan = (siblings, entry, direction) => {
+  if (!["up", "down"].includes(direction)) throw fail(400, "Move up or down.");
+  if (hasTimes(entry)) throw fail(400, "A breakdown with a time is ordered by its time. Change the time to move it.");
+  const group = siblings.filter((other) => !hasTimes(other) && other.date === entry.date).sort(compareEntries);
+  const at = group.findIndex((other) => sameId(other._id, entry._id));
+  if (at < 0) throw fail(404, "Not found");
+  const to = direction === "up" ? at - 1 : at + 1;
+  if (to < 0 || to >= group.length) throw fail(400, direction === "up" ? "It's already first." : "It's already last.");
+  [group[at], group[to]] = [group[to], group[at]];
+  return group
+    .map((other, index) => ({ _id: other._id, position: index + 1, before: other.position || 0 }))
+    .filter((change) => change.position !== change.before)
+    .map(({ _id, position }) => ({ _id, position }));
+};
+
+// A new entry goes after its siblings in the manual order.
+export const nextPosition = (siblings) => siblings.reduce((max, entry) => Math.max(max, entry.position || 0), 0) + 1;
 
 // =====================================================
 // LOCKS AND ACCESS
@@ -245,25 +329,45 @@ export const assertBranchIsOwn = (branch, { user, employee }) => {
 // TOTALS
 // =====================================================
 
-// Counts and time for a parent and each entry: direct entries, all
-// entries below, and the time of the direct entries (sub-entries split up
-// their parent's time, so they aren't added again).
+// Counts and time for a parent and each entry:
+//   count          direct entries
+//   allCount       entries at every level below
+//   doneCount      of those, done
+//   doneMinutes    time of done entries
+//   plannedMinutes time of to-do entries (never counted as done)
+//   minutes        = doneMinutes (older screens read this)
+// A breakdown inside another with times and the same status splits up that
+// one's time, so its time isn't added again; otherwise it counts.
 export const summarise = (entries) => {
-  const key = (value) => (value ? String(value) : "root");
-  const byParent = new Map();
-  for (const entry of entries) {
-    const k = key(entry.parentEntry);
-    if (!byParent.has(k)) byParent.set(k, []);
-    byParent.get(k).push(entry);
-  }
-  const allBelow = (id) => entries.filter((entry) => (entry.ancestors || []).some((a) => sameId(a, id))).length;
-  const of = (k, all) => {
-    const direct = byParent.get(k) || [];
-    return { count: direct.length, allCount: all, minutes: direct.reduce((sum, entry) => sum + (entry.minutes || 0), 0) };
+  const byId = new Map(entries.map((entry) => [String(entry._id), entry]));
+  // Counted when no ancestor (within the subtree looked at) has times and
+  // the same status.
+  const timed = (entry) => (entry?.minutes || 0) > 0;
+  const counts = (entry, within) => {
+    if (!timed(entry)) return false;
+    const path = (entry.ancestors || []).map(String);
+    const from = within ? path.indexOf(String(within)) + 1 : 0;
+    return !path.slice(from).some((id) => {
+      const above = byId.get(id);
+      return above && timed(above) && statusOf(above) === statusOf(entry);
+    });
+  };
+  const of = (list, within) => {
+    const totals = { count: 0, allCount: list.length, doneCount: 0, doneMinutes: 0, plannedMinutes: 0 };
+    for (const entry of list) {
+      if ((entry.parentEntry ? String(entry.parentEntry) : null) === (within ? String(within) : null)) totals.count += 1;
+      const done = statusOf(entry) === "done";
+      if (done) totals.doneCount += 1;
+      if (counts(entry, within)) totals[done ? "doneMinutes" : "plannedMinutes"] += entry.minutes || 0;
+    }
+    return { ...totals, minutes: totals.doneMinutes };
   };
   const byEntry = {};
-  for (const entry of entries) byEntry[String(entry._id)] = of(String(entry._id), allBelow(entry._id));
-  return { root: of("root", entries.length), byEntry };
+  for (const entry of entries) {
+    const below = entries.filter((other) => (other.ancestors || []).some((a) => sameId(a, entry._id)));
+    byEntry[String(entry._id)] = of(below, entry._id);
+  }
+  return { root: of(entries, null), byEntry };
 };
 
 // "1h 30m", "45m", "2h"

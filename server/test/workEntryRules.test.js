@@ -44,8 +44,8 @@ describe("entry input", () => {
     assert.equal(entry.helpRequest, null);
   });
 
-  test("what was done is required and limited", () => {
-    assert.throws(() => checkEntryInput({ ...good, text: "  " }, ctx), /Say what was done/);
+  test("the text is required and limited", () => {
+    assert.throws(() => checkEntryInput({ ...good, text: "  " }, ctx), /Say which part of the task you did/);
     assert.throws(() => checkEntryInput({ ...good, text: "x".repeat(LIMITS.text + 1) }, ctx), status(400));
   });
 
@@ -231,10 +231,11 @@ describe("delete and totals", () => {
 
   test("totals: direct entries' time, counts at every level", () => {
     const { root, byEntry } = summarise(all);
-    assert.deepEqual(root, { count: 2, allCount: 4, minutes: 135 });
-    assert.deepEqual(byEntry[String(top._id)], { count: 1, allCount: 2, minutes: 30 });
-    assert.deepEqual(byEntry[String(child._id)], { count: 1, allCount: 1, minutes: 10 });
-    assert.deepEqual(byEntry[String(other._id)], { count: 0, allCount: 0, minutes: 0 });
+    const t = (count, allCount, minutes) => ({ count, allCount, doneCount: allCount, doneMinutes: minutes, plannedMinutes: 0, minutes });
+    assert.deepEqual(root, t(2, 4, 135));
+    assert.deepEqual(byEntry[String(top._id)], t(1, 2, 30));
+    assert.deepEqual(byEntry[String(child._id)], t(1, 1, 10));
+    assert.deepEqual(byEntry[String(other._id)], t(0, 0, 0));
   });
 
   test("durations read as hours and minutes", () => {

@@ -18,6 +18,17 @@ export const workEntriesApi = {
   remove: (id, withChildren = false) =>
     api.delete(`/work-entries/${id}`, { params: withChildren ? { withChildren: 1 } : {} }).then((r) => r.data),
   remark: (id, managerRemark) => api.patch(`/work-entries/${id}/manager-remark`, { managerRemark }).then((r) => r.data),
+  move: (id, direction) => api.patch(`/work-entries/${id}/move`, { direction }).then((r) => r.data),
+};
+
+// Older records have no status: done.
+export const isDone = (entry) => entry?.status !== "todo";
+export const hasTimes = (entry) => Boolean(entry?.startTime && entry?.endTime);
+
+// The breakdowns still To do on a task (for the "complete the task" question).
+export const openPlans = async (taskId) => {
+  const data = await workEntriesApi.list({ task: taskId });
+  return (data?.entries || []).filter((entry) => !isDone(entry));
 };
 
 // Entries in a flat list -> { root: [...], children: Map(id -> [...]) }.
@@ -78,11 +89,24 @@ export const employeeName = (employee) => {
   return name || employee.user?.name || employee.employeeId || "Unknown";
 };
 
-// "3 breakdowns · 2h 30m"
-export const summaryLabel = (summary) => {
+// A daily report line (always done): "3 breakdowns · 2h 30m".
+// A task ({ plan: true }): "3 of 5 done · 2h 30m done · 4h planned"
+// (parts without time left out).
+export const summaryLabel = (summary, { plan = false } = {}) => {
   if (!summary?.allCount) return "";
+  const doneMinutes = summary.doneMinutes ?? summary.minutes ?? 0;
+  if (plan) {
+    const doneCount = summary.doneCount ?? summary.allCount;
+    return [
+      `${doneCount} of ${summary.allCount} done`,
+      doneMinutes ? `${formatMinutes(doneMinutes)} done` : "",
+      summary.plannedMinutes ? `${formatMinutes(summary.plannedMinutes)} planned` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   const count = `${summary.allCount} ${summary.allCount === 1 ? "breakdown" : "breakdowns"}`;
-  return summary.minutes ? `${count} · ${formatMinutes(summary.minutes)}` : count;
+  return doneMinutes ? `${count} · ${formatMinutes(doneMinutes)}` : count;
 };
 
 // Today in IST, for the date field's default.

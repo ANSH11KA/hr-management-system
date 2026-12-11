@@ -1621,9 +1621,54 @@ await check("Work breakdown", "deleting an entry with sub-entries needs confirma
     detail: `${msg(blocked)} ${ok.status} deleted=${ok.data?.deleted?.length} left=${list.data?.entries?.length}`,
   };
 });
+// Plans (docs/WORK_BREAKDOWN.md, "Plans"): To do / Done on a task.
+await check("Work breakdown", "plans: To do without times, also after the due date (warning); totals count done and planned apart", async () => {
+  const first = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Draft the agenda", date: TODAY });
+  const second = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Book the room", date: TODAY });
+  const late = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Follow up", date: addDays(D(5), 3), startTime: "10:00", endTime: "11:00" });
+  const doneOne = await wbAdd(emp2.token, { task: wbTask, status: "done", text: "Called the client", date: WB_DAY, startTime: "09:00", endTime: "09:30" });
+  const planThatDay = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Planned that day", date: WB_DAY });
+  wb.first = first.data?.entry?._id;
+  wb.second = second.data?.entry?._id;
+  wb.late = late.data?.entry?._id;
+  const sum = (await call("GET", `/work-entries/summary?tasks=${wbTask}`, emp2.token)).data?.tasks?.[wbTask];
+  return {
+    pass:
+      first.status === 201 && first.data?.entry?.status === "todo" && first.data?.entry?.startTime === null &&
+      late.status === 201 && /after the task's due date/.test((late.data?.warnings || []).join(" ")) &&
+      doneOne.status === 201 && planThatDay.status === 201 &&
+      sum?.allCount === 5 && sum?.doneCount === 1 && sum?.doneMinutes === 30 && sum?.plannedMinutes === 60,
+    detail: `${first.status} ${late.status} warn=${(late.data?.warnings || []).length} sum=${JSON.stringify(sum)}`.slice(0, 160),
+  };
+});
+await check("Work breakdown", "plans: ticking Done needs times and no future; only who added it ticks it; moving reorders plans without a time", async () => {
+  const noTimes = await call("PATCH", `/work-entries/${wb.first}`, emp2.token, { status: "done" });
+  const future = await call("PATCH", `/work-entries/${wb.late}`, emp2.token, { status: "done" });
+  const byManager = await call("PATCH", `/work-entries/${wb.first}`, mgr.token, { status: "done", date: WB_DAY, startTime: "11:00", endTime: "11:30" });
+  const tick = await call("PATCH", `/work-entries/${wb.first}`, emp2.token, { status: "done", date: WB_DAY, startTime: "11:00", endTime: "11:30" });
+  const move = await call("PATCH", `/work-entries/${wb.second}/move`, emp2.token, { direction: "up" });
+  const moveTimed = await call("PATCH", `/work-entries/${wb.late}/move`, emp2.token, { direction: "up" });
+  const outsiderMove = await call("PATCH", `/work-entries/${wb.second}/move`, outsider.token, { direction: "down" });
+  return {
+    pass:
+      noTimes.status === 400 && future.status === 400 && byManager.status === 403 &&
+      tick.status === 200 && tick.data?.entry?.status === "done" && Boolean(tick.data?.entry?.doneAt) && tick.data?.entry?.doneBy?.name &&
+      move.status === 400 /* the only untimed plan left on that date */ && moveTimed.status === 400 && outsiderMove.status === 404,
+    detail: `noTimes=${noTimes.status} future=${future.status} mgr=${byManager.status} tick=${tick.status} move=${move.status} timed=${moveTimed.status} outsider=${outsiderMove.status}`,
+  };
+});
+await check("Work breakdown", "plans: two plans without a time swap places when one moves up", async () => {
+  const a = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step A", date: TODAY });
+  const b = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step B", date: TODAY });
+  const move = await call("PATCH", `/work-entries/${b.data?.entry?._id}/move`, emp2.token, { direction: "up" });
+  const order = ((await wbList(emp2.token, { task: wbTask })).data?.entries || []).filter((e) => e.date === TODAY && !e.startTime).map((e) => e.text);
+  const ia = order.indexOf("Step A");
+  const ib = order.indexOf("Step B");
+  return { pass: move.status === 200 && ib >= 0 && ib < ia, detail: `${move.status} order=${order.join(" > ")}`.slice(0, 160) };
+});
 let wbDar;
 let wbLine;
-await check("Work breakdown", "a daily report line: entries on the report date, the linked task's entries shown read-only", async () => {
+await check("Work breakdown", "a daily report line: done entries on the report date; the linked task's done ones (not its plans) shown read-only", async () => {
   const report = await call("POST", "/reports", emp2.token, { reportDate: WB_DAY, draft: true, tasks: [{ taskAssignment: wbTask, description: "Onboarding" }] });
   wbDar = report.data?.report?._id;
   wbLine = report.data?.report?.tasks?.[0]?._id;
@@ -1631,7 +1676,10 @@ await check("Work breakdown", "a daily report line: entries on the report date, 
   const add = await wbAdd(emp2.token, { report: wbDar, line: wbLine, text: "Sent the welcome mail", startTime: "13:30", endTime: "13:45" });
   const list = await wbList(emp2.token, { report: wbDar, line: wbLine });
   return {
-    pass: report.status === 201 && add.status === 201 && add.data?.entry?.date === WB_DAY && list.data?.entries?.length === 1 && list.data?.fromTask?.entries?.length === 1,
+    // From the task: its three done breakdowns of that day, not the plan dated that day.
+    pass:
+      report.status === 201 && add.status === 201 && add.data?.entry?.date === WB_DAY && add.data?.entry?.status === "done" && list.data?.entries?.length === 1 &&
+      list.data?.fromTask?.entries?.length === 3 && list.data.fromTask.entries.every((e) => e.status === "done"),
     detail: `${msg(report)} add=${msg(add)} fromTask=${list.data?.fromTask?.entries?.length}`,
   };
 });

@@ -66,7 +66,7 @@ export default function TaskCard({
   // Old one-level steps: shown read-only under the work breakdown.
   const steps = task.breakdown || [];
   const breakdownLabel =
-    summaryLabel(breakdownSummary) ||
+    summaryLabel(breakdownSummary, { plan: true }) ||
     (steps.length ? `${steps.length} earlier ${steps.length === 1 ? "step" : "steps"}` : "No breakdown yet");
   const blockedSteps = steps.filter(
     (s) => s.blocker?.hasBlocker && s.blocker?.status === "Open"

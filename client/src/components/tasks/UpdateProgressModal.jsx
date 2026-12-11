@@ -2,6 +2,24 @@ import { useState } from "react";
 import { X, Loader2, CircleAlert } from "lucide-react";
 
 import { statusChoices } from "./taskAccess";
+import { openPlans } from "../workBreakdown/workBreakdownUtils";
+
+// "Complete the task?" with the breakdowns still To do listed (they don't
+// block completing it). Returns true to go on.
+const confirmOpenPlans = async (taskId) => {
+  let open;
+  try {
+    open = await openPlans(taskId);
+  } catch {
+    return true; // can't read the breakdown: don't stand in the way
+  }
+  if (!open.length) return true;
+  const shown = open.slice(0, 10).map((entry) => `• ${entry.text}`);
+  if (open.length > 10) shown.push(`• and ${open.length - 10} more`);
+  return window.confirm(
+    `${open.length} ${open.length === 1 ? "breakdown is" : "breakdowns are"} still To do:\n\n${shown.join("\n")}\n\nComplete the task anyway? They stay To do.`
+  );
+};
 
 const labelClass = "mb-1.5 block text-sm font-semibold text-slate-700";
 
@@ -39,6 +57,8 @@ export default function UpdateProgressModal({
     }
 
     setError("");
+
+    if (form.status === "Completed" && task.status !== "Completed" && !(await confirmOpenPlans(task._id))) return;
 
     const message = await onSubmit(task._id, {
       status: form.status,

@@ -67,9 +67,14 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
     }
   };
 
+  // A task's breakdown is also a plan: tick boxes, To do, moving.
+  const plan = Boolean(parent.task);
+
   const ctx = {
     tree,
     summary: data?.summary,
+    plan,
+    dueDate: data?.dueDate || null,
     canAdd,
     canRemark: Boolean(data?.access?.canRemark),
     readOnly: false,
@@ -81,6 +86,7 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
     onEdit: (entry, fields) => after(() => workEntriesApi.update(entry._id, fields)),
     onDelete: (entry, withChildren) => after(() => workEntriesApi.remove(entry._id, withChildren)),
     onRemark: (entry, remark) => after(() => workEntriesApi.remark(entry._id, remark)),
+    onMove: (entry, direction) => after(() => workEntriesApi.move(entry._id, direction)),
   };
 
   if (loading) {
@@ -104,7 +110,7 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
   const remainingSteps = earlierSteps.filter((step) => !converted.has(String(step._id)));
   const fromTask = data?.fromTask;
   const fromTaskTree = fromTask ? buildTree(fromTask.entries) : null;
-  const total = summaryLabel(data?.summary?.root);
+  const total = summaryLabel(data?.summary?.root, { plan });
 
   return (
     <div className="space-y-2">
@@ -127,13 +133,14 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
 
       {warnings.length > 0 && (
         <div role="status" className="rounded-md bg-tone-warn-bg px-3 py-2 text-label text-tone-warn-fg">
-          Saved, but the time overlaps other breakdowns:{warnings.join(" ")}
+          Saved. {warnings.join(" ")}
         </div>
       )}
 
       {adding && (
         <WorkEntryForm
           fixedDate={ctx.fixedDate}
+          dueDate={ctx.dueDate}
           people={people}
           helpRequests={helpRequests}
           submitLabel="Add breakdown"
@@ -155,7 +162,11 @@ export default function WorkBreakdownTree({ parent, loadPeople, helpRequests = [
       ) : (
         !adding && (
           <p className="rounded-md border border-dashed border-control bg-surface px-3 py-2.5 text-label text-ink-muted">
-            {canAdd ? "No breakdowns yet. Add which part of the task you did, with times." : "No breakdowns yet."}
+            {canAdd
+              ? plan
+                ? "No breakdowns yet. Plan what to do first, second and third, then tick each one when it's done."
+                : "No breakdowns yet. Add which part of the task you did, with times."
+              : "No breakdowns yet."}
           </p>
         )
       )}

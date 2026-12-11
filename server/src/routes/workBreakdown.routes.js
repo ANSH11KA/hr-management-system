@@ -27,6 +27,7 @@ r.get("/work-entries/summary", protect, readBreakdown, workEntries.summary);
 r.post("/work-entries", protect, writeBreakdown, workEntries.createEntry);
 r.patch("/work-entries/:id", protect, writeBreakdown, workEntries.updateEntry);
 r.delete("/work-entries/:id", protect, writeBreakdown, workEntries.deleteEntry);
+r.patch("/work-entries/:id/move", protect, writeBreakdown, workEntries.moveEntry);
 r.patch("/work-entries/:id/manager-remark", protect, requirePermission("work_breakdown.remark"), workEntries.saveManagerRemark);
 
 export default r;

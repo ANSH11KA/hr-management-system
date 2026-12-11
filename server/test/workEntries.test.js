@@ -10,6 +10,7 @@ import {
   createEntry,
   deleteEntry,
   listEntries,
+  moveEntry,
   saveManagerRemark,
   summary,
   updateEntry,
@@ -100,6 +101,7 @@ const matches = (entry, filter) =>
     if (key === "ancestors") return (entry.ancestors || []).some((a) => String(a) === String(value));
     if (key === "_id" && value?.$in) return value.$in.some((v) => String(v) === String(entry._id));
     if (value === null) return entry[key] == null;
+    if (value?.$ne !== undefined) return String(entry[key] ?? "") !== String(value.$ne);
     if (value?.$nin) return !value.$nin.some((v) => String(v) === String(entry[key]));
     if (value?.$in) return value.$in.some((v) => String(v) === String(entry[key]));
     return String(entry[key]) === String(value);
@@ -158,7 +160,7 @@ describe("reading a task's breakdown", () => {
     assert.equal(out.entries.length, 1);
     assert.equal(out.entries[0].mine, true);
     assert.deepEqual(out.access, { canAdd: true, canRemark: false, locked: false });
-    assert.deepEqual(out.summary.root, { count: 1, allCount: 1, minutes: 180 });
+    assert.deepEqual(out.summary.root, { count: 1, allCount: 1, doneCount: 1, doneMinutes: 180, plannedMinutes: 0, minutes: 180 });
   });
 
   test("another employee gets 404 on reading, adding, changing and deleting", async () => {
@@ -342,5 +344,103 @@ describe("a daily report line", () => {
   test("another employee can't read a report line's entries", async () => {
     const out = await run(listEntries, req(colleague, { query: { report: String(report._id), line: String(report.tasks[0]._id) } }));
     assert.equal(out.status, 404);
+  });
+});
+
+describe("plans: To do and Done on a task", () => {
+  const TODAY = todayStr();
+  const NEXT_WEEK = addDays(TODAY, 7);
+  const planBody = (extra = {}) => ({ task: String(task._id), status: "todo", text: "Prepare the demo", date: NEXT_WEEK, ...extra });
+
+  test("rule 1-2: the owner plans a future breakdown without times; it isn't stamped done", async () => {
+    const out = await run(createEntry, req(owner, { body: planBody() }));
+    assert.equal(out.status, 201);
+    assert.equal(created.status, "todo");
+    assert.equal(created.startTime, null);
+    assert.equal(created.minutes, null);
+    assert.equal(created.doneAt, null);
+    assert.equal(created.position, 1);
+  });
+
+  test("rule 2: a plan after the task's due date is saved with a warning", async () => {
+    task.dueDate = new Date(`${addDays(TODAY, 3)}T12:00:00+05:30`);
+    const out = await run(createEntry, req(owner, { body: planBody() }));
+    assert.equal(out.status, 201);
+    assert.deepEqual(out.body.warnings, [`The date is after the task's due date (${addDays(TODAY, 3)}).`]);
+  });
+
+  test("rule 3: ticking Done needs times and a date not in the future; with them it is stamped who and when", async () => {
+    const entry = entryDoc({ status: "todo", date: NEXT_WEEK, startTime: null, endTime: null, minutes: null });
+    entries.push(entry);
+    const noTimes = await run(updateEntry, req(owner, { params: { id: String(entry._id) }, body: { status: "done" } }));
+    assert.equal(noTimes.status, 400);
+    assert.match(noTimes.body.message, /can't be in the future|start and end time/);
+    const ok = await run(updateEntry, req(owner, { params: { id: String(entry._id) }, body: { status: "done", date: YESTERDAY, startTime: "10:00", endTime: "11:00" } }));
+    assert.equal(ok.status, 200);
+    assert.equal(updated.status, "done");
+    assert.equal(updated.doneBy, owner.user._id);
+    assert.ok(updated.doneAt instanceof Date);
+    const back = await run(updateEntry, req(owner, { params: { id: String(entry._id) }, body: { status: "todo" } }));
+    assert.equal(back.status, 200);
+    assert.equal(updated.status, "todo");
+    assert.equal(updated.doneAt, null);
+  });
+
+  test("rule 8: only the one who added it ticks it; the manager can't", async () => {
+    const ownerPlan = entryDoc({ status: "todo", startTime: null, endTime: null, minutes: null });
+    const helperPlan = entryDoc({ status: "todo", startTime: null, endTime: null, minutes: null, createdBy: helper.user._id, createdByEmployee: helper.employee._id });
+    entries.push(ownerPlan, helperPlan);
+    const tick = { status: "done", startTime: "10:00", endTime: "11:00" };
+    assert.equal((await run(updateEntry, req(helper, { params: { id: String(ownerPlan._id) }, body: tick }))).status, 403);
+    assert.equal((await run(updateEntry, req(owner, { params: { id: String(helperPlan._id) }, body: tick }))).status, 403);
+    assert.equal((await run(updateEntry, req(manager, { params: { id: String(ownerPlan._id) }, body: tick }))).status, 403);
+    assert.equal((await run(updateEntry, req(helper, { params: { id: String(helperPlan._id) }, body: tick }))).status, 200);
+  });
+
+  test("rule 8: nobody outside reads plans", async () => {
+    entries.push(entryDoc({ status: "todo", startTime: null, endTime: null, minutes: null }));
+    assert.equal((await run(listEntries, req(colleague, { query: onTask.query() }))).status, 404);
+    const mgr = await run(listEntries, req(manager, { query: onTask.query() }));
+    assert.equal(mgr.status, 200);
+    assert.equal(mgr.body.entries[0].status, "todo");
+  });
+
+  test("rule 5: the list comes in order; moving swaps the manual order of one's own", async () => {
+    const a = entryDoc({ status: "todo", date: TODAY, startTime: null, endTime: null, minutes: null, position: 1, text: "First" });
+    const b = entryDoc({ status: "todo", date: TODAY, startTime: null, endTime: null, minutes: null, position: 2, text: "Second" });
+    const timed = entryDoc({ date: TODAY, startTime: "08:00", endTime: "09:00", minutes: 60, text: "Timed" });
+    entries.push(b, timed, a);
+    const list = await run(listEntries, req(owner, { query: onTask.query() }));
+    assert.deepEqual(list.body.entries.map((e) => e.text), ["Timed", "First", "Second"]);
+    let writes = null;
+    mock.method(WorkEntry, "bulkWrite", async (ops) => {
+      writes = ops;
+    });
+    const moved = await run(moveEntry, req(owner, { params: { id: String(b._id) }, body: { direction: "up" } }));
+    assert.equal(moved.status, 200);
+    assert.deepEqual(writes.map((op) => [String(op.updateOne.filter._id), op.updateOne.update.$set.position]), [[String(b._id), 1], [String(a._id), 2]]);
+    assert.equal((await run(moveEntry, req(helper, { params: { id: String(a._id) }, body: { direction: "down" } }))).status, 403);
+    assert.equal((await run(moveEntry, req(owner, { params: { id: String(timed._id) }, body: { direction: "down" } }))).status, 400);
+  });
+
+  test("rule 6: the summary counts done and planned separately", async () => {
+    entries.push(
+      entryDoc({ minutes: 90, startTime: "09:00", endTime: "10:30" }),
+      entryDoc({ status: "todo", minutes: 240, startTime: "13:00", endTime: "17:00", date: NEXT_WEEK }),
+      entryDoc({ status: "todo", startTime: null, endTime: null, minutes: null })
+    );
+    const out = await run(summary, req(owner, { query: { tasks: String(task._id) } }));
+    const t = out.body.tasks[String(task._id)];
+    assert.deepEqual([t.allCount, t.doneCount, t.doneMinutes, t.plannedMinutes], [3, 1, 90, 240]);
+  });
+
+  test("rule 7: under a report line, only the task's done breakdowns of that day; a line's own are always done", async () => {
+    entries.push(entryDoc({ text: "Done that day" }), entryDoc({ text: "Planned that day", status: "todo", startTime: null, endTime: null, minutes: null }));
+    const line = { report: String(report._id), line: String(report.tasks[0]._id) };
+    const out = await run(listEntries, req(owner, { query: line }));
+    assert.deepEqual(out.body.fromTask.entries.map((e) => e.text), ["Done that day"]);
+    const plan = await run(createEntry, req(owner, { body: { ...line, status: "todo", text: "Later" } }));
+    assert.equal(plan.status, 400);
+    assert.match(plan.body.message, /always done/);
   });
 });
