@@ -9,6 +9,17 @@ order; do not skip ahead.
 dashboards; **HR** = the company's HR person, in the app. Claude never runs
 anything on production.
 
+> **Known gap, rated High (found 2026-12-11): uploaded files are not kept
+> on Render.** Employee documents and photos, company documents, policy
+> files, DAR and task attachments are stored on the API server's own disk
+> (`server/private_uploads/`). Render's disk is wiped on every deploy,
+> restart and spin-down, so **files uploaded in production are lost each
+> time** (their records stay and point at missing files) until storage is
+> fixed. The folder is fixed in the code; no persistent disk is set up.
+> First job after go-live (docs/DAY7_PLAN.md, "Deferred to after
+> go-live"). Until then, tell HR to keep their own copy of anything they
+> upload.
+
 **Every production script**: run from `C:\NestBestCompProj\hrms-join\server`
 (or wherever `integration` is checked out, with `.env.production.local`)
 as `npm run prod -- src/scripts/<script>.js ...`. It prints the database
@@ -57,6 +68,15 @@ in the code and can only be tightened), `DEMO_PASSWORD`, `HRMS_TARGET`,
 Production): `VITE_API_URL` = the Render API address ending in `/api`,
 e.g. `https://<service>.onrender.com/api`. It is built into the site:
 after changing it, redeploy.
+
+**Vercel build settings** (Settings, Build and Deployment):
+
+- **Root Directory: `client`**
+- **Build Command: `npm run build`** (set it explicitly; not `vite
+  build`). Only `npm run build` runs the `prebuild` step that copies the
+  OCR reader's files into `public/ocr/`; that folder is git-ignored, so
+  with `vite build` the site ships without them and "Read from file"
+  fails. Check after the deploy: step 8, the OCR line.
 
 ### 3. New `JWT_SECRET` (you)
 

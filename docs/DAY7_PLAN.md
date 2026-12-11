@@ -277,10 +277,12 @@ Decided 2026-12-09; build only after the Day 7 deployment.
 ## Deferred to after go-live (fast track, 2026-12-11)
 
 Left out of the Day 7 fast track on purpose. Each is a known gap with its
-reason; none blocks the deploy.
+reason; none blocks the deploy. The first row is the first job after
+go-live.
 
 | From | Left out | Why it can wait |
 |---|---|---|
+| Found 2026-12-11, **High, first job after go-live** | **Uploaded files kept across deploys, restarts and spin-downs.** Today they go to `server/private_uploads/` on the Render server's own disk, which is wiped each time; the folder is fixed in the code (3 places) | It doesn't block the deploy, but until it is fixed every uploaded file is lost at the next deploy or restart (the records stay). Options: (a) make the folder settable and mount a Render persistent disk there (paid instance, one instance only); (b) move uploads to S3-compatible storage. Known gap in docs/DEPLOY.md |
 | Step 4 (S6) | Signing out one session on the server (token store) | Deactivation, a password change and an email change already end every session; tokens last 1 day |
 | Step 4 (S10) | Content-Security-Policy on the client | Needs testing with the OCR workers, WebAssembly and the Google Fonts link; the other headers are set |
 | Step 4 (S11) | A not-allowed origin gets 403 instead of 500 | No data leaks; only a noisy log line |
