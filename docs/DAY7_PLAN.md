@@ -323,3 +323,15 @@ Decided 2026-12-09; build only after the Day 7 deployment.
 10. Profile: hide "My team's history" when the person has no team (today
     it shows, empty, for anyone with `employee.read` and no
     `employee.update`, e.g. a Director) (2026-12-11).
+
+## Deferred to after go-live (fast track, 2026-12-11)
+
+Left out of the Day 7 fast track on purpose. Each is a known gap with its
+reason; none blocks the deploy.
+
+| From | Left out | Why it can wait |
+|---|---|---|
+| Step 4 (S6) | Signing out one session on the server (token store) | Deactivation, a password change and an email change already end every session; tokens last 1 day |
+| Step 4 (S10) | Content-Security-Policy on the client | Needs testing with the OCR workers, WebAssembly and the Google Fonts link; the other headers are set |
+| Step 4 (S11) | A not-allowed origin gets 403 instead of 500 | No data leaks; only a noisy log line |
+| Step 4 (S12) | `mongoose` 9.12 → 9.13 (moderate driver advisory, OIDC only) and `nodemon` out of the client's dependencies | Not reachable in this app; a dependency bump right before the deploy needs its own full test and smoke run |

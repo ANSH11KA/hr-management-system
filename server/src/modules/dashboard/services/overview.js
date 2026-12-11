@@ -15,6 +15,7 @@ import { ACTIVE_STATUSES, getSubordinateIds, scopeLevel } from "../../employees/
 import { loadCalendar } from "../../attendance/services/workCalendar.js";
 import { audienceIncludes } from "../../../shared/utils/audience.js";
 import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
+import { objectId } from "../../../shared/validation/inputs.js";
 import {
   HOURS_DAYS,
   IMPORTANT_PRIORITIES,
@@ -175,7 +176,9 @@ export const buildCalendar = async ({ permissions = [], employee, month: request
 
   // Holidays: HR may pick a company; otherwise the user's company (or
   // every company for HR without a profile).
-  const companyId = scope.level === "org" ? company || employee?.company || null : employee?.company || null;
+  // ?company= must be one valid id (not a list).
+  const picked = company === undefined ? undefined : objectId(String(company), { label: "Company" });
+  const companyId = scope.level === "org" ? picked || employee?.company || null : employee?.company || null;
   const holidayFilter = { isActive: true, date: { $gte: from, $lte: to }, ...(companyId ? { company: companyId } : {}) };
 
   const canManageAnnouncements = permissions.includes("announcement.manage");

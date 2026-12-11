@@ -120,8 +120,57 @@ ids can't be probed.
 - `mongoose.sanitizeFilter` is not used: it would also wrap the app's own
   `$in`/`$gte` filters.
 
-## Part 2 (step 4)
+## Part 2 (step 4, 2026-12-11, branch `integration`)
 
-File uploads, sensitive data in responses / logs / audit, rate limits
-(beyond S1), env handling, CORS, security headers, audit log coverage, npm
-audit.
+Scope: everything added since part 1 (work breakdown, home dashboard,
+forgot / change password, the account audit, `setUserEmail.js`,
+`createFirstHr.js`, `setUserActive.js`, the 36 company routes that lost
+`authorize("hr")`, `task_assignment.assign`, the permission-based client
+guards, the OCR files served from our own site), plus uploads, headers,
+CORS, rate limits, logs and npm audit.
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| S5 | Medium | (from part 1) no check of `JWT_SECRET` at startup | **Fixed**: `config/secretCheck.js`; with `NODE_ENV=production` the API logs "Refusing to start in production" (never the value) and exits 1 when `JWT_SECRET` is missing or under 32 characters. `test/jwtSecretCheck.test.js` starts the real process. |
+| S6 | Low | (from part 1) tokens last 1 day; no server-side sign-out of one session | **Deferred** (after go-live): deactivation, a password change and an email change already end every session (`passwordChangedAt`); per-session revocation needs a token store. |
+| S7 | Low | (from part 1) no self-service password change | **Done**: Forgot password (emailed code) and Change my password (docs/PASSWORD_RESET.md). |
+| S8 | Low | Home calendar `?company=` was used in a filter without checking it is one valid id (a list became an implicit `$in`, an invalid one a 500/400 from casting). Organisation scope only, holidays only. | **Fixed**: `objectId()` check, 400 "Company isn't valid." (`dashboard/services/overview.js`) |
+| S9 | Low | Employee documents and profile pictures were stored with the extension of the uploaded file's name (the type itself was checked). Not exploitable: files are served only with their checked MIME type, `nosniff`, and the sign-in token in a header. | **Fixed**: extension from the checked MIME type, as `uploadFactory.js` does (`middleware/employeeUpload.js`) |
+| S10 | Low | The client (Vercel) sent no security headers: it could be framed by another site (clickjacking). | **Fixed**: `client/vercel.json` sends `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` (no camera, microphone or location; the app uses none). A Content-Security-Policy is **deferred** (it needs testing with the OCR workers, WebAssembly and the Google Fonts link). |
+| S11 | Low | A request from a not-allowed origin is answered 500 and logged as an error with a stack (`cors` callback error). No data leaks; the log is noisy. | Listed |
+| S12 | Low | npm audit (production dependencies): **no High or Critical.** Server: 2 moderate, `mongodb` driver < 7.9 (GHSA-c5cf-gf4q-92vj, OIDC sign-in only; this app signs in with a password, so not reachable) through `mongoose` 9.12.2. Client: 2 moderate, `minimatch` through `nodemon`, which is listed in the client's dependencies but is never bundled. | **Deferred** (after go-live): raise `mongoose` to 9.13.x with a full test and smoke run; move `nodemon` out of the client's dependencies. |
+
+Checked and found in order:
+
+- **Routes**: 317 routes. The 6 public ones (sign-in, manager sign-in,
+  invite look-up / use, forgot-password request / confirm) and the 5
+  signed-in-only ones (`/auth/me`, change password, leave types, two
+  postal-code look-ups) are exactly the listed ones in
+  `test/routeGuards.test.js`; every other route has `protect` and a
+  permission. The 36 company routes keep `organization.company.manage`
+  (33) or `.approve` (3); the built-in roles' role matrix is unchanged.
+- **Bodies**: work breakdown (`workEntryRules.js` validates every field,
+  ids through `objectId`), dashboard (`date`, `month` checked; S8),
+  password routes (email, code, password checked; same answer for unknown
+  emails), account scripts (email format, refusals). `$` keys are refused
+  for every route (S3).
+- **Uploads**: JPG, PNG, WEBP, PDF only; 5 MB per file; random names;
+  served only through signed-in controllers with the stored MIME type
+  (S9).
+- **Rate limits**: sign-in (both pages, one count), invite, reset request
+  (IP and email), reset check (IP and email), change password (per
+  verified user), DSC reveal; production values pinned by
+  `test/rateLimits.test.js`.
+- **Headers / CORS**: helmet on the API; CORS in production allows only
+  `CLIENT_URL` (no localhost); client headers S10.
+- **Errors and logs**: 5xx answers say only "Server error"; the logger
+  redacts passwords, tokens, reset codes, salaries, Aadhaar, PAN, bank and
+  DSC secrets (`test/logger.test.js`); the account audit stores who, what
+  and when, never a password or code; the three account scripts print ids,
+  counts and the database name only.
+- **Client guards**: screens and routes decide by permissions; the server
+  checks the same codes, so a hidden button is never the only protection
+  (`test/clientRoleChecks.test.js`).
+- **OCR files**: served from our own site with their licence files; no
+  request to an outside host for OCR.
+- **Outgoing requests**: the server makes none (postal data is local).

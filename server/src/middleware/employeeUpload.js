@@ -13,14 +13,17 @@ const uploadDir = path.resolve(__dirname, "../../private_uploads");
 
 fs.mkdirSync(uploadDir, { recursive: true });
 
+const EXTENSIONS = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf" };
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, uploadDir);
   },
 
+  // Extension from the checked MIME type, never the client's file name
+  // (as uploadFactory.js does; security review part 2, S9).
   filename: (req, file, cb) => {
-    const extension = path.extname(file.originalname).toLowerCase();
-    cb(null, `${crypto.randomUUID()}${extension}`);
+    cb(null, `${crypto.randomUUID()}${EXTENSIONS[file.mimetype] || ""}`);
   },
 });
 

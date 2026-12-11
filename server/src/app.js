@@ -17,6 +17,15 @@ import { logger } from "./shared/utils/logger.js";
 import { listenCallback } from "./config/listen.js";
 import { requestContext } from "./middleware/requestContext.js";
 import { defaultBody, rejectOperatorKeys } from "./middleware/bodyGuard.js";
+import { jwtSecretProblem } from "./config/secretCheck.js";
+
+// S5: no production start with a missing or short JWT_SECRET (the value
+// itself is never logged).
+const secretProblem = jwtSecretProblem();
+if (secretProblem) {
+  logger.error("Refusing to start in production", { reason: `${secretProblem} Generate 32 random bytes and set JWT_SECRET (docs/DAY7_PLAN.md, deploy step 3).` });
+  process.exit(1);
+}
 
 // Notifications also go by email (log-only unless production SMTP is set).
 registerEmailChannel();
