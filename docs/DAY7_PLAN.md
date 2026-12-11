@@ -108,8 +108,12 @@ In exact order, each production command dry run first:
    in production when `JWT_SECRET` is missing or under 32 characters
    (security review S5)
 4. merge
-5. every migration and init script from all days, including
-   `init:permissions` on production, dry run first (Day 7 adds
+5. every migration and init script from all days. **`init:permissions`
+   comes first, right after the deploy** (dry run, then the real run):
+   until it runs, HR and managers can't assign tasks to others, because
+   the code checks `task_assignment.assign`, which only `init:permissions`
+   adds to their roles (2026-12-11). Then the rest, including the notes
+   below. `init:permissions` on production, dry run first (Day 7 adds
    `payroll.own.read` to the manager default role: managers get "My
    Salary"; the dry run should show hr 76, manager 41, employee 29)
    - with the work breakdown (docs/WORK_BREAKDOWN.md): the dry run of
@@ -311,3 +315,11 @@ Decided 2026-12-09; build only after the Day 7 deployment.
    edit forms. Until then `organization.company.manage` is the only way to
    see them, and it also allows editing (noted on the Roles page)
    (2026-12-11).
+9. A read-only employee directory for custom roles: today the server lists
+   every employee only with `employee.update` (`employee.read` alone is a
+   manager's team), so a read-only organisation-wide role such as a
+   Director sees no Employees page. E.g. an `employee.org.read`
+   permission for the organisation list without editing (2026-12-11).
+10. Profile: hide "My team's history" when the person has no team (today
+    it shows, empty, for anyone with `employee.read` and no
+    `employee.update`, e.g. a Director) (2026-12-11).
