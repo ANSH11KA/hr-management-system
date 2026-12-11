@@ -19,7 +19,7 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import { userRoles } from "../utils/accountRoles";
+import { can } from "../utils/access";
 import { MAX_LUNCH_MINUTES, fmtTime, fmtDuration, liveLunch, liveWorking } from "../components/dashboard/utils";
 import { StatCard } from "../components/dashboard/StatCard";
 import { TrendChart } from "../components/dashboard/TrendChart";
@@ -37,6 +37,10 @@ import { canSeeHome, canSeeMyHome } from "../components/home/homeUtils";
 
 const istDay = v => new Date(v).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
+// Quick actions by the dashboard's view (organisation, team or own; the
+// server picks it from the attendance permissions: d.role), each shown only
+// with its permission. A view with none of its actions held (e.g. a
+// read-only organisation-wide role) falls back to the personal ones.
 const quickActions = {
   hr: [
     { label: "Add Employee", description: "Create a new employee profile", to: "/employees", icon: UserPlus, permission: "employee.create" },
@@ -45,7 +49,7 @@ const quickActions = {
     { label: "Review Transfers", description: "Manage employee transfers", to: "/organization/transfers", icon: ArrowLeftRight, permission: "organization.transfer.manage" },
   ],
   manager: [
-    { label: "Assign Tasks", description: "Create and assign team tasks", to: "/tasks", icon: ClipboardList, permission: "task_assignment.create" },
+    { label: "Assign Tasks", description: "Create and assign team tasks", to: "/tasks", icon: ClipboardList, permission: "task_assignment.assign" },
     { label: "Review Leaves", description: "Review team leave requests", to: "/leaves", icon: CalendarDays, permission: "leave.review" },
     { label: "Review Reports", description: "Review daily activity reports", to: "/reports", icon: FileText, permission: "dar.review" },
     { label: "Team Performance", description: "Review team performance", to: "/manager-performance", icon: Award, permission: "performance.team.read" },
@@ -76,20 +80,6 @@ const employeeStats = (d, now) => {
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const assignedRoles = userRoles(user);
-
-const userPermissions = Array.isArray(user?.permissions)
-  ? user.permissions
-  : [];
-
-const actions = [
-  ...assignedRoles.flatMap((role) => quickActions[role] || []),
-].filter((action, index, all) => {
-  const hasPermission = userPermissions.includes(action.permission);
-  const isDuplicate = all.findIndex((item) => item.to === action.to) !== index;
-
-  return hasPermission && !isDuplicate;
-});
   const { announcements = [], refreshAnnouncements } = useOutletContext() || {};
   const [d, setD] = useState(null);
   // The server picks the view from the attendance scope (permissions).
@@ -143,6 +133,10 @@ const actions = [
         { title: "Daily reports · last 7 days", series: [{ name: "Submitted", color: "#6366f1", values: darIn }, { name: "Missing", color: "#f59e0b", values: darOut }] },
       ]
     : [{ title: "Hours worked · last 7 days", series: [{ name: "Hours", color: "#6366f1", values: t.workHours }] }];
+
+  const held = (list) => list.filter((action) => can(user, action.permission));
+  const viewActions = held(quickActions[admin ? "hr" : manager ? "manager" : "employee"]);
+  const actions = viewActions.length ? viewActions : held(quickActions.employee);
 
   const who = admin || manager;
   const showHome = who && canSeeHome(user);

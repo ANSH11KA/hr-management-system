@@ -9,9 +9,15 @@
 // self-assigned task. Assigning to someone else needs that person in the
 // assigner's scope: org anyone, team a report, own nobody.
 
-import { assertNotOwnRecord, inScope, sameId } from "../../employees/services/teamScope.js";
+import { assertNotOwnRecord, inScope, sameId, scopeLevel } from "../../employees/services/teamScope.js";
 
 export const TASK_SCOPE = Object.freeze({ org: "task_assignment.org.read", team: "task_assignment.team.read" });
+
+// Assigning to someone else (and adding helpers directly) needs
+// task_assignment.assign, and reaches as far as the person's task read scope:
+// organisation anyone, team their reports. Without it: only oneself.
+export const ASSIGN_PERMISSION = "task_assignment.assign";
+export const assignLevel = (permissions = []) => (permissions.includes(ASSIGN_PERMISSION) ? scopeLevel(permissions, TASK_SCOPE) : "own");
 
 export const ASSIGNABLE_STATUSES = Object.freeze(["active", "probation"]);
 

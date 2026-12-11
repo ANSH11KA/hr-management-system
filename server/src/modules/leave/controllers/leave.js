@@ -10,6 +10,7 @@ import {
   overrideLeaveDecision,
   cancelLeaveRequest,
   previewLeaveRequest,
+  reviewsLeaveOrgWide,
 } from "../services/leaveService.js";
 
 import { wrap } from "../../../shared/utils/wrap.js";
@@ -50,9 +51,9 @@ const parseLocalDate = (value, endOfDay = false) => {
 };
 
 // Reviewer scope from permissions (routes set req.permissions):
-// leave.org.read reviews and lists everyone ("hr" in the review history),
-// otherwise direct and indirect reports ("manager").
-const scopeRole = (req) => (req.permissions?.includes("leave.org.read") ? "hr" : "manager");
+// leave.review with leave.org.read reviews everyone ("hr" in the review
+// history), otherwise direct and indirect reports ("manager").
+const scopeRole = (req) => (reviewsLeaveOrgWide(req.permissions || []) ? "hr" : "manager");
 
 // Return known service errors as HTTP responses.
 // Unknown errors are forwarded to the central error handler.

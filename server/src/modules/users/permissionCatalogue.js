@@ -55,7 +55,8 @@ export const PERMISSION_DESCRIPTIONS = Object.freeze({
 
   "task.read": "See task templates.",
   "task.manage": "Create and change task templates.",
-  "task_assignment.create": "Assign tasks, to themselves or to others.",
+  "task_assignment.create": "Create tasks for themselves; with Assign tasks to others, also for others.",
+  "task_assignment.assign": "Assign tasks to others and add helpers directly: their team with the team view, anyone with the organisation view.",
   "task_assignment.read": "See the tasks assigned to them or by them.",
   "task_assignment.team.read": "See the tasks of the people who report to them.",
   "task_assignment.org.read": "See every task in the organisation.",

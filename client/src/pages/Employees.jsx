@@ -54,7 +54,7 @@ import {
   toAddressValue,
 } from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
-import { accessLevel } from "../utils/accountRoles";
+import { scopeOf, SCOPES } from "../utils/access";
 import InviteLinkDialog from "../modules/employees/create/components/InviteLinkDialog";
 import { aadhaarFieldValue, maskAadhaar, readAadhaarInput } from "../modules/employees/aadhaarInput";
 
@@ -876,8 +876,10 @@ export default function Employees() {
   // Employee whose set-password link is being replaced.
   const [inviteFor, setInviteFor] = useState(null);
 
-  const isAdmin = accessLevel(user) === "hr";
-  const isManager = accessLevel(user) === "manager";
+  // Everyone (employee.update) or a manager's reports (employee.read), as
+  // the server lists them.
+  const isAdmin = scopeOf(user, SCOPES.employees) === "org";
+  const isManager = scopeOf(user, SCOPES.employees) === "team";
 
   const [data, setData] = useState({ items: [], pages: 1, total: 0 });
   const [managers, setManagers] = useState([]);

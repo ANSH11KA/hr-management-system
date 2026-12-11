@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
-import { accessLevel } from "../utils/accountRoles";
 import { errMsg } from "../api";
 
 export default function Login() {
@@ -54,10 +53,6 @@ export default function Login() {
   }
 
   if (user) {
-    if (isManagerLogin && accessLevel(user) !== "manager") {
-      return <Navigate to="/" replace />;
-    }
-
     return <Navigate to="/" replace />;
   }
 
@@ -77,8 +72,9 @@ export default function Login() {
           form.password
         );
 
-        // Only managers can use the manager login page
-        if (accessLevel(loggedInUser) !== "manager") {
+        // Only accounts whose sign-in page is this one (the server decides
+        // from permissions: team-level and no organisation-level access).
+        if (loggedInUser?.loginPath !== "/manager-login") {
           logout();
           setError(
             "This account is not registered as a manager."

@@ -3,7 +3,7 @@ import { useState } from "react";
 import OcrReviewTable from "../../../../../components/form/OcrReviewTable";
 import { OcrFailure, OcrReading } from "../../../../../components/form/OcrStatus";
 import { useAuth } from "../../../../../hooks/useAuth";
-import { hasRole } from "../../../../../utils/accountRoles";
+import { can } from "../../../../../utils/access";
 
 const SOURCE_LABELS = {
   "pdf-text": "Read from the PDF's text",
@@ -20,7 +20,7 @@ const SOURCE_DETAIL = {
 
 const formatDuration = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
 
-// HR only: the raw text the values were read from, to see why a value was
+// Company profile managers only: the raw text the values were read from, to see why a value was
 // missed or misread.
 function ExtractedText({ ocr }) {
   const [open, setOpen] = useState(false);
@@ -67,7 +67,8 @@ function ExtractedText({ ocr }) {
 // onRetry: reads the same file again (shown after a failure).
 export default function OcrPanel({ ocr, rows, onApply, onDiscard, onRetry, note }) {
   const { user } = useAuth();
-  const isHr = hasRole(user, "hr");
+  // The extracted text, for whoever manages company profiles.
+  const isHr = can(user, "organization.company.manage");
 
   if (ocr.status === "reading") return <OcrReading ocr={ocr} />;
 

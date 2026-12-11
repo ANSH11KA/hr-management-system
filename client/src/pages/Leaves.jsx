@@ -28,7 +28,7 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import { accessLevel } from "../utils/accountRoles";
+import { can, scopeOf, SCOPES } from "../utils/access";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
 import { NumberCards, NumberCard } from "../components/shared/NumberCards";
@@ -232,8 +232,13 @@ export default function Leaves() {
   const { user } = useAuth();
   const leaveTypes = useLeaveTypes();
 
-  const isHrRole = accessLevel(user) === "hr";
-  const isManagerRole = accessLevel(user) === "manager";
+  // The view from the leave permissions; deciding needs leave.review and
+  // changing a decision leave.override (the server checks both).
+  const leaveScope = scopeOf(user, SCOPES.leave);
+  const isHrRole = leaveScope === "org";
+  const isManagerRole = leaveScope === "team";
+  const canReview = can(user, "leave.review");
+  const canOverride = can(user, "leave.override");
   // HR and managers switch between the requests they review and their own
   // leave (applied like any employee; a manager's or HR user's leave is
   // approved by their own manager, or HR if they don't report to anyone).
@@ -663,7 +668,7 @@ export default function Leaves() {
     : manager
       ? "Monitor leave requests submitted by employees in your reporting hierarchy."
       : isManagerRole || isHrRole
-        ? `Apply for your own leave. It is approved by your manager, or by ${isHrRole ? "another HR user" : "HR"} if you don't report to anyone.`
+        ? `Apply for your own leave. It is approved by your manager, or by ${isHrRole && canReview ? "another HR user" : "HR"} if you don't report to anyone.`
         : "Apply for leave, review your application history and track request status.";
 
   const today = new Date().toLocaleDateString("en-CA", {
@@ -1516,10 +1521,10 @@ export default function Leaves() {
                 )}
 
                 {/* Action footer */}
-                {(admin &&
+                {(admin && canReview &&
                   (isPending || ["Approved", "Rejected"].includes(row.status))) ||
                   (!reviewer && isPending) ||
-                  (manager && isPending) ? (
+                  (manager && canReview && isPending) ? (
                   <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div className="text-xs text-slate-500">
                       {currentStageLabel(row)
@@ -1532,7 +1537,7 @@ export default function Leaves() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {reviewer && isPending && (
+                      {reviewer && canReview && isPending && (
                         <>
                           <button
                             type="button"
@@ -1586,7 +1591,7 @@ export default function Leaves() {
                         </button>
                       )}
 
-                      {admin &&
+                      {admin && canOverride &&
                         ["Approved", "Rejected"].includes(row.status) && (
                           <button
                             type="button"

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Mail, Phone, Building2, Briefcase, CalendarDays, Hash, ShieldCheck } from "lucide-react";
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import { accessLabel, accessLevel } from "../utils/accountRoles";
+import { accessLabel } from "../utils/accountRoles";
+import { scopeOf, SCOPES } from "../utils/access";
 import StatusBadge from "../components/shared/StatusBadge";
 import EmployeeHistory from "../components/employees/EmployeeHistory";
 import TeamHistory from "../components/employees/TeamHistory";
@@ -92,7 +93,7 @@ export default function Profile() {
         <EmployeeHistory employeeId={employee._id} showTransfersLink={false} />
       </section>
 
-      {accessLevel(user) === "manager" && (
+      {scopeOf(user, SCOPES.employees) === "team" && (
         <section className="card space-y-3 p-6">
           <h2 className="text-base font-semibold text-slate-900">My team's history</h2>
           <TeamHistory />

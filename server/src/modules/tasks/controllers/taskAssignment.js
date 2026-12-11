@@ -8,7 +8,7 @@ import { wrap } from "../../../shared/utils/wrap.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { notifyTaskEvent } from "../services/taskNotifications.js";
 import { dateStr, objectId, oneOf, text } from "../../../shared/validation/inputs.js";
-import { getSubordinateIds, scopeLevel, scopedEmployeeIds } from "../../employees/services/teamScope.js";
+import { getSubordinateIds, scopedEmployeeIds } from "../../employees/services/teamScope.js";
 import {
   ASSIGNABLE_STATUSES,
   TASK_PRIORITIES,
@@ -23,6 +23,7 @@ import {
   assignedByKindFor,
   planProgressUpdate,
   checkAssignee,
+  assignLevel,
   checkStatusChange,
   checkTaskDates,
   isSelfAssignment,
@@ -66,7 +67,7 @@ export const createAssignment = wrap(async (req, res) => {
   // No assignee (or one's own profile): a self-assigned task. Anyone else
   // must be in the assigner's scope (taskAssignmentRules.checkAssignee).
   const { assignedTo } = body;
-  const level = scopeLevel(req.permissions, TASK_SCOPE);
+  const level = assignLevel(req.permissions);
   let employee;
   let isSelfAssigned;
 
@@ -871,7 +872,7 @@ export const addHelper = wrap(async (req, res) => {
   if (!assignment) return res.status(404).json({ message: "Active task assignment not found" });
 
   const helper = await Employee.findById(helperId);
-  const level = scopeLevel(req.permissions, TASK_SCOPE);
+  const level = assignLevel(req.permissions);
   const reportIds = level === "team" && req.employee ? await getSubordinateIds(req.employee._id) : [];
   assertCanAddHelper({ assignment, user: req.user, level, reportIds, helper });
 

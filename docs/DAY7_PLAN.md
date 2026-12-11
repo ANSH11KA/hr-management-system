@@ -113,7 +113,9 @@ In exact order, each production command dry run first:
    `payroll.own.read` to the manager default role: managers get "My
    Salary"; the dry run should show hr 76, manager 41, employee 29)
    - with the work breakdown (docs/WORK_BREAKDOWN.md): the dry run of
-     `init:permissions` shows hr 78, manager 43, employee 30, then
+     `init:permissions` shows hr 79, manager 44, employee 30 (it was 78,
+     43, 30 before custom roles added `task_assignment.assign`,
+     2026-12-11), then
      `npm run prod -- src/scripts/migrateTaskStepsToWorkEntries.js --dry-run`
      and, if the counts look right, the same without `--dry-run`. It
      converts the old one-level task steps into breakdown entries (one per
@@ -192,7 +194,7 @@ every change is in the account audit (`accountaudits`).
    employee" for that person (with a real email), share the invite link
    with them, then User access (`/access/users`) to give them the HR role.
    Two HR accounts means one can always restore the other's access.
-   Note (2026-12-11): an HR given the role this way has the same 78
+   Note (2026-12-11): an HR given the role this way has the same 79
    permissions, side menu and sign-in page (`/login`) as an account-type
    HR, and the server and every screen treat them the same (fixed
    2026-12-11: the screens use `client/src/utils/accountRoles.js`, the
@@ -304,3 +306,8 @@ Decided 2026-12-09; build only after the Day 7 deployment.
    new one for each file (a second read would be faster) (2026-12-11).
 7. OCR: straighten tilted pages before reading (Tesseract's page
    orientation detection, or a deskew step) (2026-12-11).
+8. Read-only access to company profiles: an `organization.company.read`
+   permission and a read-only mode of the company screens, which today are
+   edit forms. Until then `organization.company.manage` is the only way to
+   see them, and it also allows editing (noted on the Roles page)
+   (2026-12-11).

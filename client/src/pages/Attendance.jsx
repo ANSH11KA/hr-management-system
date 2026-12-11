@@ -25,7 +25,7 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import { accessLevel } from "../utils/accountRoles";
+import { scopeOf, SCOPES } from "../utils/access";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
 import { NumberCards, NumberCard } from "../components/shared/NumberCards";
@@ -545,21 +545,25 @@ function LateArrivalDialog({ lateInfo, onClose }) {
   );
 }
 
+// The badge beside the page title, by view (as it read before).
+const SCOPE_BADGE = { org: "hr", team: "manager", own: "employee" };
+
 export default function Attendance() {
   const { user } = useAuth();
 
-  const role = accessLevel(user);
+  // The view from the attendance permissions: organisation, team or own.
+  const scope = scopeOf(user, SCOPES.attendance);
 
   // HR and managers with an employee profile also keep their own
   // attendance: a toggle switches between their team or organisation view
   // and "My attendance" (check in / out, lunch, history, regularisation).
-  const hasOthersView = role === "hr" || role === "manager";
-  const hasOwnView = role === "employee" || (hasOthersView && user?.hasEmployeeProfile === true);
+  const hasOthersView = scope === "org" || scope === "team";
+  const hasOwnView = !hasOthersView || user?.hasEmployeeProfile === true;
   const [view, setView] = useState("team");
-  const showOwn = role === "employee" || (hasOthersView && hasOwnView && view === "mine");
+  const showOwn = !hasOthersView || (hasOwnView && view === "mine");
 
-  const admin = role === "hr" && !showOwn;
-  const manager = role === "manager" && !showOwn;
+  const admin = scope === "org" && !showOwn;
+  const manager = scope === "team" && !showOwn;
   const employee = showOwn;
 
   const teamView = admin || manager;
@@ -974,7 +978,7 @@ export default function Attendance() {
               </h1>
 
               <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold capitalize text-indigo-700">
-                {role || "User"}
+                {SCOPE_BADGE[scope] || "User"}
               </span>
             </div>
 
@@ -993,7 +997,7 @@ export default function Attendance() {
           {hasOthersView && hasOwnView && (
             <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="Whose attendance">
               {[
-                ["team", role === "hr" ? "Organisation" : "Team"],
+                ["team", scope === "org" ? "Organisation" : "Team"],
                 ["mine", "My attendance"],
               ].map(([key, label]) => (
                 <button

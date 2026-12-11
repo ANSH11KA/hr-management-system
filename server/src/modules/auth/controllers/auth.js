@@ -56,6 +56,9 @@ const publicUser = async (user) => {
     email: user.email,
     role: user.role,
     roles: [...assignedRoles],
+    // Active roles given on User access, in the order given: the account
+    // block shows a custom role's name (client utils/accountRoles.js).
+    roleList: (account?.roles || []).filter((role) => role?.code).map((role) => ({ code: role.code, name: role.name })),
     permissions,
     hasEmployeeProfile,
     // Where to sign in again (e.g. after logging out).

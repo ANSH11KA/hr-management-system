@@ -216,46 +216,46 @@ Client calls with no matching route: 0.
 
 | Method | Path | Access | Also | Client |
 |---|---|---|---|---|
-| POST | `/organization/companies` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id` | `organization.company.manage` | account type hr | yes |
-| PATCH | `/organization/companies/:id/status` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/basic` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/legal` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/legal` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/tax` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/tax` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/documents` | `organization.company.manage` | account type hr, multerMiddleware | yes |
-| GET | `/organization/companies/:id/documents/:documentId/file` | `organization.company.manage` | account type hr | yes |
+| POST | `/organization/companies` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id` | `organization.company.manage` |  | yes |
+| PATCH | `/organization/companies/:id/status` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/basic` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/legal` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/legal` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/tax` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/tax` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/documents` | `organization.company.manage` | multerMiddleware | yes |
+| GET | `/organization/companies/:id/documents/:documentId/file` | `organization.company.manage` |  | yes |
 | GET | `/organization/ifsc/:ifsc` | any of `organization.company.manage`, `employee.create` |  | yes |
 | GET | `/organization/banks` | any of `organization.company.manage`, `employee.create` |  | - |
 | GET | `/organization/pincode/:pin` | Any signed-in user |  | yes |
 | GET | `/organization/pincode/:pin/localities` | Any signed-in user |  | yes |
-| GET | `/organization/companies/:id/bank-accounts` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/bank-accounts/:accountId` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/withdraw` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/close` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/approve` | `organization.company.approve` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/reject` | `organization.company.approve` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/verify` | `organization.company.approve` | account type hr | yes |
-| GET | `/organization/companies/:id/portals` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/portals` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/signatories` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/signatories` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/reveal` | `organization.company.manage` + `dsc.secret.read` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/clear-download-key` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/issue` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/cancel-issue` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/accept-return` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/contact` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/settings` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/documents` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/documents/:documentId` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/documents/:documentId/review` | `organization.company.manage` | account type hr | yes |
-| DELETE | `/organization/companies/:id/documents/:documentId` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/audit` | `organization.company.manage` | account type hr | yes |
+| GET | `/organization/companies/:id/bank-accounts` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/bank-accounts/:accountId` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/withdraw` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/close` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/approve` | `organization.company.approve` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/reject` | `organization.company.approve` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/verify` | `organization.company.approve` |  | yes |
+| GET | `/organization/companies/:id/portals` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/portals` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/signatories` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/signatories` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/reveal` | `organization.company.manage` + `dsc.secret.read` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/clear-download-key` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/issue` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/cancel-issue` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/accept-return` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/contact` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/settings` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/documents` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/documents/:documentId` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/documents/:documentId/review` | `organization.company.manage` |  | yes |
+| DELETE | `/organization/companies/:id/documents/:documentId` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/audit` | `organization.company.manage` |  | yes |
 | POST | `/organization/business-units` | `organization.business_unit.manage` |  | yes |
 | GET | `/organization/business-units` | `organization.business_unit.manage` |  | yes |
 | GET | `/organization/business-units/:id` | `organization.business_unit.manage` |  | - |

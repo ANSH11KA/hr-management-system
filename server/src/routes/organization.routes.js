@@ -12,7 +12,7 @@ import * as designation from "../modules/organization/controllers/designation.js
 import * as jobLevel from "../modules/organization/controllers/jobLevel.js";
 import * as location from "../modules/organization/controllers/location.js";
 import * as employeeTransfer from "../modules/organization/controllers/employeeTransfer.js";
-import { hrOnly, manageCompany, approveCompany, companyDocumentUpload, manageTransfers } from "./shared.js";
+import { manageCompany, approveCompany, companyDocumentUpload, manageTransfers } from "./shared.js";
 
 const r = Router();
 
@@ -24,7 +24,6 @@ const r = Router();
 r.post(
   "/organization/companies",
   protect,
-  hrOnly,
   manageCompany,
   organization.createCompany
 );
@@ -32,7 +31,6 @@ r.post(
 r.get(
   "/organization/companies",
   protect,
-  hrOnly,
   manageCompany,
   organization.listCompanies
 );
@@ -40,7 +38,6 @@ r.get(
 r.get(
   "/organization/companies/:id",
   protect,
-  hrOnly,
   manageCompany,
   organization.getCompany
 );
@@ -48,7 +45,6 @@ r.get(
 r.put(
   "/organization/companies/:id",
   protect,
-  hrOnly,
   manageCompany,
   organization.updateCompany
 );
@@ -56,7 +52,6 @@ r.put(
 r.patch(
   "/organization/companies/:id/status",
   protect,
-  hrOnly,
   manageCompany,
   organization.updateCompanyStatus
 );
@@ -69,7 +64,6 @@ r.patch(
 r.put(
   "/organization/companies/:id/basic",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.saveBasic
 );
@@ -77,7 +71,6 @@ r.put(
 r.get(
   "/organization/companies/:id/legal",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.getLegal
 );
@@ -85,7 +78,6 @@ r.get(
 r.put(
   "/organization/companies/:id/legal",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.saveLegal
 );
@@ -93,7 +85,6 @@ r.put(
 r.get(
   "/organization/companies/:id/tax",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.getTax
 );
@@ -101,7 +92,6 @@ r.get(
 r.put(
   "/organization/companies/:id/tax",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.saveTax
 );
@@ -110,7 +100,6 @@ r.put(
 r.post(
   "/organization/companies/:id/documents",
   protect,
-  hrOnly,
   manageCompany,
   companyDocumentUpload,
   companyProfile.uploadDocument
@@ -119,7 +108,6 @@ r.post(
 r.get(
   "/organization/companies/:id/documents/:documentId/file",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.downloadDocument
 );
@@ -144,12 +132,11 @@ r.get(
 r.get("/organization/pincode/:pin", protect, companyProfile.pincodeLookup);
 r.get("/organization/pincode/:pin/localities", protect, companyProfile.pincodeLocalities);
 
-r.get("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.getBankAccounts);
-r.post("/organization/companies/:id/bank-accounts", protect, hrOnly, manageCompany, companyProfile.createBankAccount);
+r.get("/organization/companies/:id/bank-accounts", protect, manageCompany, companyProfile.getBankAccounts);
+r.post("/organization/companies/:id/bank-accounts", protect, manageCompany, companyProfile.createBankAccount);
 r.put(
   "/organization/companies/:id/bank-accounts/:accountId",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.updateBankAccount
 );
@@ -157,7 +144,6 @@ r.put(
 r.post(
   "/organization/companies/:id/bank-accounts/:accountId/withdraw",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.withdrawBankRequest
 );
@@ -166,54 +152,49 @@ r.post(
 r.post(
   "/organization/companies/:id/bank-accounts/:accountId/close",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.closeBankAccount
 );
 r.post(
   "/organization/companies/:id/bank-accounts/:accountId/approve",
   protect,
-  hrOnly,
   approveCompany,
   companyProfile.approveBankAccount
 );
 r.post(
   "/organization/companies/:id/bank-accounts/:accountId/reject",
   protect,
-  hrOnly,
   approveCompany,
   companyProfile.rejectBankAccount
 );
 r.post(
   "/organization/companies/:id/bank-accounts/:accountId/verify",
   protect,
-  hrOnly,
   approveCompany,
   companyProfile.verifyBankAccount
 );
 
 // 05 Portal credentials (no passwords). Every GET is audit-logged.
-r.get("/organization/companies/:id/portals", protect, hrOnly, manageCompany, companyProfile.getPortals);
-r.put("/organization/companies/:id/portals", protect, hrOnly, manageCompany, companyProfile.savePortals);
+r.get("/organization/companies/:id/portals", protect, manageCompany, companyProfile.getPortals);
+r.put("/organization/companies/:id/portals", protect, manageCompany, companyProfile.savePortals);
 
 // 06 Signatories, 07 Contact, 09 Settings.
-r.get("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.getSignatories);
-r.put("/organization/companies/:id/signatories", protect, hrOnly, manageCompany, companyProfile.saveSignatories);
+r.get("/organization/companies/:id/signatories", protect, manageCompany, companyProfile.getSignatories);
+r.put("/organization/companies/:id/signatories", protect, manageCompany, companyProfile.saveSignatories);
 // DSC secrets: dsc.secret.read (nobody by default; grantPermission.js) and
 // the user's password again; every reveal is audited.
 r.post(
   "/organization/companies/:id/dscs/:dscId/reveal",
   protect,
-  hrOnly,
   manageCompany,
   requirePermission("dsc.secret.read"),
   companyProfile.revealDscSecret
 );
-r.post("/organization/companies/:id/dscs/:dscId/clear-download-key", protect, hrOnly, manageCompany, companyProfile.clearDscDownloadKey);
+r.post("/organization/companies/:id/dscs/:dscId/clear-download-key", protect, manageCompany, companyProfile.clearDscDownloadKey);
 // DSC custody: HR issues, cancels a pending issue, accepts a return.
-r.post("/organization/companies/:id/dscs/:dscId/issue", protect, hrOnly, manageCompany, companyProfile.issueDsc);
-r.post("/organization/companies/:id/dscs/:dscId/cancel-issue", protect, hrOnly, manageCompany, companyProfile.cancelDscIssue);
-r.post("/organization/companies/:id/dscs/:dscId/accept-return", protect, hrOnly, manageCompany, companyProfile.acceptDscReturn);
+r.post("/organization/companies/:id/dscs/:dscId/issue", protect, manageCompany, companyProfile.issueDsc);
+r.post("/organization/companies/:id/dscs/:dscId/cancel-issue", protect, manageCompany, companyProfile.cancelDscIssue);
+r.post("/organization/companies/:id/dscs/:dscId/accept-return", protect, manageCompany, companyProfile.acceptDscReturn);
 // My DSCs: the employee accepts or declines an issue, and returns a DSC.
 // Organisation master data: each area has its own permission (HR holds all
 // five by default), so a custom role can be given one of them.
@@ -227,35 +208,32 @@ r.get("/dscs/me", protect, ownDscs, requireEmployeeProfile, companyProfile.myDsc
 r.post("/dscs/:dscId/accept", protect, ownDscs, requireEmployeeProfile, companyProfile.acceptMyDsc);
 r.post("/dscs/:dscId/decline", protect, ownDscs, requireEmployeeProfile, companyProfile.declineMyDsc);
 r.post("/dscs/:dscId/return", protect, ownDscs, requireEmployeeProfile, companyProfile.returnMyDsc);
-r.put("/organization/companies/:id/contact", protect, hrOnly, manageCompany, companyProfile.saveContact);
-r.put("/organization/companies/:id/settings", protect, hrOnly, manageCompany, companyProfile.saveSettings);
+r.put("/organization/companies/:id/contact", protect, manageCompany, companyProfile.saveContact);
+r.put("/organization/companies/:id/settings", protect, manageCompany, companyProfile.saveSettings);
 
 // 08 Documents (upload and file download are above).
-r.get("/organization/companies/:id/documents", protect, hrOnly, manageCompany, companyProfile.getDocuments);
+r.get("/organization/companies/:id/documents", protect, manageCompany, companyProfile.getDocuments);
 r.put(
   "/organization/companies/:id/documents/:documentId",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.updateDocument
 );
 r.post(
   "/organization/companies/:id/documents/:documentId/review",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.reviewDocument
 );
 r.delete(
   "/organization/companies/:id/documents/:documentId",
   protect,
-  hrOnly,
   manageCompany,
   companyProfile.deleteDocument
 );
 
 // Audit log.
-r.get("/organization/companies/:id/audit", protect, hrOnly, manageCompany, companyProfile.getAuditLog);
+r.get("/organization/companies/:id/audit", protect, manageCompany, companyProfile.getAuditLog);
 // =====================================
 // ORGANIZATION — BUSINESS UNIT MANAGEMENT
 // HR ONLY

@@ -10,83 +10,14 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
-import { accessLabel, userRoles } from "../utils/accountRoles";
+import { accessLabel } from "../utils/accountRoles";
+import { ACCOUNT_PATHS, menuLinks } from "../utils/menu";
 import api from "../api";
 import { AnnouncementStrip } from "../components/layout/AnnouncementStrip";
 
-// Menu entries: [path, label, required permissions (any one), group].
-// Who sees an entry is unchanged from the old flat menu: the user's roles
-// pick the lists (HR before Manager before Employee for the same path) and
-// the user must hold one of its permissions. The group only decides where
-// it shows: as a tab inside a side-menu item, or in the user block ("me").
-const adminLinks = [
-  ["/", "Dashboard", ["dashboard.read"], "dashboard"],
-  ["/employees", "Employees", ["employee.read"], "employees"],
-  ["/organization/company", "Company Profile", ["organization.company.manage"], "organisation"],
-  ["/organization/business-units", "Business Units", ["organization.business_unit.manage"], "organisation"],
-  ["/organization/departments", "Departments", ["organization.department.manage"], "organisation"],
-  ["/organization/job-levels", "Job Levels", ["organization.job_level.manage"], "organisation"],
-  ["/organization/designations", "Designations", ["organization.designation.manage"], "organisation"],
-  ["/organization/locations", "Locations", ["organization.location.manage"], "organisation"],
-  ["/organization/transfers", "Employee Transfers", ["organization.transfer.manage"], "employees"],
-  ["/tasks", "All Tasks", ["task.read"], "work"],
-  ["/attendance", "Attendance", ["attendance.org.read"], "attendance"],
-  ["/attendance/report", "Attendance Report", ["attendance.org.read"], "attendance"],
-  ["/reports", "Daily Reports", ["dar.review"], "work"],
-  ["/leaves", "Leave Requests", ["leave.org.read", "leave.review"], "leave"],
-  ["/leave-balances", "Leave Balances", ["leave.org.read"], "leave"],
-  ["/leave-report", "Leave Report", ["leave.org.read"], "leave"],
-  ["/leave-policy", "Leave Policy", ["leave.policy.manage"], "leave"],
-  ["/holidays", "Holidays", ["holiday.manage", "holiday.read"], "attendance"],
-  ["/shifts", "Shifts", ["shift.manage"], "attendance"],
-  ["/payroll", "Payroll", ["payroll.manage", "payroll.approve", "salary.read", "salary.manage"], "pay"],
-  ["/announcements", "Announcements", ["announcement.manage"], "updates"],
-  ["/policies", "Company Policies", ["policy.manage"], "updates"],
-  ["/performance", "Performance Reviews", ["performance.hr.manage", "performance.review.finalise"], "performance"],
-  ["/hr-performance", "Monthly Ratings", ["performance.hr.manage"], "performance"],
-  ["/access/roles", "Roles", ["role.read"], "access"],
-  ["/access/users", "User Access", ["user.access.manage"], "access"],
-  ["/access/audit", "Access Audit", ["role.read"], "access"],
-];
-
-const managerLinks = [
-  ["/", "Dashboard", ["dashboard.read"], "dashboard"],
-  ["/tasks", "Team Tasks", ["task_assignment.read"], "work"],
-  ["/attendance", "Team Attendance", ["attendance.team.read"], "attendance"],
-  ["/attendance/report", "Team Attendance Report", ["attendance.team.read"], "attendance"],
-  ["/reports", "Review Daily Reports", ["dar.team.read", "dar.review"], "work"],
-  ["/leaves", "Team Leave Requests", ["leave.team.read", "leave.review"], "leave"],
-  ["/leave-balances", "Leave Balances", ["leave.team.read", "leave.own.read"], "leave"],
-  ["/leave-report", "Team Leave Report", ["leave.team.read"], "leave"],
-  ["/holidays", "Holidays", ["holiday.read"], "attendance"],
-  // Added 2026-12-09 (user's decision): managers' own salary and payslips.
-  ["/my-payroll", "My Salary", ["payroll.own.read"], "pay"],
-  ["/my-payslips", "My Payslips", ["payslip.own.read"], "pay"],
-  ["/my-announcements", "Announcements", ["announcement.read"], "updates"],
-  ["/company-policies", "Company Policies", ["policy.read"], "updates"],
-  ["/performance", "Performance Reviews", ["performance.team.read", "performance.own.read", "performance.review.finalise"], "performance"],
-  ["/manager-performance", "Earlier Daily Ratings", ["performance.team.read"], "performance"],
-  ["/my-dscs", "My DSCs", ["dsc.own.manage"], "me"],
-  ["/profile", "Profile", ["employee.profile.read"], "me"],
-];
-
-const empLinks = [
-  ["/", "Dashboard", ["dashboard.read"], "dashboard"],
-  ["/tasks", "My Tasks", ["task_assignment.read"], "work"],
-  ["/attendance", "My Attendance", ["attendance.own.read"], "attendance"],
-  ["/reports", "My Reports", ["dar.own.read"], "work"],
-  ["/leaves", "My Leaves", ["leave.own.read"], "leave"],
-  ["/leave-balances", "My Leave Balance", ["leave.own.read"], "leave"],
-  ["/holidays", "Holidays", ["holiday.read"], "attendance"],
-  ["/my-payroll", "My Salary", ["payroll.own.read"], "pay"],
-  ["/my-payslips", "My Payslips", ["payslip.own.read"], "pay"],
-  ["/profile", "Profile", ["employee.profile.read"], "me"],
-  ["/my-announcements", "Announcements", ["announcement.read"], "updates"],
-  ["/company-policies", "Company Policies", ["policy.read"], "updates"],
-  ["/performance", "My Performance", ["performance.own.read", "performance.review.finalise"], "performance"],
-  ["/my-performance", "Earlier Ratings", ["performance.own.read"], "performance"],
-  ["/my-dscs", "My DSCs", ["dsc.own.manage"], "me"],
-];
+// Menu entries come from utils/menu.js (permissions only): [path, label,
+// group]. The group decides where an entry shows: as a tab inside a
+// side-menu item, or in the user block ("me").
 
 // Side-menu items, in this order (at most 10). Each shows when the user has
 // at least one of its entries; it opens the first one, the rest are tabs.
@@ -163,7 +94,7 @@ function UserBlock({ user, items, onLogout }) {
           <p className="truncate px-2.5 pb-1 pt-1.5 text-label text-ink-muted">{user.email}</p>
           {items.map(([to, label]) => (
             <Link key={to} to={to} role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
-              {to === "/profile" ? <User size={14} aria-hidden="true" /> : to === "/change-password" ? <LockKeyhole size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}{label}
+              {to === "/profile" ? <User size={14} aria-hidden="true" /> : to === "/change-password" ? <LockKeyhole size={14} aria-hidden="true" /> : to === "/my-payroll" || to === "/my-payslips" ? <Wallet size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}{label}
             </Link>
           ))}
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onLogout(); }} className={`${itemClass} text-error`}>
@@ -343,34 +274,7 @@ export default function Layout() {
 
   if (!user) return null;
 
-const assignedRoles = userRoles(user);
-
-// HR takes priority over Manager, and Manager over Employee
-// when the same route exists in multiple navigation lists.
-const roleNavigation = [
-  ...(assignedRoles.includes("hr") ? adminLinks : []),
-  ...(assignedRoles.includes("manager") ? managerLinks : []),
-  ...(assignedRoles.includes("employee") ? empLinks : []),
-];
-
-const userPermissions = Array.isArray(user.permissions)
-  ? user.permissions
-  : [];
-
-const seenPaths = new Set();
-
-const links = roleNavigation.filter(([path, , requiredPermissions]) => {
-  if (seenPaths.has(path)) return false;
-
-  const hasPermission = requiredPermissions.some((permission) =>
-    userPermissions.includes(permission)
-  );
-
-  if (!hasPermission) return false;
-
-  seenPaths.add(path);
-  return true;
-});
+  const links = menuLinks(user);
 
   const handleLogout = () => {
     if (window.confirm("Log out of HRMS?")) {
@@ -384,12 +288,12 @@ const links = roleNavigation.filter(([path, , requiredPermissions]) => {
   // Side-menu items: the groups the user has at least one entry in; Profile
   // and My DSCs live in the user block.
   const menu = GROUPS
-    .map(([key, label, Icon]) => ({ key, label, Icon, tabs: links.filter((link) => link[3] === key) }))
+    .map(([key, label, Icon]) => ({ key, label, Icon, tabs: links.filter((link) => link[2] === key) }))
     .filter((group) => group.tabs.length > 0);
   // Change password: every signed-in user, so not from the permission-based links.
-  const meItems = [...["/profile", "/my-dscs"].map((path) => links.find((link) => link[0] === path && link[3] === "me")).filter(Boolean), ["/change-password", "Change password"]];
+  const meItems = [...ACCOUNT_PATHS.map((path) => links.find((link) => link[0] === path && link[2] === "me")).filter(Boolean), ["/change-password", "Change password"]];
   const current = entryFor(links, pathname);
-  const activeGroup = current ? menu.find((group) => group.key === current[3]) : null;
+  const activeGroup = current ? menu.find((group) => group.key === current[2]) : null;
   const tabs = activeGroup?.tabs.length > 1 ? activeGroup.tabs : [];
   const announcementsPage = links.find(([path]) => path === "/my-announcements" || path === "/announcements")?.[0];
 

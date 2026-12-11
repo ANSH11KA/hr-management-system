@@ -2048,7 +2048,6 @@
   "path": "/organization/companies",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/organization.js#createCompany"
   ]
@@ -2058,7 +2057,6 @@
   "path": "/organization/companies",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/organization.js#listCompanies"
   ]
@@ -2068,7 +2066,6 @@
   "path": "/organization/companies/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/organization.js#getCompany"
   ]
@@ -2078,7 +2075,6 @@
   "path": "/organization/companies/:id",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/organization.js#updateCompany"
   ]
@@ -2088,7 +2084,6 @@
   "path": "/organization/companies/:id/status",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/organization.js#updateCompanyStatus"
   ]
@@ -2098,7 +2093,6 @@
   "path": "/organization/companies/:id/basic",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#saveBasic"
   ]
@@ -2108,7 +2102,6 @@
   "path": "/organization/companies/:id/legal",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#getLegal"
   ]
@@ -2118,7 +2111,6 @@
   "path": "/organization/companies/:id/legal",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#saveLegal"
   ]
@@ -2128,7 +2120,6 @@
   "path": "/organization/companies/:id/tax",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#getTax"
   ]
@@ -2138,7 +2129,6 @@
   "path": "/organization/companies/:id/tax",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#saveTax"
   ]
@@ -2148,7 +2138,6 @@
   "path": "/organization/companies/:id/documents",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "multerMiddleware",
    "modules/organization/controllers/companyProfile.js#uploadDocument"
@@ -2159,7 +2148,6 @@
   "path": "/organization/companies/:id/documents/:documentId/file",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#downloadDocument"
   ]
@@ -2203,7 +2191,6 @@
   "path": "/organization/companies/:id/bank-accounts",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#getBankAccounts"
   ]
@@ -2213,7 +2200,6 @@
   "path": "/organization/companies/:id/bank-accounts",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#createBankAccount"
   ]
@@ -2223,7 +2209,6 @@
   "path": "/organization/companies/:id/bank-accounts/:accountId",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#updateBankAccount"
   ]
@@ -2233,7 +2218,6 @@
   "path": "/organization/companies/:id/bank-accounts/:accountId/withdraw",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#withdrawBankRequest"
   ]
@@ -2243,7 +2227,6 @@
   "path": "/organization/companies/:id/bank-accounts/:accountId/close",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#closeBankAccount"
   ]
@@ -2253,7 +2236,6 @@
   "path": "/organization/companies/:id/bank-accounts/:accountId/approve",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.approve)",
    "modules/organization/controllers/companyProfile.js#approveBankAccount"
   ]
@@ -2263,7 +2245,6 @@
   "path": "/organization/companies/:id/bank-accounts/:accountId/reject",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.approve)",
    "modules/organization/controllers/companyProfile.js#rejectBankAccount"
   ]
@@ -2273,7 +2254,6 @@
   "path": "/organization/companies/:id/bank-accounts/:accountId/verify",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.approve)",
    "modules/organization/controllers/companyProfile.js#verifyBankAccount"
   ]
@@ -2283,7 +2263,6 @@
   "path": "/organization/companies/:id/portals",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#getPortals"
   ]
@@ -2293,7 +2272,6 @@
   "path": "/organization/companies/:id/portals",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#savePortals"
   ]
@@ -2303,7 +2281,6 @@
   "path": "/organization/companies/:id/signatories",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#getSignatories"
   ]
@@ -2313,7 +2290,6 @@
   "path": "/organization/companies/:id/signatories",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#saveSignatories"
   ]
@@ -2323,7 +2299,6 @@
   "path": "/organization/companies/:id/dscs/:dscId/reveal",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "requirePermission(dsc.secret.read)",
    "modules/organization/controllers/companyProfile.js#revealDscSecret"
@@ -2334,7 +2309,6 @@
   "path": "/organization/companies/:id/dscs/:dscId/clear-download-key",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#clearDscDownloadKey"
   ]
@@ -2344,7 +2318,6 @@
   "path": "/organization/companies/:id/dscs/:dscId/issue",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#issueDsc"
   ]
@@ -2354,7 +2327,6 @@
   "path": "/organization/companies/:id/dscs/:dscId/cancel-issue",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#cancelDscIssue"
   ]
@@ -2364,7 +2336,6 @@
   "path": "/organization/companies/:id/dscs/:dscId/accept-return",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#acceptDscReturn"
   ]
@@ -2414,7 +2385,6 @@
   "path": "/organization/companies/:id/contact",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#saveContact"
   ]
@@ -2424,7 +2394,6 @@
   "path": "/organization/companies/:id/settings",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#saveSettings"
   ]
@@ -2434,7 +2403,6 @@
   "path": "/organization/companies/:id/documents",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#getDocuments"
   ]
@@ -2444,7 +2412,6 @@
   "path": "/organization/companies/:id/documents/:documentId",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#updateDocument"
   ]
@@ -2454,7 +2421,6 @@
   "path": "/organization/companies/:id/documents/:documentId/review",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#reviewDocument"
   ]
@@ -2464,7 +2430,6 @@
   "path": "/organization/companies/:id/documents/:documentId",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#deleteDocument"
   ]
@@ -2474,7 +2439,6 @@
   "path": "/organization/companies/:id/audit",
   "chain": [
    "middleware/auth.js#protect",
-   "authorize(hr)",
    "requirePermission(organization.company.manage)",
    "modules/organization/controllers/companyProfile.js#getAuditLog"
   ]
