@@ -137,9 +137,9 @@ export default function ForgotPassword() {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 autoFocus
-                maxLength={6}
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                // Digits only, first 6 (a pasted "246 810" or "Code: 246810" works too).
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 aria-invalid={errors.code ? "true" : undefined}
                 aria-describedby={errors.code ? "reset-code-error" : undefined}
                 className="field-control h-10 w-40 font-mono tracking-[0.3em]"
