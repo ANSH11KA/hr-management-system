@@ -99,7 +99,12 @@ guide, employee guide.
 
 In exact order, each production command dry run first:
 
-1. backup
+1. backup: **a fresh production backup right before the real deploy**
+   (you, in your own PowerShell, from `server/`):
+   `npm run prod -- src/scripts/backupDatabase.js`, type `hrms` when asked.
+   It reads only and writes `C:\hrms-backups\hrms-<yyyy-mm-dd-hhmm>`. The
+   backup of 2026-12-11 17:32 (`hrms-2026-12-11-1732`) was only for the
+   restore drill; don't deploy on it
 2. environment variables for Render and Vercel (names only, no values)
 3. new production keys, including a new `JWT_SECRET`: generate 32
    random bytes in your own PowerShell and set it on Render (the old
@@ -113,7 +118,20 @@ In exact order, each production command dry run first:
    until it runs, HR and managers can't assign tasks to others, because
    the code checks `task_assignment.assign`, which only `init:permissions`
    adds to their roles (2026-12-11). Then the rest, including the notes
-   below. `init:permissions` on production, dry run first (Day 7 adds
+   below. The order rehearsed on a copy of production (2026-12-11), each
+   `npm run prod -- <script> --dry-run` first, then without it:
+   1. `src/scripts/initializePermissions.js`: hr 79 (+3), manager 44 (+4),
+      employee 30 (+1); 86 permissions
+   2. `src/scripts/linkDefaultRoles.js`: 0 to link
+   3. `src/scripts/migrateAadhaarLast4.js`: **2 employees still have the
+      full Aadhaar number** on production; it keeps the last 4 digits
+   4. `src/scripts/migrateHolidays.js`: drops the old index
+      `unique_holiday_date`; every holiday already has a company
+   5. `src/scripts/migrateTaskStepsToWorkEntries.js`: 5 steps on 2 tasks
+      become 5 breakdowns
+   6. `src/scripts/migrateWorkEntryStatus.js`: 0 to change (the steps
+      converted in 5 already have a status)
+   A second run of each changed nothing. `init:permissions` on production, dry run first (Day 7 adds
    `payroll.own.read` to the manager default role: managers get "My
    Salary"; the dry run should show hr 76, manager 41, employee 29)
    - with the work breakdown (docs/WORK_BREAKDOWN.md): the dry run of
@@ -164,7 +182,33 @@ In exact order, each production command dry run first:
    error (never the code)
 10. CORS and API base URL checks
 11. post-deploy verification
-12. rollback steps
+12. rollback steps (rehearsed 2026-12-11 on a local copy of production,
+    `hrms_restore_drill`):
+    - **Code only** (the usual case: something on the new pages is wrong,
+      the data is fine). About 5 minutes, no data lost.
+      - Render: the API service, **Events** (or Deploys), the last deploy
+        before this one, **Rollback** (or "Redeploy" of that commit).
+      - Vercel: the project, **Deployments**, the last production
+        deployment before this one, **⋯ → Promote to Production** (Instant
+        Rollback).
+      - What the older code meets in the database: the extra permissions
+        that `init:permissions` added (`task_assignment.assign`,
+        `work_breakdown.*`) are unknown to it, so **copying or editing a
+        role on the Roles page fails** with "unknown permission" until the
+        new code is back; everything else works. Work breakdowns, cleared
+        Aadhaar numbers and the dropped holiday index don't trouble it.
+    - **Data too** (only if a migration went wrong). Everything entered
+      after the backup is lost, so take this only with the company's
+      agreement. About 15 minutes in all; the restore itself took 4.6
+      seconds for production's size (59 collections, 338 documents) in
+      the drill.
+      1. Roll the code back as above first, so nothing writes meanwhile.
+      2. In your own PowerShell (never in chat or a file), with the
+         production connection string from Atlas typed in place of
+         `<connection string>` and the folder of step 1's backup:
+         `mongorestore --uri "<connection string>" --nsInclude "hrms.*" --drop C:\hrms-backups\hrms-<yyyy-mm-dd-hhmm>`
+         (`--drop` replaces each collection with the backup's copy).
+      3. Sign in on the live site and check the main lists.
 
 ## Handover to the company
 
