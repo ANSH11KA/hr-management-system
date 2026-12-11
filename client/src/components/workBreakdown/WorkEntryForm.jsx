@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { employeeName, formatMinutes, hasTimes, isDone, minutesBetween, todayIST } from "./workBreakdownUtils";
 
@@ -11,6 +11,7 @@ import { employeeName, formatMinutes, hasTimes, isDone, minutesBetween, todayIST
 //   onSubmit(fields) -> "" on success, or the error message
 export default function WorkEntryForm({ initial, fixedDate, dueDate, within, people = [], helpRequests = [], submitLabel, onSubmit, onCancel }) {
   const canPlan = !fixedDate;
+  const uid = useId();
   const [form, setForm] = useState(() => ({
     status: canPlan ? (initial ? (isDone(initial) ? "done" : "todo") : "todo") : "done",
     text: initial?.text || "",
@@ -83,8 +84,9 @@ export default function WorkEntryForm({ initial, fixedDate, dueDate, within, peo
       )}
 
       <div>
-        <label className="mb-1 block text-label font-semibold text-ink-label">Task breakdown</label>
+        <label htmlFor={`${uid}-text`} className="mb-1 block text-label font-semibold text-ink-label">Task breakdown</label>
         <textarea
+          id={`${uid}-text`}
           value={form.text}
           onChange={set("text")}
           placeholder={done ? "Which part of the task did you do?" : "Which part of the task will you do?"}
@@ -98,20 +100,20 @@ export default function WorkEntryForm({ initial, fixedDate, dueDate, within, peo
 
       <div className="flex flex-wrap items-end gap-2.5">
         <div>
-          <label className="mb-1 block text-label font-semibold text-ink-label">Date</label>
+          <label htmlFor={`${uid}-date`} className="mb-1 block text-label font-semibold text-ink-label">Date</label>
           {fixedDate ? (
             <p className="flex h-8 items-center text-ui text-ink-muted">{fixedDate} (report date)</p>
           ) : (
-            <input type="date" value={form.date} max={done ? todayIST() : undefined} onChange={set("date")} className="w-[150px]" />
+            <input id={`${uid}-date`} type="date" value={form.date} max={done ? todayIST() : undefined} onChange={set("date")} className="w-[150px]" />
           )}
         </div>
         <div>
-          <label className="mb-1 block text-label font-semibold text-ink-label">Start{done ? "" : " (optional)"}</label>
-          <input type="time" value={form.startTime} onChange={set("startTime")} className="w-[120px]" />
+          <label htmlFor={`${uid}-start`} className="mb-1 block text-label font-semibold text-ink-label">Start{done ? "" : " (optional)"}</label>
+          <input id={`${uid}-start`} type="time" value={form.startTime} onChange={set("startTime")} className="w-[120px]" />
         </div>
         <div>
-          <label className="mb-1 block text-label font-semibold text-ink-label">End{done ? "" : " (optional)"}</label>
-          <input type="time" value={form.endTime} onChange={set("endTime")} className="w-[120px]" />
+          <label htmlFor={`${uid}-end`} className="mb-1 block text-label font-semibold text-ink-label">End{done ? "" : " (optional)"}</label>
+          <input id={`${uid}-end`} type="time" value={form.endTime} onChange={set("endTime")} className="w-[120px]" />
         </div>
         <p className="flex h-8 items-center text-label text-ink-muted">
           {minutes > 0 ? `Duration ${formatMinutes(minutes)}` : ""}

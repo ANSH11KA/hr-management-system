@@ -123,6 +123,14 @@ In exact order, each production command dry run first:
      so run it after this deploy. It prints counts and ids only; skipped
      steps stay visible under "Earlier steps"; running it again only adds
      steps not converted yet
+   - then the breakdown plans (docs/WORK_BREAKDOWN.md, "Plans"):
+     `npm run prod -- src/scripts/migrateWorkEntryStatus.js --dry-run`,
+     and if the counts look right the same without `--dry-run`. It marks
+     every breakdown without a status as Done (doneAt = its last change,
+     doneBy = who added it) and gives it position 0; it prints counts only
+     and running it again changes nothing. Run it after
+     `migrateTaskStepsToWorkEntries.js`, so the steps it converts get a
+     status too
 6. second HR account
 7. permission grants
 8. cron jobs

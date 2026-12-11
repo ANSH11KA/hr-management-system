@@ -57,6 +57,12 @@ On a task, a breakdown is a plan as well as a record: the employee lays out what
 8. Who: unchanged. Ticking is a change, so only on breakdowns one added (owner or helper); the manager and HR read and remark.
 9. Completing a task lists its breakdowns still To do in the confirmation; it doesn't block.
 
+Also:
+- A breakdown can be ticked Done while breakdowns under it are still To do; its row then shows the tick and a badge such as "0 of 1 done" for the ones under it.
+- A To do dated in the past looks like any other To do ("To do · date · no time set"); it isn't marked late.
+- Breakdown minutes are counted only on the task card, the breakdown header and the daily report line. The home dashboard and the reports don't read them.
+- Keyboard: the tick box (Space), the To do / Done choice (arrow keys) and Move up / Move down (Enter) work without a mouse.
+
 ## API
 
 Routes in `server/src/routes/workBreakdown.routes.js`, handlers in `work-breakdown/controllers/workEntries.js`.

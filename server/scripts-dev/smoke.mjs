@@ -1624,7 +1624,7 @@ await check("Work breakdown", "deleting an entry with sub-entries needs confirma
 // Plans (docs/WORK_BREAKDOWN.md, "Plans"): To do / Done on a task.
 await check("Work breakdown", "plans: To do without times, also after the due date (warning); totals count done and planned apart", async () => {
   const first = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Draft the agenda", date: TODAY });
-  const second = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Book the room", date: TODAY });
+  const second = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Book the room", date: addDays(TODAY, 2) }); // future, no times
   const late = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Follow up", date: addDays(D(5), 3), startTime: "10:00", endTime: "11:00" });
   const doneOne = await wbAdd(emp2.token, { task: wbTask, status: "done", text: "Called the client", date: WB_DAY, startTime: "09:00", endTime: "09:30" });
   const planThatDay = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Planned that day", date: WB_DAY });
@@ -1635,6 +1635,7 @@ await check("Work breakdown", "plans: To do without times, also after the due da
   return {
     pass:
       first.status === 201 && first.data?.entry?.status === "todo" && first.data?.entry?.startTime === null &&
+      second.status === 201 && second.data?.entry?.date === addDays(TODAY, 2) && second.data?.entry?.startTime === null &&
       late.status === 201 && /after the task's due date/.test((late.data?.warnings || []).join(" ")) &&
       doneOne.status === 201 && planThatDay.status === 201 &&
       sum?.allCount === 5 && sum?.doneCount === 1 && sum?.doneMinutes === 30 && sum?.plannedMinutes === 60,
@@ -1644,6 +1645,8 @@ await check("Work breakdown", "plans: To do without times, also after the due da
 await check("Work breakdown", "plans: ticking Done needs times and no future; only who added it ticks it; moving reorders plans without a time", async () => {
   const noTimes = await call("PATCH", `/work-entries/${wb.first}`, emp2.token, { status: "done" });
   const future = await call("PATCH", `/work-entries/${wb.late}`, emp2.token, { status: "done" });
+  const futureNoTimes = await call("PATCH", `/work-entries/${wb.second}`, emp2.token, { status: "done" });
+  const futureWithTimes = await call("PATCH", `/work-entries/${wb.second}`, emp2.token, { status: "done", startTime: "09:00", endTime: "10:00" });
   const byManager = await call("PATCH", `/work-entries/${wb.first}`, mgr.token, { status: "done", date: WB_DAY, startTime: "11:00", endTime: "11:30" });
   const tick = await call("PATCH", `/work-entries/${wb.first}`, emp2.token, { status: "done", date: WB_DAY, startTime: "11:00", endTime: "11:30" });
   const move = await call("PATCH", `/work-entries/${wb.second}/move`, emp2.token, { direction: "up" });
@@ -1651,20 +1654,28 @@ await check("Work breakdown", "plans: ticking Done needs times and no future; on
   const outsiderMove = await call("PATCH", `/work-entries/${wb.second}/move`, outsider.token, { direction: "down" });
   return {
     pass:
-      noTimes.status === 400 && future.status === 400 && byManager.status === 403 &&
+      noTimes.status === 400 && future.status === 400 && futureNoTimes.status === 400 && futureWithTimes.status === 400 && byManager.status === 403 &&
       tick.status === 200 && tick.data?.entry?.status === "done" && Boolean(tick.data?.entry?.doneAt) && tick.data?.entry?.doneBy?.name &&
       move.status === 400 /* the only untimed plan left on that date */ && moveTimed.status === 400 && outsiderMove.status === 404,
-    detail: `noTimes=${noTimes.status} future=${future.status} mgr=${byManager.status} tick=${tick.status} move=${move.status} timed=${moveTimed.status} outsider=${outsiderMove.status}`,
+    detail: `noTimes=${noTimes.status} future=${future.status}/${futureNoTimes.status}/${futureWithTimes.status} mgr=${byManager.status} tick=${tick.status} move=${move.status} timed=${moveTimed.status} outsider=${outsiderMove.status}`,
   };
 });
-await check("Work breakdown", "plans: two plans without a time swap places when one moves up", async () => {
-  const a = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step A", date: TODAY });
-  const b = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step B", date: TODAY });
-  const move = await call("PATCH", `/work-entries/${b.data?.entry?._id}/move`, emp2.token, { direction: "up" });
-  const order = ((await wbList(emp2.token, { task: wbTask })).data?.entries || []).filter((e) => e.date === TODAY && !e.startTime).map((e) => e.text);
-  const ia = order.indexOf("Step A");
-  const ib = order.indexOf("Step B");
-  return { pass: move.status === 200 && ib >= 0 && ib < ia, detail: `${move.status} order=${order.join(" > ")}`.slice(0, 160) };
+await check("Work breakdown", "plans: plans without a time move up and down among themselves", async () => {
+  const day = addDays(TODAY, 1);
+  const a = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step A", date: day });
+  const b = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step B", date: day });
+  const c = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step C", date: day });
+  const order = async () => ((await wbList(emp2.token, { task: wbTask })).data?.entries || []).filter((e) => e.date === day).map((e) => e.text.slice(-1)).join("");
+  const start = await order();
+  const up = await call("PATCH", `/work-entries/${c.data?.entry?._id}/move`, emp2.token, { direction: "up" });
+  const afterUp = await order();
+  const down = await call("PATCH", `/work-entries/${a.data?.entry?._id}/move`, emp2.token, { direction: "down" });
+  const afterDown = await order();
+  const lastDown = await call("PATCH", `/work-entries/${b.data?.entry?._id}/move`, emp2.token, { direction: "down" });
+  return {
+    pass: a.status === 201 && start === "ABC" && up.status === 200 && afterUp === "ACB" && down.status === 200 && afterDown === "CAB" && lastDown.status === 400,
+    detail: `${start} up=${up.status} ${afterUp} down=${down.status} ${afterDown} last=${lastDown.status}`,
+  };
 });
 let wbDar;
 let wbLine;
