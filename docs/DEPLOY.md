@@ -76,8 +76,8 @@ intended protection.
 
 ### 4. Merge (you)
 
-Open a pull request from `integration` into `main` on GitHub and merge
-it yourself. Render and Vercel deploy `main`.
+On deploy day, open a pull request from `integration` into `main` on
+GitHub and merge it yourself (decided 2026-12-11). Render and Vercel deploy `main`.
 Good result: both dashboards show the new deploy as live; the Render log
 shows `Database: hrms (expected hrms)` and "API running".
 
@@ -147,7 +147,10 @@ the invite link; they set their own password. Then User Access, give them
 the HR role. Two HR accounts means one can always restore the other's
 access. Details: "Handover to the company" in docs/DAY7_PLAN.md.
 
-### 10. Permission grants (you, with the company's decision)
+### 10. Permission grants (later, not on deploy day)
+
+**Decided 2026-12-11: nobody gets these on day one.** They are granted
+later, to people the company names.
 
 Not given to anyone by default: `payroll.manage`, `payroll.approve`,
 `salary.read`, `salary.manage`, `organization.company.approve`,
@@ -171,9 +174,10 @@ own account's email. Good result: the code arrives within a minute (you
 may ignore it; the password stays as it is). If not, the Render log shows
 "Account message failed" with the SMTP error (never the code).
 
-### 12. Scheduled jobs (you, optional on day one)
+### 12. Scheduled jobs (first week, not on deploy day)
 
-Nothing is scheduled yet. Each is a Render **Cron Job** (same repository
+**Decided 2026-12-11: not on day one. Set them up in the first week,
+before the month-end leave credit.** Nothing is scheduled yet. Each is a Render **Cron Job** (same repository
 and branch, Root Directory `server`, Build Command `npm ci`, the same
 environment variables as the web service), schedules in UTC:
 

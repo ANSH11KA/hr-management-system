@@ -2,7 +2,8 @@
 | Step 10 | Replacing the other browser popups (`window.confirm` / `prompt` / `alert`, about 50 in 25 files) with the app's own dialog | They work and are clear; only the task Update window's "still To do" question was replaced (it lists many lines, which the browser popup showed badly) |
 | Step 10 | Style-only lint errors (unused variables, `set-state-in-effect`, unnecessary escapes, `Date.now` in render; 43 in all) | None changes what a user sees; each fix touches working pages and needs its own test |
 | Step 11 | Polishing older docs (README project structure, backend/frontend-structure.txt, module docs) | Deploy day and handover need only docs/DEPLOY.md and "Handover to the company", which are complete |
-| Step 12 | Scheduling the daily jobs (expiry reminders, missed punch, leave credits) | Optional on day one; HR can run the reminders from Profile; DEPLOY.md step 12 has the settings |
+| Step 12 | Scheduling the daily jobs (expiry reminders, missed punch, leave credits) | Decided 2026-12-11: not on day one. **Set them up in the first week, before the month-end leave credit.** HR can run the reminders from Profile meanwhile; DEPLOY.md step 12 has the settings |
+| Step 10 of DEPLOY.md | Granting the sensitive permissions (pay runs, salaries, DSC secrets, company bank approval, finalising reviews) | Decided 2026-12-11: nobody gets them on day one; granted later to named people |
 # Day 7 plan: integration, testing, security, performance, documentation, deployment readiness
 
 Scope: make the system ready to deploy. Nothing is deployed and production
