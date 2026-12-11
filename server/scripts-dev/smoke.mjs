@@ -33,7 +33,8 @@ import Location from "../src/modules/organization/models/Location.js";
 import Holiday from "../src/modules/attendance/models/Holiday.js";
 import CompanyBankAccount from "../src/modules/organization/models/CompanyBankAccount.js";
 import Permission from "../src/modules/users/models/Permission.js";
-import PasswordAudit from "../src/modules/auth/models/PasswordAudit.js";
+import AccountAudit from "../src/modules/auth/models/AccountAudit.js";
+import { applyEmailChange, loadEmailChange, loadFirstHr } from "../src/modules/users/services/accountAdmin.js";
 import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
@@ -484,7 +485,7 @@ await check("Password", "forgot: the right code sets the password once; older se
   const again = await resetCall({ email: pwaEmail, resetCode: "246810", password: "Another2027!" });
   const oldSession = await call("GET", "/auth/me", pwa.token);
   const signIn = await call("POST", "/auth/login", null, { email: pwaEmail, password: "Harbour2027!" });
-  const audits = await PasswordAudit.find({ user: pwaUser._id }).lean();
+  const audits = await AccountAudit.find({ user: pwaUser._id }).lean();
   return {
     pass:
       weak.status === 400 && Boolean(weak.data?.fields?.password) && ok.status === 200 && again.status === 400 && oldSession.status === 401 && signIn.status === 200 &&
@@ -513,6 +514,43 @@ await check("Password", "forgot: a 6th code request for one email in the window 
   const statuses = [];
   for (let i = 0; i < 6; i += 1) statuses.push((await call("POST", "/auth/password-reset/request", null, { email: `limit.${RUN}@demo.com` })).status);
   return { pass: statuses.slice(0, 5).every((s) => s === 200) && statuses[5] === 429, detail: statuses.join(",") };
+});
+
+// ---------- Account scripts: setUserEmail / createFirstHr (accountAdmin.js) ----------
+// Through the same service code the scripts use (their typed confirmation
+// needs a terminal). The new address is fictional; mail here is log only.
+// pwb's email is put back at the end so the run's clean-up still finds it.
+await check("Account scripts", "set email: dry plan, then the change: old session ends, the new email signs in (any case), the old one doesn't, audited", async () => {
+  const newEmail = `pwb.${RUN}@smoke-mail.in`;
+  const session = await login(pwbEmail, false, "Lantern2027!");
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  try {
+    const plan = await loadEmailChange({ currentEmail: ` ${pwbEmail.toUpperCase()} `, newEmail: newEmail.toUpperCase() });
+    const lines = (plan.lines || []).join("\n");
+    const placeholder = await loadEmailChange({ currentEmail: pwbEmail, newEmail: `pwb2.${RUN}@demo.com` });
+    await applyEmailChange(plan, { database: User.db.name });
+    const old = await call("GET", "/auth/me", session);
+    const viaNew = await call("POST", "/auth/login", null, { email: newEmail.toUpperCase(), password: "Lantern2027!" });
+    const viaOld = await call("POST", "/auth/login", null, { email: pwbEmail, password: "Lantern2027!" });
+    const audit = await AccountAudit.findOne({ user: pwbUser._id, action: "email_changed" }).lean();
+    return {
+      pass:
+        !plan.error && /every current session of this account ends/.test(lines) && /Notice email: +not sent/.test(lines) && /placeholder/.test(placeholder.error || "") &&
+        old.status === 401 && viaNew.status === 200 && viaOld.status === 401 && audit?.oldEmail === pwbEmail && audit?.newEmail === newEmail && audit?.via === "script",
+      detail: `old session=${old.status} new email=${viaNew.status} old email=${viaOld.status} audit=${Boolean(audit)}`,
+    };
+  } finally {
+    await User.updateOne({ _id: pwbUser._id }, { $set: { email: pwbEmail } });
+  }
+});
+await check("Account scripts", "first HR: refused while an active HR exists, and for a placeholder email", async () => {
+  const exists = await loadFirstHr({ email: `first.${RUN}@smoke-mail.in`, name: "First Hr" });
+  const placeholder = await loadFirstHr({ email: `first.${RUN}@demo.com`, name: "First Hr" });
+  const made = await User.exists({ email: `first.${RUN}@smoke-mail.in` });
+  return {
+    pass: /active HR account already exists/.test(exists.error || "") && /placeholder/.test(placeholder.error || "") && !made,
+    detail: `${exists.error} | ${placeholder.error}`,
+  };
 });
 
 let draft;

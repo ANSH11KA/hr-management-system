@@ -136,7 +136,9 @@ In exact order, each production command dry run first:
      code goes only to the email on the account. Run
      `npm run prod -- src/scripts/listPlaceholderEmails.js` (reads only:
      prints email, name, role and why it looks like a placeholder, e.g.
-     @demo.com) and give each listed account a real email first.
+     @demo.com, and under each the `setUserEmail.js` command to use) and give
+     each listed account a real email with it first (see "Handover to the
+     company" below).
      `scripts-dev/setDevResetCode.mjs` is a dev-only test tool (refuses any
      database but hrms_dev); it is never run on production
 6. second HR account
@@ -158,6 +160,73 @@ In exact order, each production command dry run first:
 11. post-deploy verification
 12. rollback steps
 
+## Handover to the company
+
+Who does what is in brackets. Every production script runs through
+`npm run prod -- ...` (it prints the database name and asks you to type it),
+`--dry-run` first, and asks you to type the database name once more before it
+changes anything. Nothing here sets, prints or stores a password or a code;
+every change is in the account audit (`accountaudits`).
+
+### This deployment (production already has an HR account)
+
+1. **The HR account gets the HR person's real email** (you).
+   `npm run prod -- src/scripts/listPlaceholderEmails.js` lists the
+   accounts with placeholder emails and prints the command for each. Then:
+   `npm run prod -- src/scripts/setUserEmail.js <current-email> <real-email> --dry-run`,
+   read it, and run it again without `--dry-run` (you type the database
+   name and the new email again). It ends every session of that account,
+   cancels an unused invite link and Forgot password code, changes the
+   employee profile's personal email only if it was the old sign-in email,
+   and, when email is set up and the old address isn't a placeholder,
+   sends a short notice to the old address. It works for any role, so do
+   the same for every other listed account.
+2. **SMTP test email** (you): step 9 of the deploy runbook above, with your
+   own account's email on "Forgot password?". The code should arrive
+   within a minute.
+3. **HR sets their own password** (the HR person): on the live sign-in page,
+   "Forgot password?", their email, the 6-digit code from their mailbox,
+   and a new password. Nobody else sees the code or the password; every
+   older session of that account ends. You never learn it.
+4. **HR creates the second HR or owner account** (HR): Employees, "Create
+   employee" for that person (with a real email), share the invite link
+   with them, then User access (`/access/users`) to give them the HR role.
+   Two HR accounts means one can always restore the other's access.
+5. **HR creates managers and employees** (HR): "Create employee" for each,
+   and the invite link to the person; each sets their own password from it.
+   Nobody gets a password from HR or from you.
+6. **Your developer access is removed or reduced** (you, with the company):
+
+   | What you have | How it is removed or reduced |
+   |---|---|
+   | The production database (the Atlas login in `server/.env.production.local`) | Transfer the Atlas project to the company; they delete or rotate your database user. Then delete `server/.env.production.local` from your computer. Without it no `npm run prod` script (`resetPassword.js`, `grantPermission.js`, `setUserEmail.js` ...) can reach production. |
+   | `JWT_SECRET` | The company sets a new one on Render (32 random bytes). Everyone signs in again once. |
+   | `EMPLOYEE_DATA_KEY`, `COMPANY_DATA_KEY`, `DSC_SECRET_KEY` | **These stay known to you until the data is re-encrypted with new keys.** They can't simply be replaced: the stored Aadhaar, PAN, bank and DSC data is encrypted with them and would be unreadable. Re-encrypting needs a script that doesn't exist yet. **Tell the company this in writing at handover.** |
+   | Render, Vercel, GitHub | Transfer each to the company's account, or remove yourself, or keep read-only access only. |
+   | The free email-service account | Transfer it, or the company changes its password and its SMTP key on Render. |
+   | Your own app account on production, if any | HR deactivates it (Employees page, or User access). Removing the HR role on User access works only when it was given there; an account created as HR keeps it, so deactivate instead. |
+
+   Until the database user and the three data keys are dealt with, you can
+   still read or change production data. Say so plainly at handover.
+
+### Fresh installation (an empty production database)
+
+1. `init:permissions` on production, dry run first, then for real.
+2. SMTP set on Render, and the test email (step 9 above).
+3. `npm run prod -- src/scripts/createFirstHr.js <real-email> --name "First Last" --employee-id <ID> --joining-date YYYY-MM-DD --dry-run`,
+   then the same without `--dry-run`. It refuses while any active HR
+   account exists, for a placeholder email, and until `init:permissions`
+   has run. The account gets a random password nobody knows.
+4. Then steps 3 to 6 above.
+
+**Does the first HR need an employee profile?** Only for their own
+attendance (check in and out) and leave: those need an employee profile;
+everything HR manages works without one. Give `--employee-id` and
+`--joining-date` to `createFirstHr.js` to make it with the account (HR
+completes the rest on the Employees page). Without them the account has
+no profile, and today no screen or script can add one to an existing
+account later. The existing production HR account: check on the Employees
+page whether it has a profile; if not, the same applies.
 ## Decisions (2026-12-07)
 
 1. Day 6 (steps 10 to 23) is finished first, then Day 7 in the proposed

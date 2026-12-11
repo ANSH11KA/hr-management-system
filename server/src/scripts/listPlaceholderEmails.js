@@ -7,15 +7,16 @@
 //   npm run prod -- src/scripts/listPlaceholderEmails.js                   production
 //
 // Writes nothing: no updates, no index builds, no collections created.
-// Prints the email, name, role and why it looks like a placeholder; the
-// rules are in modules/users/services/placeholderEmail.js.
+// Prints the email, name, role and why it looks like a placeholder, and
+// for each the setUserEmail.js command to use (dry run first; nothing is
+// run from here). Rules: modules/users/services/placeholderEmail.js.
 import "../config/dns.js";
 import "../config/loadEnv.js";
 import mongoose from "mongoose";
 
 import { runScript } from "../config/runScript.js";
 import User from "../modules/users/models/User.js";
-import { placeholderReason } from "../modules/users/services/placeholderEmail.js";
+import { placeholderReason, setEmailCommand } from "../modules/users/services/placeholderEmail.js";
 
 mongoose.set("autoIndex", false);
 mongoose.set("autoCreate", false);
@@ -32,8 +33,12 @@ const list = async () => {
   console.log(`Read only. Active accounts checked: ${checked}. Email looks like a placeholder: ${found.length}`);
   for (const row of found.sort((a, b) => String(a.email).localeCompare(String(b.email)))) {
     console.log(`  ${row.email}  |  ${row.name}  |  ${row.role}  |  ${row.reason}`);
+    console.log(`      ${setEmailCommand(row.email)}`);
   }
-  if (found.length) console.log("Give each a real, working email (Employees page) before Forgot password goes live.");
+  if (found.length) {
+    console.log("Give each a real, working email before Forgot password goes live, with the command under it:");
+    console.log("put the real address in place of <real-email>, run it with --dry-run first, then without. Nothing was run from here.");
+  }
 };
 
 await runScript("listPlaceholderEmails", list);

@@ -78,7 +78,7 @@ export const protect = async (req, res, next) => {
 
     if (issuedBeforePasswordChange(decoded, user)) {
       return res.status(401).json({
-        message: "Your password was changed. Please sign in again.",
+        message: "Your sign-in details were changed. Please sign in again.",
       });
     }
 

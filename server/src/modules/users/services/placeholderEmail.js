@@ -22,3 +22,7 @@ export const placeholderReason = (email) => {
   if (PLACEHOLDER_LOCALS.test(local)) return `placeholder name before the @ (${local})`;
   return "";
 };
+
+// The command that gives one listed account a real email (printed by
+// scripts/listPlaceholderEmails.js; never run from there).
+export const setEmailCommand = (email) => `npm run prod -- src/scripts/setUserEmail.js ${email} <real-email> --dry-run`;

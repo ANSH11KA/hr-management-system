@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 
 import User from "../../users/models/User.js";
-import PasswordAudit from "../models/PasswordAudit.js";
+import AccountAudit from "../models/AccountAudit.js";
 import { newPasswordError } from "../../users/services/inviteService.js";
 import { accountChannel, passwordChangedMessage, RESET_CODE_MINUTES, resetCodeMessage } from "./accountChannel.js";
 import { logger } from "../../../shared/utils/logger.js";
@@ -52,7 +52,7 @@ export const passwordDeps = {
   findById: (id) => User.findById(id).select(SELECT).lean(),
   // Conditional update: null when the filter no longer matches.
   update: (filter, update) => User.findOneAndUpdate(filter, update, { new: true }).select("_id").lean(),
-  audit: (entry) => PasswordAudit.create(entry),
+  audit: (entry) => AccountAudit.create(entry),
   hashPassword: (password) => bcrypt.hash(password, 10),
   checkPassword: (password, hash) => (hash ? bcrypt.compare(password, hash) : Promise.resolve(false)),
 };
@@ -170,7 +170,7 @@ export const changeOwnPassword = async ({ userId, currentPassword, newPassword, 
     { _id: user._id },
     { $set: { passwordHash: await passwordDeps.hashPassword(newPassword), mustSetPassword: false, passwordChangedAt: now, resetAttempts: 0 }, $unset: CLEARED }
   );
-  audit(user, "changed");
+  audit(user, "password_changed");
   deliver(user, passwordChangedMessage({ how: "changed", at: now }));
   return { message: "Password changed. Your other devices are signed out.", userId: user._id, changedAt: now };
 };

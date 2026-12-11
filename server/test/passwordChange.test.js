@@ -48,7 +48,7 @@ describe("protect", () => {
     const out = await run(tokenAt(now - 600), { _id: ID, isActive: true, passwordChangedAt: new Date((now - 60) * 1000) });
     assert.equal(out.status, 401);
     assert.equal(out.next, false);
-    assert.match(out.body.message, /password was changed/);
+    assert.match(out.body.message, /sign-in details were changed/);
   });
   test("a token from after the change passes", async () => {
     const out = await run(tokenAt(now), { _id: ID, isActive: true, passwordChangedAt: new Date((now - 60) * 1000) });

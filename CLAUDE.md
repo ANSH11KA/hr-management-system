@@ -38,6 +38,10 @@ npm run prod -- src/scripts/grantPermission.js <email> <permission> --reason "wh
 npm run prod -- src/scripts/grantPermission.js --revoke <email> <permission> --reason "why"  # removes the direct grant only
                            # --reason is required for sensitive permissions; every grant/revoke is in the access audit
 npm run prod -- src/scripts/grantPermission.js --list <permission>             # read-only: who has it and how
+npm run prod -- src/scripts/listPlaceholderEmails.js     # read-only: accounts with placeholder emails, and the setUserEmail command for each
+npm run prod -- src/scripts/setUserEmail.js <current> <new> --dry-run   # change a sign-in email (any role); ends its sessions; audited
+npm run prod -- src/scripts/createFirstHr.js <email> --name "..." --dry-run   # fresh installation only: refuses if an active HR exists
+                           # both: dry run first; the real run asks for the database name again; see docs/DAY7_PLAN.md "Handover to the company"
 npm test                   # node --test test/*.test.js (server/test/)
 npm run smoke:local        # the usual API smoke run: fresh hrms_smoke on the LOCAL MongoDB (127.0.0.1), seeded, own API on :5006
                            # (SMOKE_LOCAL_PORT), dropped afterwards (-- --keep keeps it); writes nothing to Atlas; about 1 minute

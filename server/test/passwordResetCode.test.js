@@ -303,7 +303,7 @@ describe("Change my password", () => {
     assert.ok(issuedBeforePasswordChange(oldToken, user), "the older session is refused");
     assert.ok(!issuedBeforePasswordChange(jwt.decode(res.body.token), user), "the new token for this session works");
     assert.equal(sent.at(-1).subject, "Your HRMS password was changed");
-    assert.equal(audits.at(-1).action, "changed");
+    assert.equal(audits.at(-1).action, "password_changed");
     assert.ok(!JSON.stringify(res.body).includes("NewPassw0rd!"));
   });
 

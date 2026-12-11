@@ -19,14 +19,14 @@ Decided 2026-12-11. Free email plan for now; SMS may follow, so delivery sits be
 | `POST /auth/password-reset/confirm` `{ email, resetCode, password }` | public | the code and a new password; one 400 answer for every failed check |
 | `POST /auth/change-password` `{ currentPassword, newPassword, confirmPassword }` | signed in | own account only (`req.user`); answers a new token for this session |
 
-No permission is needed: each acts only on the caller's own account. `test/routeGuards.test.js` lists them on purpose. Code: `server/src/modules/auth/{controllers/password.js,services/passwordService.js,services/accountChannel.js,models/PasswordAudit.js}`.
+No permission is needed: each acts only on the caller's own account. `test/routeGuards.test.js` lists them on purpose. Code: `server/src/modules/auth/{controllers/password.js,services/passwordService.js,services/accountChannel.js,models/AccountAudit.js}`.
 
 ## Rules
 
 - Code: 6 digits (`crypto.randomInt`), 10 minutes, single use, at most 5 wrong tries; then it is dead and a new one is needed. A new request replaces the previous code. Stored on the user: only an HMAC-SHA256 of the code (keyed with `JWT_SECRET` and the user id: a leaked hash can't be tried offline without the secret), its expiry and the wrong tries (`resetCodeHash`, `resetExpiresAt`, `resetAttempts`, all `select: false`).
 - Unknown email, inactive account, wrong, expired, used or dead code: the same message ("That code isn't right, or it has expired. …"). A password that breaks the rules gets its own message (only once the code is right), and doesn't use up a try.
 - Password rules: the invite's (`inviteService.newPasswordError`: 8–128 characters, letters and a number, not the email or first name), and not the current password.
-- On success (reset or change): the new bcrypt hash, `passwordChangedAt` = now (older sessions get 401, `middleware/auth.js`), `mustSetPassword` false, the reset code and any invite link cleared, a `PasswordAudit` entry, and the "Your HRMS password was changed" email.
+- On success (reset or change): the new bcrypt hash, `passwordChangedAt` = now (older sessions get 401, `middleware/auth.js`), `mustSetPassword` false, the reset code and any invite link cleared, an `AccountAudit` entry (collection `accountaudits`, which also records sign-in email changes and the first HR account made by script), and the "Your HRMS password was changed" email.
 - Change my password: a wrong current password is 400 (not 401, which would sign the client out). The response carries a new token; the page stores it.
 - HR or a manager can't use these routes on someone else: the change acts on `req.user` only (a `userId` or `email` in the body is ignored), and a reset needs the code from that person's own mailbox.
 
