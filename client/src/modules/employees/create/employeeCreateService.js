@@ -10,15 +10,19 @@ export const saveDraft = async (id, { data, sectionStatus, revision }) =>
 export const deleteDraft = async (id) => (await api.delete(`/employee-drafts/${id}`)).data;
 
 // payload: toCreatePayload(form); files: [{ file, type }]; profilePicture: File | null
-export const createEmployee = async (payload, { files = [], profilePicture = null } = {}) => {
+// backgroundFiles: [{ file, type, link }] certificates and experience
+// letters, linked to their entries (formModel backgroundUploads).
+export const createEmployee = async (payload, { files = [], profilePicture = null, backgroundFiles = [] } = {}) => {
   const body = new FormData();
   for (const [key, value] of Object.entries(payload)) {
     if (value === undefined || value === null) continue;
     body.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
   }
   if (profilePicture) body.append("profilePicture", profilePicture);
-  files.forEach(({ file }) => body.append("documents", file));
-  if (files.length) body.append("documentTypes", JSON.stringify(files.map(({ type }) => type)));
+  const all = [...files, ...backgroundFiles];
+  all.forEach(({ file }) => body.append("documents", file));
+  if (all.length) body.append("documentTypes", JSON.stringify(all.map(({ type }) => type)));
+  if (backgroundFiles.length) body.append("documentLinks", JSON.stringify(all.map(({ link }) => link || "")));
   return (await api.post("/employees", body)).data;
 };
 

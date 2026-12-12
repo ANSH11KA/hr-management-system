@@ -12,6 +12,7 @@
 // but don't block on their own.
 
 import { RULES } from "../../../shared/fieldRules.js";
+import { checkBackground, emptyBackground, emptyContact, emptyQualification, emptyReference } from "../../../shared/employeeBackground.js";
 
 export const SECTIONS = Object.freeze([
   { key: "identity", tab: "Identity", title: "Identity documents", required: true },
@@ -19,7 +20,8 @@ export const SECTIONS = Object.freeze([
   { key: "contact", tab: "Contact", title: "Contact and address", required: true },
   { key: "job", tab: "Job", title: "Job and employment", required: true },
   { key: "bank", tab: "Bank", title: "Bank and statutory", required: true },
-  { key: "education", tab: "Education", title: "Education and experience", required: false },
+  { key: "education", tab: "Education", title: "Education", required: false },
+  { key: "experience", tab: "Experience", title: "Previous employment and references", required: true },
   { key: "documents", tab: "Documents", title: "Joining documents", required: false },
   { key: "login", tab: "Access", title: "Access and attendance", required: true },
   { key: "review", tab: "Review", title: "Review and create", required: false },
@@ -63,7 +65,12 @@ export const DOCUMENT_TYPES = [
 ];
 
 export const emptyAddress = () => ({ pin: "", country: "India", state: "", district: "", locality: "", city: "", line1: "", line2: "" });
-export const emptyEducation = () => ({ qualification: "", institution: "", boardOrUniversity: "", specialization: "", passingYear: "", marks: "" });
+
+// Entries of the background sections carry a uid on the page (React keys,
+// and the certificate / letter file chosen for them); the server ignores it.
+let uidCounter = 0;
+export const newUid = () => `e${Date.now().toString(36)}${(uidCounter++).toString(36)}`;
+export const withUid = (entry) => (entry?.uid ? entry : { ...entry, uid: newUid() });
 
 export const emptyForm = () => ({
   identity: { aadhaarLast4: "", aadhaarSource: "", panNumber: "", passportNumber: "", voterId: "", drivingLicence: "" },
@@ -75,7 +82,6 @@ export const emptyForm = () => ({
     current: emptyAddress(),
     permanentSame: true,
     permanent: emptyAddress(),
-    emergency: { name: "", relationship: "", phone: "" },
   },
   job: {
     employeeId: "",
@@ -93,7 +99,9 @@ export const emptyForm = () => ({
   },
   bank: { accountHolderName: "", accountNumber: "", confirmAccountNumber: "", ifscCode: "", bankName: "", branchName: "", micr: "", accountType: "Savings" },
   statutory: { pfApplicable: false, uan: "", pfNumber: "", esicApplicable: false, esicNumber: "" },
-  education: { notApplicable: false, items: [], previous: { companyName: "", designation: "", experienceYears: "" } },
+  // Education, two emergency contacts, fresher, previous employers and two
+  // references (shared/employeeBackground.js has the checks).
+  background: emptyBackground(),
   login: { email: "", role: "employee" },
   attendance: { mode: "web", deviceUserId: "", consentGiven: false, consentDate: "", consentMethod: "" },
   // What the documents said (autoVerify.js). Never a full Aadhaar number.
@@ -124,8 +132,35 @@ export const formFromDraft = (data = {}) => {
   form.verified = data.verified && typeof data.verified === "object" ? { ...data.verified } : {};
   form.manual = data.manual && typeof data.manual === "object" ? { ...data.manual } : {};
   form.audit = Array.isArray(data.audit) ? data.audit.slice(-200) : [];
-  form.education.items = Array.isArray(data.education?.items) ? data.education.items.map((item) => ({ ...emptyEducation(), ...item })) : [];
+  form.background = backgroundFromDraft(data);
   return form;
+};
+
+// The background of a draft, with entries given a uid and the two
+// contact and reference slots. Drafts saved before keep what they had:
+// qualifications, the one emergency contact and the last company.
+const backgroundFromDraft = (data) => {
+  const bg = data.background && typeof data.background === "object" ? data.background : null;
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const pad = (items, empty) => [...items, empty(), empty()].slice(0, 2);
+  if (bg) {
+    return {
+      education: list(bg.education).map((q) => withUid({ ...emptyQualification(), ...q, certificate: null })),
+      emergencyContacts: pad(list(bg.emergencyContacts).map((c) => ({ ...emptyContact(), ...c })), emptyContact),
+      isFresher: bg.isFresher === true,
+      employmentHistory: list(bg.employmentHistory).map((e) => withUid({ company: "", designation: "", fromDate: "", toDate: "", reasonForLeaving: "", ...e, experienceLetter: null })),
+      references: pad(list(bg.references).map((r) => ({ ...emptyReference(), ...r })), emptyReference),
+    };
+  }
+  const out = emptyBackground();
+  out.education = list(data.education?.items).map((q) =>
+    withUid({ ...emptyQualification(), course: q.qualification || "", specialization: q.specialization || "", institution: q.institution || "", boardOrUniversity: q.boardOrUniversity || "", passingYear: q.passingYear || "", marks: q.marks || "" })
+  );
+  const old = data.contact?.emergency;
+  if (old && (old.name || old.phone)) out.emergencyContacts[0] = { ...emptyContact(), name: old.name || "", phone: old.phone || "" };
+  const prev = data.education?.previous;
+  if (prev?.companyName) out.employmentHistory = [withUid({ company: prev.companyName, designation: prev.designation || "", fromDate: "", toDate: "", reasonForLeaving: "", experienceLetter: null })];
+  return out;
 };
 
 // --------------------------------------------------
@@ -194,9 +229,6 @@ const STATIC_FIELDS = [
   field("contact", "contact.alternatePhone", "Alternate number", "mobile"),
   field("contact", "contact.personalEmail", "Personal email", "email"),
   ...address("contact", "contact.current", "Current address", true),
-  field("contact", "contact.emergency.name", "Emergency contact: name", "name"),
-  field("contact", "contact.emergency.relationship", "Emergency contact: relationship", "name"),
-  field("contact", "contact.emergency.phone", "Emergency contact: phone", "mobile"),
 
   field("job", "job.employeeId", "Employee ID", null, true, {
     check: (v) => (/^[A-Za-z0-9_-]{1,30}$/.test(text(v)) ? "" : "Employee ID: letters, digits, - or _ (up to 30)."),
@@ -227,16 +259,6 @@ const STATIC_FIELDS = [
   }),
   field("bank", "statutory.esicNumber", "ESIC IP number", "esicIp"),
 
-  field("education", "education.previous.companyName", "Last company", null, false, {
-    check: (v) => (text(v).length <= 120 ? "" : "Must be at most 120 characters."),
-  }),
-  field("education", "education.previous.designation", "Previous designation", null, false, {
-    check: (v) => (text(v).length <= 80 ? "" : "Must be at most 80 characters."),
-  }),
-  field("education", "education.previous.experienceYears", "Total experience (years)", null, false, {
-    check: (v) => (!has(v) || (/^\d{1,2}(\.\d)?$/.test(text(v)) && Number(v) <= 60) ? "" : "Experience: 0 to 60 years, one decimal at most."),
-  }),
-
   field("login", "login.email", "Login email", "email", true),
   field("login", "attendance.consentGiven", "Biometric consent", null, (form) => usesBiometric(form.attendance.mode), {
     check: (v) => (v === true ? "" : "Record the employee's consent."),
@@ -250,27 +272,81 @@ const STATIC_FIELDS = [
   }),
 ];
 
-// Every field of this form (education rows and the permanent address
-// depend on what was entered).
+// Every field of this form (the permanent address depends on what was
+// entered). The background sections are checked as a whole
+// (backgroundProblems).
 export const fieldsFor = (form) => {
   const fields = [...STATIC_FIELDS];
   if (!form.contact.permanentSame) fields.push(...address("contact", "contact.permanent", "Permanent address", true));
-  if (!form.education.notApplicable) {
-    form.education.items.forEach((_, i) => {
-      const p = `education.items.${i}`;
-      const n = `Qualification ${i + 1}`;
-      fields.push(
-        field("education", `${p}.qualification`, `${n}: name`, null, true, { check: (v) => (text(v).length <= 100 ? "" : "At most 100 characters.") }),
-        field("education", `${p}.specialization`, `${n}: specialisation`, null, false, { check: (v) => (text(v).length <= 100 ? "" : "At most 100 characters.") }),
-        field("education", `${p}.institution`, `${n}: institution`, "place"),
-        field("education", `${p}.boardOrUniversity`, `${n}: board / university`, "place"),
-        field("education", `${p}.passingYear`, `${n}: year of passing`, "year"),
-        field("education", `${p}.marks`, `${n}: score`, "score")
-      );
-    });
-  }
   return fields;
 };
+
+// --------------------------------------------------
+// Background sections (education, emergency contacts, experience)
+// --------------------------------------------------
+
+const BACKGROUND_LABELS = {
+  level: "level",
+  course: "course or degree",
+  specialization: "specialisation",
+  institution: "institution",
+  boardOrUniversity: "board or university",
+  passingYear: "year of passing",
+  marksType: "marks type",
+  marks: "marks",
+  rollNumber: "roll number",
+  name: "name",
+  relation: "relation",
+  relationOther: "relation",
+  phone: "phone",
+  email: "email",
+  address: "address",
+  company: "company",
+  designation: "designation",
+  fromDate: "from date",
+  toDate: "to date",
+  reasonForLeaving: "reason for leaving",
+};
+const LIST_LABELS = { education: "Qualification", emergencyContacts: "Emergency contact", employmentHistory: "Employer", references: "Reference" };
+
+// "education.0.passingYear" -> "Qualification 1: year of passing"
+export const backgroundLabel = (path) => {
+  const [list, n, key] = path.split(".");
+  if (n === undefined) return { education: "Education", emergencyContacts: "Emergency contacts", employmentHistory: "Previous employment", references: "References" }[list] || list;
+  return `${LIST_LABELS[list] || list} ${Number(n) + 1}: ${BACKGROUND_LABELS[key] || key}`;
+};
+export const backgroundSection = (path) => (path.startsWith("education") ? "education" : path.startsWith("emergencyContacts") ? "contact" : "experience");
+
+// [{ section, path: "background.<path>", label, message, kind }]
+export const backgroundProblems = (form, ctx = {}) =>
+  Object.entries(checkBackground(form.background, { today: ctx.today || "", dob: text(form.personal.dateOfBirth), ownPhone: text(form.contact.phone) })).map(([path, message]) => ({
+    section: backgroundSection(path),
+    path: `background.${path}`,
+    label: backgroundLabel(path),
+    message,
+    kind: /is required\.$|^Add the previous employer|^Choose the (level|relation)\.$/.test(message) ? "missing" : "error",
+  }));
+
+// The background part of the create request: the entries as typed
+// (the server checks and normalises them; files are linked by index),
+// without the page's uids and file placeholders.
+export const backgroundPayload = (background) => {
+  const strip = ({ uid, certificate, experienceLetter, ...rest }) => rest; // eslint-disable-line no-unused-vars
+  return {
+    education: background.education.map(strip),
+    emergencyContacts: background.emergencyContacts.map(strip),
+    isFresher: background.isFresher === true,
+    employmentHistory: background.isFresher ? [] : background.employmentHistory.map(strip),
+    references: background.isFresher ? [] : background.references.map(strip),
+  };
+};
+
+// The certificate and letter files chosen on the page, as uploads with the
+// entry each belongs to. files: { [uid]: File }
+export const backgroundUploads = (background, files = {}) => [
+  ...background.education.map((q, i) => (files[q.uid] ? { file: files[q.uid], type: "Qualification Certificate", link: `education.${i}.certificate` } : null)),
+  ...(background.isFresher ? [] : background.employmentHistory.map((e, i) => (files[e.uid] ? { file: files[e.uid], type: "Experience Letter", link: `employmentHistory.${i}.experienceLetter` } : null))),
+].filter(Boolean);
 
 export const findField = (form, path) => fieldsFor(form).find((f) => f.path === path);
 
@@ -309,6 +385,7 @@ export const problems = (form, ctx = {}) => {
     const message = fieldError(f, form, ctx);
     if (message) list.push({ section: f.section, path: f.path, label: f.label, message, kind: isEmpty(getIn(form, f.path)) ? "missing" : "error" });
   }
+  list.push(...backgroundProblems(form, ctx));
   (ctx.files || []).forEach((file, i) => {
     if (!file.type) list.push({ section: "documents", path: `documents.${i}`, label: `Document ${i + 1}`, message: "Choose a document type.", kind: "missing" });
   });
@@ -317,7 +394,10 @@ export const problems = (form, ctx = {}) => {
 
 const touchedSection = (form, key, ctx) => {
   if (key === "documents") return (ctx.files || []).length > 0;
-  if (key === "education" && (form.education.notApplicable || form.education.items.length)) return true;
+  const bg = form.background;
+  if (key === "education") return bg.education.length > 0;
+  if (key === "experience") return bg.isFresher || bg.employmentHistory.length > 0 || bg.references.some((r) => Object.entries(r).some(([k, v]) => k !== "uid" && has(v)));
+  if (key === "contact" && bg.emergencyContacts.some((c) => Object.values(c).some(has))) return true;
   if (key === "login" && form.attendance.mode !== "web") return true;
   return fieldsFor(form).some((f) => f.section === key && !isEmpty(getIn(form, f.path)) && !(f.path === "personal.nationality" && getIn(form, f.path) === "Indian") && f.path !== "job.employmentType");
 };
@@ -354,7 +434,7 @@ const toStoredAddress = (a) => ({
 
 // The JSON parts of POST /employees (the page adds files as multipart).
 export const toCreatePayload = (form, { draftId = null } = {}) => {
-  const { personal, identity, contact, job, bank, statutory, education, login, attendance } = form;
+  const { personal, identity, contact, job, bank, statutory, background, login, attendance } = form;
   const usesMachine = usesBiometric(attendance.mode);
   return {
     email: norm("email", login.email),
@@ -393,11 +473,6 @@ export const toCreatePayload = (form, { draftId = null } = {}) => {
       currentAddress: toStoredAddress(contact.current),
       permanentAddress: toStoredAddress(contact.permanentSame ? contact.current : contact.permanent),
     },
-    emergencyContact: {
-      name: norm("name", contact.emergency.name),
-      relationship: norm("name", contact.emergency.relationship),
-      phone: digits(contact.emergency.phone),
-    },
     bank: {
       accountHolderName: norm("name", bank.accountHolderName),
       bankName: text(bank.bankName),
@@ -421,24 +496,7 @@ export const toCreatePayload = (form, { draftId = null } = {}) => {
         ? { given: Boolean(attendance.consentGiven), date: text(attendance.consentDate), method: attendance.consentMethod }
         : { given: false },
     },
-    educationNotApplicable: Boolean(education.notApplicable),
-    education: education.notApplicable
-      ? []
-      : education.items
-          .filter((item) => has(item.qualification))
-          .map((item) => ({
-            qualification: text(item.qualification),
-            specialization: text(item.specialization),
-            institution: norm("place", item.institution),
-            boardOrUniversity: norm("place", item.boardOrUniversity),
-            passingYear: has(item.passingYear) ? Number(item.passingYear) : undefined,
-            marks: text(item.marks),
-          })),
-    previousEmployment: {
-      companyName: text(education.previous.companyName),
-      designation: text(education.previous.designation),
-      experienceYears: Number(education.previous.experienceYears) || 0,
-    },
+    background: backgroundPayload(background),
     // Which fields documents verified, and HR's changes to them: field
     // names and sources only, no values.
     verification: {

@@ -788,17 +788,17 @@ export const updateEmployee = wrap(async (req, res) => {
     ...incomingBank,
   };
 
-  const education =
-    body.education !== undefined
-      ? parseArray(body.education)
-      : employee.education || [];
+  // Education, emergency contacts and previous employment are changed
+  // only through PUT /employees/:id/background (checked, encrypted,
+  // audited): sent here, they are ignored, so an older screen can't
+  // overwrite them with the old shape.
+  const education = employee.education || [];
 
   // Validate the complete profile whenever
-  // personal, bank or education data changes.
+  // personal or bank data changes.
   if (
     body.personal !== undefined ||
-    body.bank !== undefined ||
-    body.education !== undefined
+    body.bank !== undefined
   ) {
     const profileError = validateProfile(
       mergedPersonal,
@@ -833,22 +833,6 @@ export const updateEmployee = wrap(async (req, res) => {
   if (body.socialMedia !== undefined) {
     employee.socialMedia = parseObject(
       body.socialMedia
-    );
-  }
-
-  if (body.education !== undefined) {
-    employee.education = education;
-  }
-
-  if (body.emergencyContact !== undefined) {
-    employee.emergencyContact = parseObject(
-      body.emergencyContact
-    );
-  }
-
-  if (body.previousEmployment !== undefined) {
-    employee.previousEmployment = parseObject(
-      body.previousEmployment
     );
   }
 
