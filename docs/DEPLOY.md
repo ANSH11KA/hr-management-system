@@ -308,12 +308,17 @@ page. Same order as above, only the steps that apply:
    Good result: **87 permissions (+1); hr 80 (+1), manager 44 (+0),
    employee 30 (+0)**. Until this runs, HR gets "Forbidden" on the Awards
    page and has no Awards menu item; everything else works.
-5. **Data**: no migration. Two new collections, `awards` and
-   `awardaudits`, are created by the API on the first award. Every
+5. **Data**: no migration. Three new collections, created by the API on
+   first use: `awards` and `awardaudits` (the first award) and
+   `celebrationwishes` (the first "Send wishes" / "Congratulate"; one per
+   sender, person and day). Every
    employee's birthday is shown until they switch it off on their Profile
    (no stored value means shown).
 6. **Checks** (you, then HR):
-   - [ ] Dashboard: Celebrations and Recognition cards load (empty is fine).
+   - [ ] Dashboard: Celebrations and Recognition cards load (empty is fine);
+         "See all" opens Updates, Celebrations (everyone signed in).
+   - [ ] Celebrations: Today, Recognition, Coming up, Past awards; photos
+         show for people with a profile photo, initials otherwise.
    - [ ] Calendar: B (birthday) and W (work anniversary) tags in the legend.
    - [ ] Profile: "Show my birthday to colleagues" switch and "My awards".
    - [ ] HR: Updates, Awards; give an award; it shows on the dashboard and
