@@ -3,10 +3,9 @@
 // except a temporary one that the failure path must remove.
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "fs";
-import os from "os";
-import path from "path";
 import mongoose from "mongoose";
+import { setFileStoreForTests } from "../src/shared/storage/fileStore.js";
+import { createMemoryFileStore } from "./helpers/memoryFileStore.js";
 
 import {
   assertCanAttach,
@@ -158,19 +157,24 @@ describe("task detail controller", () => {
   });
 
   test("an upload refused after the check removes the stored file", async () => {
-    const tmp = path.join(os.tmpdir(), `task-upload-${Date.now()}.pdf`);
-    fs.writeFileSync(tmp, "x");
-    const doc = storedTask({ assignedTo: me._id, status: "Completed" });
-    mock.method(TaskAssignment, "findOne", () => chain(doc));
-    const out = await run(uploadAttachment, {
-      params: { id: String(doc._id) },
-      file: { path: tmp, filename: path.basename(tmp), originalname: "plan.pdf", mimetype: "application/pdf", size: 1 },
-      user,
-      employee: me,
-      permissions: employeePerms,
-    });
-    assert.equal(out.status, 400);
-    assert.equal(fs.existsSync(tmp), false);
+    const store = createMemoryFileStore();
+    store.put("task-attachments", "stored.pdf", "x");
+    setFileStoreForTests(store);
+    try {
+      const doc = storedTask({ assignedTo: me._id, status: "Completed" });
+      mock.method(TaskAssignment, "findOne", () => chain(doc));
+      const out = await run(uploadAttachment, {
+        params: { id: String(doc._id) },
+        file: { filename: "stored.pdf", storageArea: "task-attachments", originalname: "plan.pdf", mimetype: "application/pdf", size: 1 },
+        user,
+        employee: me,
+        permissions: employeePerms,
+      });
+      assert.equal(out.status, 400);
+      assert.equal(await store.exists("task-attachments", "stored.pdf"), false);
+    } finally {
+      setFileStoreForTests(null);
+    }
   });
 
   test("an accepted upload is listed and recorded", async () => {

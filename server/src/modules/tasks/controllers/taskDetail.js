@@ -1,11 +1,10 @@
 // One task in full (history, comments, files), and adding comments and
 // files. Visibility as for the task list (taskAssignmentRules.canSeeTask).
-import fs from "fs";
 
 import TaskAssignment from "../models/TaskAssignment.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 import { objectId, text } from "../../../shared/validation/inputs.js";
-import { removeUploadedFile, resolveUploadPath } from "../../../middleware/uploadFactory.js";
+import { removeStoredFile, removeUploadedFile, sendStoredFile } from "../../../shared/storage/fileStore.js";
 import { notifyTaskEvent } from "../services/taskNotifications.js";
 import { scopedEmployeeIds } from "../../employees/services/teamScope.js";
 import {
@@ -107,18 +106,12 @@ export const downloadAttachment = wrap(async (req, res) => {
   const attachment = assignment.attachments.id(req.params.attachmentId);
   if (!attachment || attachment.removedAt) return res.status(404).json({ message: "File not found" });
 
-  const filePath = resolveUploadPath(TASK_ATTACHMENT_DIR, attachment.storedName);
-  if (!filePath) return res.status(404).json({ message: "File not found" });
-  try {
-    await fs.promises.access(filePath, fs.constants.R_OK);
-  } catch {
-    return res.status(404).json({ message: "The file is missing." });
-  }
-
-  res.setHeader("Content-Type", attachment.mimeType || "application/octet-stream");
-  res.setHeader("Cache-Control", "private, no-store");
-  res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(attachment.originalName || "file")}`);
-  return res.sendFile(filePath);
+  return sendStoredFile(res, {
+    area: TASK_ATTACHMENT_DIR,
+    name: attachment.storedName,
+    contentType: attachment.mimeType,
+    downloadName: attachment.originalName || "file",
+  });
 });
 
 export const removeAttachment = wrap(async (req, res) => {
@@ -137,8 +130,7 @@ export const removeAttachment = wrap(async (req, res) => {
   });
   await assignment.save();
 
-  const filePath = resolveUploadPath(TASK_ATTACHMENT_DIR, attachment.storedName);
-  if (filePath) await removeUploadedFile({ path: filePath });
+  await removeStoredFile(TASK_ATTACHMENT_DIR, attachment.storedName);
 
   res.json({ message: "File removed" });
 });

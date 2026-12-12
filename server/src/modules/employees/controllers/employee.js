@@ -1,7 +1,6 @@
 
 
 import mongoose from "mongoose";
-import fs from "fs";
 import path from "path";
 import { assertCanDeactivateUser } from "../../users/services/userAccessService.js";
 
@@ -82,7 +81,6 @@ import {
 } from "../../organization/utils/organizationValidation.js";
 
 import {
-  PRIVATE_UPLOAD_DIR,
   getUploadedFile,
   getUploadedDocuments,
   cleanupUploadedFiles,
@@ -91,6 +89,7 @@ import {
   uploadedDocumentMetadata,
   rejectWithCleanup,
 } from "../utils/employeeFileUtils.js";
+import { EMPLOYEE_AREA, sendStoredFile } from "../../../shared/storage/fileStore.js";
 import { logger } from "../../../shared/utils/logger.js";
 
 
@@ -1167,46 +1166,12 @@ export const getEmployeeProfilePicture = wrap(
       });
     }
 
-    const safeFilename = path.basename(filename);
-
-    const filePath = path.resolve(
-      PRIVATE_UPLOAD_DIR,
-      safeFilename
-    );
-
-    if (
-      !filePath.startsWith(
-        PRIVATE_UPLOAD_DIR + path.sep
-      )
-    ) {
-      return res.status(400).json({
-        message: "Invalid file path.",
-      });
-    }
-
-    try {
-      await fs.promises.access(
-        filePath,
-        fs.constants.R_OK
-      );
-    } catch {
-      return res.status(404).json({
-        message: "Profile picture file not found.",
-      });
-    }
-
-    res.setHeader(
-      "Content-Type",
-      employee.profilePicture.mimeType ||
-        "application/octet-stream"
-    );
-
-    res.setHeader(
-      "Cache-Control",
-      "private, no-store"
-    );
-
-    return res.sendFile(filePath);
+    return sendStoredFile(res, {
+      area: EMPLOYEE_AREA,
+      name: filename,
+      contentType: employee.profilePicture.mimeType,
+      downloadName: employee.profilePicture.originalName || "photo",
+    });
   }
 );
 
@@ -1252,51 +1217,13 @@ export const downloadEmployeeDocument = wrap(
       });
     }
 
-    const safeFilename = path.basename(
-      document.filename
-    );
-
-    const filePath = path.resolve(
-      PRIVATE_UPLOAD_DIR,
-      safeFilename
-    );
-
-    if (
-      !filePath.startsWith(
-        PRIVATE_UPLOAD_DIR + path.sep
-      )
-    ) {
-      return res.status(400).json({
-        message: "Invalid file path.",
-      });
-    }
-
-    try {
-      await fs.promises.access(
-        filePath,
-        fs.constants.R_OK
-      );
-    } catch {
-      return res.status(404).json({
-        message: "Document file not found.",
-      });
-    }
-
-    res.setHeader(
-      "Content-Type",
-      document.mimeType ||
-        "application/octet-stream"
-    );
-
-    res.setHeader(
-      "Cache-Control",
-      "private, no-store"
-    );
-
-    return res.download(
-      filePath,
-      path.basename(document.originalName)
-    );
+    return sendStoredFile(res, {
+      area: EMPLOYEE_AREA,
+      name: document.filename,
+      contentType: document.mimeType,
+      downloadName: path.basename(document.originalName || "document"),
+      disposition: "attachment",
+    });
   }
 );
 

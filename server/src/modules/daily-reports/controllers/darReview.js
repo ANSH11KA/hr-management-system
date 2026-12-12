@@ -1,11 +1,10 @@
 // DAR review (one decision on the whole report, optional remarks per
 // line) and files. Rules: daily-reports/services/darRules.js.
-import fs from "fs";
 
 import DailyReport from "../models/DailyReport.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 import { objectId, oneOf, text } from "../../../shared/validation/inputs.js";
-import { removeUploadedFile, resolveUploadPath } from "../../../middleware/uploadFactory.js";
+import { removeStoredFile, removeUploadedFile, sendStoredFile } from "../../../shared/storage/fileStore.js";
 import { inScope } from "../../employees/services/teamScope.js";
 import { darScope, reportPopulateOptions } from "../../reports/controllers/report.js";
 import { notifyDarEvent } from "../services/darNotifications.js";
@@ -129,17 +128,12 @@ export const downloadReportAttachment = wrap(async (req, res) => {
   const attachment = report.attachments.id(req.params.attachmentId);
   if (!attachment || attachment.removedAt) return res.status(404).json({ message: "File not found" });
 
-  const filePath = resolveUploadPath(DAR_ATTACHMENT_DIR, attachment.storedName);
-  if (!filePath) return res.status(404).json({ message: "File not found" });
-  try {
-    await fs.promises.access(filePath, fs.constants.R_OK);
-  } catch {
-    return res.status(404).json({ message: "The file is missing." });
-  }
-  res.setHeader("Content-Type", attachment.mimeType || "application/octet-stream");
-  res.setHeader("Cache-Control", "private, no-store");
-  res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(attachment.originalName || "file")}`);
-  return res.sendFile(filePath);
+  return sendStoredFile(res, {
+    area: DAR_ATTACHMENT_DIR,
+    name: attachment.storedName,
+    contentType: attachment.mimeType,
+    downloadName: attachment.originalName || "file",
+  });
 });
 
 export const removeReportAttachment = wrap(async (req, res) => {
@@ -151,7 +145,6 @@ export const removeReportAttachment = wrap(async (req, res) => {
   attachment.removedAt = new Date();
   attachment.removedBy = req.user._id;
   await report.save();
-  const filePath = resolveUploadPath(DAR_ATTACHMENT_DIR, attachment.storedName);
-  if (filePath) await removeUploadedFile({ path: filePath });
+  await removeStoredFile(DAR_ATTACHMENT_DIR, attachment.storedName);
   return res.json({ message: "File removed" });
 });

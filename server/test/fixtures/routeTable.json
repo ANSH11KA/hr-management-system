@@ -2894,5 +2894,14 @@
    "requirePermission(user.access.manage)",
    "modules/users/controllers/userAccess.js#changeUserAccess"
   ]
+ },
+ {
+  "method": "GET",
+  "path": "/storage/usage",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(user.access.manage, employee.create, organization.company.manage)",
+   "modules/files/controllers/storageUsage.js#getStorageUsage"
+  ]
  }
 ]

@@ -1,31 +1,15 @@
-
 import multer from "multer";
-import path from "path";
-import crypto from "crypto";
-import fs from "fs";
-import { fileURLToPath } from "url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { EMPLOYEE_AREA } from "../shared/storage/fileStore.js";
+import { createUploadStorage } from "../shared/storage/uploadStorage.js";
 
-// Stores files in: server/private_uploads
-const uploadDir = path.resolve(__dirname, "../../private_uploads");
+// Employee profile pictures and documents, streamed into the file store
+// (area "employees") under random names (uploadFactory.js does the same for
+// the other areas).
 
-fs.mkdirSync(uploadDir, { recursive: true });
-
-const EXTENSIONS = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf" };
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadDir);
-  },
-
-  // Extension from the checked MIME type, never the client's file name
-  // (as uploadFactory.js does; security review part 2, S9).
-  filename: (req, file, cb) => {
-    cb(null, `${crypto.randomUUID()}${EXTENSIONS[file.mimetype] || ""}`);
-  },
-});
+// The browser shrinks a photo to 512 px before sending it (well under
+// 200 KB); this cap only stops a photo that skipped that step.
+export const PROFILE_PICTURE_MAX_BYTES = 1024 * 1024; // 1 MB
 
 const allowedTypes = [
   "image/jpeg",
@@ -52,7 +36,11 @@ const fileFilter = (req, file, cb) => {
 };
 
 export const employeeUpload = multer({
-  storage,
+  storage: createUploadStorage({
+    area: EMPLOYEE_AREA,
+    fieldLimits: { profilePicture: PROFILE_PICTURE_MAX_BYTES },
+    fieldLimitMessages: { profilePicture: "The profile photo is larger than 1 MB. Choose the photo again so it can be made smaller, or use a smaller one." },
+  }),
   fileFilter,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5 MB per file

@@ -1381,6 +1381,38 @@ await check("Tasks", "only the uploader removes a file", async () => {
   const own = await call("DELETE", `/task-assignments/${teamTask}/attachments/${fileId}`, emp2.token);
   return { pass: other.status === 403 && own.status === 200, detail: `${other.status} / ${own.status}` };
 });
+// File storage (shared/storage/fileStore.js): the usage numbers, and a
+// file several chunks long comes back byte for byte, streamed.
+const storageUsageNow = async (token) => call("GET", "/storage/usage", token);
+await check("File storage", "HR sees the space used against the budget; an employee can't", async () => {
+  const mine = await storageUsageNow(hr);
+  const emp = await storageUsageNow(emp2.token);
+  const d = mine.data || {};
+  const ok = mine.status === 200 && d.budgetBytes > 0 && Number.isFinite(d.usedBytes) && ["ok", "warn", "full"].includes(d.level) && / of .* used$/.test(d.text || "") && d.warnPercent === 70;
+  return { pass: ok && emp.status === 403, detail: `${mine.status} ${d.driver} ${d.text} / emp ${emp.status}` };
+});
+await check("File storage", "a 700 KB file is stored, counted, sent back byte for byte and removed", async () => {
+  const before = (await storageUsageNow(hr)).data;
+  const bytes = new Uint8Array(700 * 1024);
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = (i * 31 + 7) % 251;
+  bytes.set(new TextEncoder().encode("%PDF-1.4"), 0);
+  const up = await upload(`/task-assignments/${teamTask}/attachments`, emp2.token, "big.pdf", "application/pdf", bytes);
+  const id = up.data?.attachment?._id;
+  const during = (await storageUsageNow(hr)).data;
+  const res = await fetch(API + `/task-assignments/${teamTask}/attachments/${id}`, { headers: { Authorization: `Bearer ${mgr.token}` } });
+  const back = new Uint8Array(await res.arrayBuffer());
+  const same = back.length === bytes.length && back.every((b, i) => b === bytes[i]);
+  const headers = res.headers.get("content-length") === String(bytes.length) && res.headers.get("cache-control") === "private, no-store";
+  const del = await call("DELETE", `/task-assignments/${teamTask}/attachments/${id}`, emp2.token);
+  const after = (await storageUsageNow(hr)).data;
+  const counted = during.usedBytes - before.usedBytes === bytes.length && during.files === before.files + 1;
+  const released = after.usedBytes === before.usedBytes && after.files === before.files;
+  return {
+    pass: up.status === 201 && res.status === 200 && same && headers && counted && del.status === 200 && released,
+    detail: `up=${up.status} dl=${res.status} same=${same} headers=${headers} counted=${counted} released=${released}`,
+  };
+});
+
 await check("Tasks", "the manager adds a team member as helper (notified); someone outside the team is refused", async () => {
   const out = await call("POST", `/task-assignments/${teamTask}/helpers`, mgr.token, { employeeId: outsider.id });
   const r = await call("POST", `/task-assignments/${teamTask}/helpers`, mgr.token, { employeeId: helperEmp.id });
