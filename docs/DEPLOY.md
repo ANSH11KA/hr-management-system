@@ -296,9 +296,15 @@ salary slips keep their simple mode.
 
 What changed, for HR:
 
-- **Create employee** has Education (one entry per qualification; level,
-  course, specialisation, institution, board or university, year of
-  passing, marks as percentage or CGPA, roll number, certificate), two
+- **Create employee** has Education as tabs: High School, Intermediate,
+  Vocational, Graduate, Post Graduate, Doctorate, Post Doctorate (each
+  with its own fields and certificate; none required; "Education not
+  applicable" to skip them), Certifications (name, issued by, dates,
+  number, file) and Resume (one file: a new one replaces the old, which
+  is deleted; the employee can also replace or remove their own from
+  Profile, and HR gets a bell notice). The same tabs are on Employees,
+  Edit, Background. Records saved before keep their levels ("Secondary"
+  and "Higher" education show as High School and Intermediate). It also has two
   emergency contacts under Contact (the first required; the two numbers
   must differ and neither can be the employee's own), and a new
   **Experience** tab: a "Fresher" tick, previous employers (no salary
@@ -427,16 +433,66 @@ drill.
 
 ### Release 2 (branch `release-2`, 2026-12-12)
 
-`release-2` joins four branches: celebrations (below), simple payroll
-(step 10a), the employee form's education, emergency contacts and
-experience (step 10b), and file storage in the database ("File storage in
-the database", at the end). Deploy it once, instead of merging the three
-separately: backup, merge `release-2` (step 4), then
-`initializePermissions.js` once (dry run first; only celebrations adds a
-permission, `award.manage`), then the checks below and in steps 8, 10a
-and 10b and in the file storage section. No migration. Two new
-environment variables, `FILE_STORAGE` and `FILE_STORAGE_BUDGET_MB` (step 2),
-set on Render before the deploy.
+`release-2` joins: celebrations (below), simple payroll (step 10a), the
+employee form's education (as tabs by level, with certifications and the
+resume), emergency contacts and experience (step 10b), file storage in the
+database ("File storage in the database", at the end), the daily jobs
+run by the API itself (step 12), and the note on an empty Payroll,
+Salaries list (step 10a). Deploy it once, instead of merging the branches
+separately. No migration.
+
+Rehearsed on 2026-12-12 against a local copy of production (backup
+`hrms-2026-12-12-1707`, 61 collections, 352 documents) with the
+release-2 code and `NODE_ENV=production`. The steps, in order:
+
+1. **Backup** (step 1). Note the folder name.
+2. **Environment** (Render, step 2): `FILE_STORAGE` = `database`,
+   `FILE_STORAGE_BUDGET_MB` = `250`. Leave `JOBS_AUTORUN` unset (on in
+   production). Nothing else changes.
+3. **Merge** `release-2` into `main` (step 4). Good result: the Render log
+   shows `Database: hrms (expected hrms)`, "Daily jobs: automatic runs
+   are on" and "API running".
+4. **Permissions** (step 5), from a checkout of `main`, dry run first:
+   ```powershell
+   npm run prod -- src/scripts/initializePermissions.js --dry-run
+   npm run prod -- src/scripts/initializePermissions.js
+   ```
+   Good result (rehearsed): 87 in the catalogue, **1 created,
+   `award.manage`**; hr 80 (+1), manager 44 (+0), employee 30 (+0); 0
+   accounts linked. A second run: 0 created, 0 updated, +0 -0 on every
+   role. The database then holds 88 permission records: the 87 plus
+   `payroll.org.read`, retired on Day 6 (it became `salary.read`).
+   Nobody holds it and no page offers it; it is harmless and can be
+   removed later.
+5. **Files from before** (reads only):
+   `npm run prod -- src/scripts/countMissingFiles.js`. Rehearsed: 9
+   referenced, all 9 missing (1 profile photo, 7 company documents, 1
+   policy PDF): they were on Render's disk. HR uploads them again from
+   their own copies.
+6. **Daily jobs** (step 12): about 20 seconds after the API starts, all
+   three run by themselves. Rehearsed: leave credits 0 (no leave policy
+   start date is set in production, so no earned leave until HR sets
+   it), missed check-outs **3 old days marked** "missed punch" (the
+   day's status is unchanged and nobody is notified; tell HR, they are
+   early test check-ins), expiry reminders 0. A restart the same day runs
+   nothing again. Leave the jobs on from day one.
+7. **Checks** (you, then HR): step 8, the Celebrations checks below, the
+   file storage checks (upload, restart the service, open the file
+   again), and Profile, Jobs: each daily job "Done for today", run
+   "automatically". Rehearsed: the main pages for HR, a manager and an
+   employee open without errors at 1366 px and on a phone. Five HR pages
+   scroll sideways on a phone (Leave balances, Leave policy, Company
+   Profile, Holidays, the first step of Create employee); they did so
+   before this release.
+8. **HR, before the first pay run** (step 10a): set the leave policy
+   start date; set the company on every active employee (rehearsed:
+   **10 of 10 had none**), then
+   `npm run prod -- src/scripts/countEmployeesWithoutCompany.js` until it
+   shows 0.
+
+Size: the rehearsed copy took 5.85 MB on disk with its indexes, against
+512 MB on the free Atlas plan; with the 250 MB file budget it stays well
+under it.
 
 ### Celebrations and awards (branch `celebrations`, 2026-12-12)
 

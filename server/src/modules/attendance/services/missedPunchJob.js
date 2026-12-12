@@ -3,8 +3,10 @@
 // The day's status is left as it is; the employee fixes the day with a
 // regularisation request (attendance/services/regularisationService.js).
 //
-// Run with `npm run jobs:missed-punch` (scripts/runMissedPunch.js). Not
-// scheduled yet. Idempotent: flagged records are skipped.
+// Runs by itself once a day (notifications/jobs/dailyJobs.js, when
+// JOBS_AUTORUN is on), from Profile, Jobs, "Run now", or by hand with
+// `npm run jobs:missed-punch` (scripts/runMissedPunch.js). Idempotent:
+// flagged records are skipped.
 
 import Attendance from "../models/Attendance.js";
 import { todayStr } from "../../../shared/utils/time.js";
