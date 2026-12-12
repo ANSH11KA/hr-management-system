@@ -110,6 +110,8 @@ const holidayIds = [
   ),
 ].map((id) => new mongoose.Types.ObjectId(id));
 const runIds = ids(await col("payrollruns").find({ company: $in(C) }, { projection: { _id: 1 } }).toArray());
+// Awards given to the run's employees, and their audit trail.
+const AW = ids(await col("awards").find({ employee: $in(E) }, { projection: { _id: 1 } }).toArray());
 
 // ---- The rules: collection -> filter, children before parents ----
 const orFilter = (...parts) => ({ $or: parts });
@@ -140,6 +142,8 @@ const rules = [
   ["salarytemplates", { company: $in(C) }],
   ["salarycomponents", { company: $in(C) }],
   ["employeedrafts", { createdBy: $in(U) }],
+  ["awardaudits", { award: $in(AW) }],
+  ["awards", { _id: $in(AW) }],
   ["employees", { _id: $in(E) }],
   ["announcements", { _id: $in(A) }],
   ["policies", { _id: $in(P) }],

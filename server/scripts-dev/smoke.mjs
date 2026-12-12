@@ -38,6 +38,8 @@ import { applyActiveChange, applyEmailChange, loadActiveChange, loadEmailChange,
 import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
+import Award from "../src/modules/celebrations/models/Award.js";
+import { addDays as plusDays } from "../src/modules/celebrations/services/celebrationRules.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
 import { todayStr } from "../src/shared/utils/time.js";
@@ -1311,6 +1313,102 @@ const notified = async (token, type, field, id) =>
   ((await call("GET", "/notifications", token)).data?.notifications || []).some((n) => n.type === type && String(n[field]?._id || n[field]) === String(id));
 const taskIn = (r, id) => (r.data?.assignments || []).some((t) => t._id === id);
 const helperEmp = await createEmployee("helper", "employee", mgr.id);
+
+// ---------- Celebrations and awards ----------
+// Earlier runs' awards to smoke employees would block this week's award
+// (one per type and period): withdrawn here, whatever happened before.
+await check("Reset", "earlier smoke runs' awards are withdrawn", async () => {
+  const smokeIds = (await Employee.find({ "personal.firstName": "Smoke" }).select("_id").lean()).map((e) => e._id);
+  await Award.updateMany({ status: "active", employee: { $in: smokeIds } }, { $set: { status: "withdrawn", withdrawnAt: new Date(), withdrawReason: "smoke reset" } });
+  return { pass: !(await Award.exists({ status: "active", employee: { $in: smokeIds } })) };
+});
+const inTwoDays = plusDays(TODAY, 2);
+const celebrationsAs = async (token) => (await call("GET", "/celebrations", token)).data;
+const birthdayOf = (data, id) => (data?.items || []).find((i) => i.kind === "birthday" && i.employee._id === String(id));
+let celeb;
+await check("Celebrations", "a birthday in two days shows to colleagues as day and month only", async () => {
+  // Born 1990 on the day two days from now; joined three years ago today + 3.
+  const set = await call("PUT", `/employees/${emp2.id}`, hr, { personal: { dateOfBirth: `1990-${inTwoDays.slice(5)}` } });
+  if (set.status !== 200) return { pass: false, detail: msg(set) };
+  const data = await celebrationsAs(outsider.token);
+  const item = birthdayOf(data, emp2.id);
+  const json = JSON.stringify(data);
+  return { pass: Boolean(item) && item.date === inTwoDays && !json.includes("1990") && !/dateOfBirth|"age"/.test(json), detail: item ? item.date : "not listed" };
+});
+await check("Celebrations", "a work anniversary shows the years completed", async () => {
+  const joined = `${Number(TODAY.slice(0, 4)) - 3}${plusDays(TODAY, 3).slice(4)}`;
+  const r = await call("POST", "/employees", hr, {
+    email: `celeb.${RUN}@demo.com`, role: "employee", employeeId: `CELEB${RUN}`, department: "Engineering",
+    joiningDate: joined, personal: { firstName: "Smoke", lastName: "celeb" }, company: companyId,
+  });
+  if (r.status !== 201) return { pass: false, detail: msg(r) };
+  celeb = r.data.employee._id;
+  const item = ((await celebrationsAs(emp2.token))?.items || []).find((i) => i.kind === "anniversary" && i.employee._id === String(celeb));
+  return { pass: item?.years === 3, detail: item ? `${item.date} ${item.years}` : `not listed (joined ${joined})` };
+});
+await check("Celebrations", "a hidden birthday is left out for others, shown (marked) to its owner", async () => {
+  const off = await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: true });
+  const others = birthdayOf(await celebrationsAs(outsider.token), emp2.id);
+  const own = await celebrationsAs(emp2.token);
+  const mine = birthdayOf(own, emp2.id);
+  return { pass: off.status === 200 && !others && mine?.hidden === true && own.me?.hideBirthday === true, detail: msg(off) };
+});
+await check("Celebrations", "HR editing the employee doesn't change their choice", async () => {
+  await call("PUT", `/employees/${emp2.id}`, hr, { personal: { hideBirthday: false, middleName: "" } });
+  return { pass: !birthdayOf(await celebrationsAs(outsider.token), emp2.id) };
+});
+await check("Celebrations", "input checks: a bad switch value and a bad or too long range get 400", async () => {
+  const a = await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: "yes" });
+  const b = await call("GET", "/celebrations?from=2026-02-30", emp2.token);
+  const c = await call("GET", `/celebrations?from=${TODAY}&to=${plusDays(TODAY, 90)}`, emp2.token);
+  return { pass: a.status === 400 && b.status === 400 && c.status === 400, detail: `${a.status} ${b.status} ${c.status}` };
+});
+await check("Celebrations", "shown again when the owner turns it back on", async () => {
+  const on = await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: false });
+  return { pass: on.status === 200 && Boolean(birthdayOf(await celebrationsAs(outsider.token), emp2.id)) };
+});
+
+let award;
+await check("Awards", "an employee can't give an award (403)", async () =>
+  expect(await call("POST", "/awards", emp2.token, { employee: emp2.id, type: "week", date: TODAY, reason: "Self nomination" }), 403));
+await check("Awards", "HR gives Employee of the Week; the winner is notified", async () => {
+  const r = await call("POST", "/awards", hr, { employee: emp2.id, type: "week", date: TODAY, reason: `Closed the release checklist ${RUN}` });
+  award = r.data?._id;
+  const told = award && (await notified(emp2.token, "AWARD_GIVEN", "employee", emp2.id));
+  return { pass: r.status === 201 && r.data.periodStart <= TODAY && TODAY <= r.data.periodEnd && Boolean(told), detail: `${msg(r)} ${r.data?.periodLabel || ""}` };
+});
+await check("Awards", "one award per type per period: a second one gets 409", async () =>
+  expect(await call("POST", "/awards", hr, { employee: outsider.id, type: "week", date: TODAY, reason: "Also great work" }), 409));
+await check("Awards", "input checks: type, reason length, employee id", async () => {
+  const a = await call("POST", "/awards", hr, { employee: emp2.id, type: "day", date: TODAY, reason: "Great work" });
+  const b = await call("POST", "/awards", hr, { employee: emp2.id, type: "month", date: TODAY, reason: "x".repeat(301) });
+  const c = await call("POST", "/awards", hr, { employee: "not-an-id", type: "month", date: TODAY, reason: "Great work" });
+  return { pass: [a, b, c].every((r) => r.status === 400), detail: [a, b, c].map((r) => r.status).join(" ") };
+});
+await check("Awards", "everyone sees the current award and the winner's Profile list", async () => {
+  const current = (await call("GET", "/awards/current", outsider.token)).data?.awards || [];
+  const profile = (await call("GET", `/awards/employee/${emp2.id}`, outsider.token)).data?.awards || [];
+  return { pass: current.some((a) => a._id === award) && profile.some((a) => a._id === award) };
+});
+await check("Awards", "HR changes the reason; the history has both entries", async () => {
+  const r = await call("PUT", `/awards/${award}`, hr, { reason: `Closed the release checklist early ${RUN}` });
+  const history = (await call("GET", `/awards/${award}/history`, hr)).data?.history || [];
+  return { pass: r.status === 200 && history.map((h) => h.action).join(",") === "given,updated", detail: msg(r) };
+});
+await check("Awards", "HR withdraws it: gone from the dashboard and Profile; it can't be changed", async () => {
+  const w = await call("POST", `/awards/${award}/withdraw`, hr, { reason: "smoke check" });
+  const current = (await call("GET", "/awards/current", outsider.token)).data?.awards || [];
+  const profile = (await call("GET", `/awards/employee/${emp2.id}`, outsider.token)).data?.awards || [];
+  const edit = await call("PUT", `/awards/${award}`, hr, { reason: "Too late now" });
+  const history = (await call("GET", `/awards/${award}/history`, hr)).data?.history || [];
+  return { pass: w.status === 200 && !current.some((a) => a._id === award) && !profile.some((a) => a._id === award) && edit.status === 409 && history.at(-1)?.action === "withdrawn", detail: `${msg(w)} edit=${edit.status}` };
+});
+await check("Awards", "the Awards page list and the winner list need award.manage", async () => {
+  const a = await call("GET", "/awards", emp2.token);
+  const b = await call("GET", "/awards/employees", emp2.token);
+  const c = await call("GET", "/awards", hr);
+  return { pass: a.status === 403 && b.status === 403 && c.status === 200 && (c.data.awards || []).some((x) => x._id === award && x.status === "withdrawn"), detail: `${a.status} ${b.status} ${c.status}` };
+});
 
 // ---------- Tasks ----------
 let selfTask;
