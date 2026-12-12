@@ -124,6 +124,7 @@ scripts in step 5 create every collection and index they need.
 | `CLIENT_URL` | the Vercel address from V2, for example `https://<project>.vercel.app`; several addresses go comma-separated, with no trailing `/`. Set it after V2, then redeploy |
 | `FILE_STORAGE` | `database` |
 | `FILE_STORAGE_BUDGET_MB` | `250` on the free M0 plan (see "File storage budget") |
+| `JOBS_AUTORUN` | leave unset: the daily jobs then run by themselves in production (step 9) |
 | `EMAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | step S1 |
 | `LOG_LEVEL` | optional; `info` is the default |
 | `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS` | optional |
@@ -207,7 +208,7 @@ accounts and is refused on production in any case, `link:roles` and every
 | H8 | Access, User access: "File storage", "Kept in the app's database", 0 KB of 250 MB. Upload a document (a task file is quickest) and open it. On Render, Manual Deploy, Restart service; open the file again. | The file is still there after the restart. |
 
 **Leave balances start at zero.** Earned leave is credited monthly by
-`npm run jobs:leave-credits` (step 9), from the leave policy start date (H5). Until the first credit, the paid
+the daily leave-credit job (step 9), from the leave policy start date (H5). Until the first credit, the paid
 part of a leave request is limited to the balance and the rest counts as
 loss of pay. HR can add opening balances by hand in Leave.
 
@@ -218,24 +219,32 @@ payroll is opened for a company. The sensitive permissions (`payroll.*`,
 to named people with
 `npm run prod -- src/scripts/grantPermission.js <email> <permission> --reason "why"`.
 
-## 9. Scheduled jobs (Admin, in the first week)
+## 9. Daily jobs (nothing to set up; HR checks)
 
-Each one is a Render **Cron Job**: same repository and branch, Root
-Directory `server`, Build Command `npm ci`, and the same environment
-variables as the web service. Schedules are in UTC. Render charges cron
-jobs by run time; there is no free cron.
+The API runs the three daily jobs itself, free: about 20 seconds after it
+starts (on Render's free plan, the first visit after a sleep starts it),
+then every hour while it is awake, each job once a day after it
+succeeds; a failed one is tried again at the next hourly check. No Render
+Cron Job is needed. Every job is safe to run again and catches up missed
+days.
 
-| Command | Suggested schedule | What it does |
-|---|---|---|
-| `npm run jobs:leave-credits` | `0 19 * * *` (00:30 IST, daily) | monthly earned-leave credit and comp-off for days worked on an off day. **Without it no EL or comp-off is ever credited.** Safe to run daily: each credit is given once |
-| `npm run reminders:expiry` | `30 3 * * *` (09:00 IST) | reminders 30, 15 and 7 days before DSC, registration and document expiry |
-| `npm run jobs:missed-punch` | `15 19 * * *` (00:45 IST, daily) | flags days with a check-in and no check-out |
+| Job | What it does |
+|---|---|
+| Leave credits | monthly earned leave and comp-off for days worked on a weekly off or holiday. **No earned leave is credited until HR sets the leave policy start date (H5)** |
+| Missed check-outs | flags past days with a check-in and no check-out |
+| Expiry reminders | reminders 30, 15 and 7 days before DSC, registration and document expiry |
 
-Each job has `-- --dry-run`, which counts and writes nothing: run that
-once first from the Admin's computer, for example
-`npm run prod -- src/scripts/runLeaveCredits.js --dry-run`. Check: the job's
-log on Render ends without an error, and after the 1st of the month the
-employees' EL balances show 1 day.
+HR (anyone with `notification.jobs.run`) sees them on **Profile, Jobs**:
+for each job, where it stands today, the last run (automatic or by whom,
+what it did, or why it failed), earlier runs, and a **Run now** button.
+Leave credits show a plain warning while no leave policy start date is
+set, because until then no earned leave is credited.
+
+Check (HR, a minute after the first sign-in): Profile, Jobs says "The
+daily jobs run by themselves", and each daily job shows "Done for today"
+with its last run "automatically". After the 1st of the month the
+employees' EL balances show 1 day. To stop the automatic runs, set
+`JOBS_AUTORUN=off` on Render; the jobs then run only with Run now.
 
 ## 10. Backups (Admin)
 
@@ -257,7 +266,7 @@ The plans change, so check them on each provider's pricing page when you sign up
 | **Atlas M0** | 512 MB of storage for everything (data, indexes and uploaded files), shared CPU, about 100 operations a second, 500 connections, limited data transfer per week. Backups on free clusters are limited, and older plans had none. | Fine for a small company to start. Uploads count against the same 512 MB, hence the budget below. Don't rely on Atlas backups on M0: run step 10. Move to a paid tier (Flex or M10) before the data nears the limit. A full M0 cluster stops accepting writes, and the whole app stops saving. |
 | **Render free web service** | Sleeps after 15 minutes without requests; the next request waits about a minute while it wakes. 750 free hours a month per workspace. The disk is wiped at every sleep, deploy and restart. | The first person each morning waits about a minute. Files must be in the database (`FILE_STORAGE=database`), never on the disk. For a working day without waits, use a paid instance (Starter); paid instances never sleep. Pinging it to keep it awake still uses up the hours. |
 | **Vercel Hobby** | Free, but only for personal, non-commercial use. | A company's HR system is commercial use, so Vercel's terms need the **Pro** plan. The site itself is light. A Render "Static Site" also works (root `client`, build `npm run build`, publish `dist`, a rewrite of `/*` to `/index.html`). |
-| **Render cron jobs** | Not free; charged by run time. | Three short jobs (step 9). |
+| **Render cron jobs** | Not free; charged by run time. | Not needed: the API runs the daily jobs itself (step 9). |
 
 ### File storage budget
 
@@ -377,7 +386,7 @@ on `release-2` (including the file-storage check).
 | A shift | the app, on first use: a default "General shift" 09:30 to 18:30 per company | 1, plus the drill's own |
 | Leave types | the app, on first use: EL, CL, SL, LOP | 4 |
 | Holidays | HR (H5); there are none until added | 0 |
-| Leave balances | `jobs:leave-credits`, once HR sets the leave policy start date; the first leave request made 1 balance record | 0 credited |
+| Leave balances | the daily leave-credit job, once HR sets the leave policy start date; the first leave request made 1 balance record | 0 credited |
 | Payroll components, statutory rules | the app, the first time payroll is opened for a company | not opened in the drill |
 | Notification preferences, bells | the app, as things happen | 5 notifications |
 | File-storage collections | the first upload | `uploads.files` 1, `uploads.chunks` 1 |
