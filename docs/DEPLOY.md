@@ -284,3 +284,38 @@ drill.
    mongorestore --uri "<connection string>" --nsInclude "hrms.*" --drop C:\hrms-backups\hrms-<yyyy-mm-dd-hhmm>
    ```
 3. Sign in on the live site and check the main lists.
+
+## Later deploys
+
+### Celebrations and awards (branch `celebrations`, 2026-12-12)
+
+Birthdays and work anniversaries on the dashboard and calendar, the
+Recognition card, the Profile switch and awards list, and the HR Awards
+page. Same order as above, only the steps that apply:
+
+1. **Backup** (step 1).
+2. **Environment**: no changes. No new variables, no new keys.
+3. **Merge** `celebrations` into `main` (step 4); Render and Vercel deploy.
+4. **Permissions again** (step 5): the feature adds one permission,
+   `award.manage` (give, change and withdraw awards), HR by default.
+   ```powershell
+   npm run prod -- src/scripts/initializePermissions.js --dry-run
+   npm run prod -- src/scripts/initializePermissions.js
+   ```
+   Good result: **87 permissions (+1); hr 80 (+1), manager 44 (+0),
+   employee 30 (+0)**. Until this runs, HR gets "Forbidden" on the Awards
+   page and has no Awards menu item; everything else works.
+5. **Data**: no migration. Two new collections, `awards` and
+   `awardaudits`, are created by the API on the first award. Every
+   employee's birthday is shown until they switch it off on their Profile
+   (no stored value means shown).
+6. **Checks** (you, then HR):
+   - [ ] Dashboard: Celebrations and Recognition cards load (empty is fine).
+   - [ ] Calendar: B (birthday) and W (work anniversary) tags in the legend.
+   - [ ] Profile: "Show my birthday to colleagues" switch and "My awards".
+   - [ ] HR: Updates, Awards; give an award; it shows on the dashboard and
+         the winner gets a bell notification. Withdraw it if it was a test.
+
+**Rollback**: code only, as in step 14. The older code ignores the award
+records and the birthday switch; the Roles page "unknown permission"
+problem from step 14 applies to `award.manage` too.
