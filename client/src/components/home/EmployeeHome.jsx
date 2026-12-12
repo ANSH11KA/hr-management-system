@@ -127,7 +127,7 @@ export default function EmployeeHome({ work, workError }) {
       </NumberCards>
 
       <div className="grid gap-3 xl:grid-cols-3">
-        <HomeCard title="Calendar" subtitle="H holiday · A announcement · T your important task" loading={!shownMonth} error={shownMonth?.error} onRetry={retry}>
+        <HomeCard title="Calendar" subtitle="H holiday · A announcement · T your important task · B birthday · W work anniversary" loading={!shownMonth} error={shownMonth?.error} onRetry={retry}>
           {shownMonth?.data && (
             <MonthCalendar
               month={month}

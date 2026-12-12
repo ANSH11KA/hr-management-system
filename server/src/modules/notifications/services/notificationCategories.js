@@ -19,6 +19,9 @@ export const NOTIFICATION_CATEGORIES = Object.freeze([
   { key: "announcements", label: "Important announcements", emailDefault: true, emailLocked: false },
   { key: "company", label: "Company profile and DSC", emailDefault: true, emailLocked: false },
   { key: "access", label: "Sensitive access changes", emailDefault: true, emailLocked: false },
+  { key: "recognition", label: "Awards given to you", emailDefault: true, emailLocked: false },
+  { key: "wishes", label: "Birthday wishes and congratulations from colleagues", emailDefault: false, emailLocked: false },
+  { key: "employees", label: "Employee record changes made by employees", emailDefault: false, emailLocked: false },
   { key: "general", label: "Other", emailDefault: false, emailLocked: false },
 ]);
 
@@ -42,6 +45,9 @@ const BY_PREFIX = [
   ["COMPANY_", "company"],
   ["DSC_", "company"],
   ["ACCESS_", "access"],
+  ["AWARD_", "recognition"],
+  ["CELEBRATION_", "wishes"],
+  ["EMPLOYEE_", "employees"],
 ];
 
 export const categoryOf = (type) => BY_PREFIX.find(([prefix]) => String(type || "").startsWith(prefix))?.[1] || "general";

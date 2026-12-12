@@ -2,6 +2,7 @@ import { Pencil, TriangleAlert } from "lucide-react";
 
 import SectionStatusIcon from "../../../organization/components/companyProfile/SectionStatusIcon";
 import { ATTENDANCE_MODES, SECTIONS } from "../formModel";
+import { levelLabel } from "../../../../shared/employeeBackground.js";
 import { focusField } from "./focusField";
 import { STATUS_ICON } from "./statusIcon";
 
@@ -11,7 +12,8 @@ const address = (a) => [a.line1, a.line2, a.locality, a.city, a.district, a.stat
 const maskTail = (value, keep = 4) => (text(value) ? `•••• ${text(value).slice(-keep)}` : "");
 
 const summary = (key, form, { files, photo, managerName }) => {
-  const { personal, identity, contact, job, bank, statutory, education, login, attendance } = form;
+  const { personal, identity, contact, job, bank, statutory, background, login, attendance } = form;
+  const contactLine = (c) => join(c.name, (c.relation === "Other" ? c.relationOther : c.relation) && `(${c.relation === "Other" ? c.relationOther : c.relation})`, c.phone);
   switch (key) {
     case "personal":
       return [
@@ -35,7 +37,8 @@ const summary = (key, form, { files, photo, managerName }) => {
         ["Personal email", contact.personalEmail],
         ["Current address", address(contact.current)],
         ["Permanent address", contact.permanentSame ? "Same as current" : address(contact.permanent)],
-        ["Emergency contact", join(contact.emergency.name, contact.emergency.relationship && `(${contact.emergency.relationship})`, contact.emergency.phone)],
+        ["Emergency contact 1", contactLine(background.emergencyContacts[0] || {})],
+        ["Emergency contact 2", contactLine(background.emergencyContacts[1] || {})],
       ];
     case "job":
       return [
@@ -60,9 +63,16 @@ const summary = (key, form, { files, photo, managerName }) => {
       ];
     case "education":
       return [
-        ["Qualifications", education.notApplicable ? "Not applicable" : education.items.map((item) => text(item.qualification)).filter(Boolean).join(", ")],
-        ["Previous company", education.previous.companyName],
+        ["Qualifications", background.educationNotApplicable ? "Not applicable" : background.education.map((q) => join(q.course || levelLabel(q.level), text(q.passingYear) && `(${q.passingYear})`)).filter(Boolean).join(", ")],
+        ["Certifications", (background.certifications || []).map((c) => text(c.name)).filter(Boolean).join(", ")],
       ];
+    case "experience":
+      return background.isFresher
+        ? [["Previous employment", "Fresher: not applicable"]]
+        : [
+            ["Previous employers", background.employmentHistory.map((e) => text(e.company)).filter(Boolean).join(", ")],
+            ["References", background.references.map((r) => text(r.name)).filter(Boolean).join(", ")],
+          ];
     case "documents":
       return [
         ["Documents", files.map((entry) => entry.type || entry.file.name).join(", ")],

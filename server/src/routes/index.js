@@ -21,6 +21,8 @@ import performanceRoutes from "./performance.routes.js";
 import organizationRoutes from "./organization.routes.js";
 import dashboardRoutes from "./dashboard.routes.js";
 import accessRoutes from "./access.routes.js";
+import celebrationsRoutes from "./celebrations.routes.js";
+import storageRoutes from "./storage.routes.js";
 
 const r = Router();
 
@@ -42,5 +44,7 @@ r.use(performanceRoutes);
 r.use(organizationRoutes);
 r.use(dashboardRoutes);
 r.use(accessRoutes);
+r.use(celebrationsRoutes);
+r.use(storageRoutes);
 
 export default r;

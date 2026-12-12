@@ -2,11 +2,12 @@
 // Mounted from routes/index.js (order matters there).
 import { Router } from "express";
 
-import { protect } from "../middleware/auth.js";
+import { protect, requireEmployeeProfile } from "../middleware/auth.js";
 import { requireAnyPermission, requirePermission } from "../middleware/permission.js";
 import { employeeUpload } from "../middleware/employeeUpload.js";
 import * as emp from "../modules/employees/controllers/employee.js";
 import * as employeeDraft from "../modules/employees/controllers/employeeDraft.js";
+import * as background from "../modules/employees/controllers/employeeBackground.js";
 import { requireManagerProfile } from "./shared.js";
 
 const r = Router();
@@ -81,6 +82,22 @@ r.get(
   requireAnyPermission("employee.create", "employee.update", "organization.transfer.manage"),
   emp.managerOptions
 );
+
+// Education, emergency contacts, previous employment, references: HR and
+// the employee only (never managers). The employee may change only their
+// emergency contacts.
+r.get("/employees/me/background", protect, requireEmployeeProfile, background.getMine);
+r.put("/employees/me/emergency-contacts", protect, requireEmployeeProfile, background.saveMyContacts);
+// The resume: one current file. The employee may replace or remove their
+// own (HR is told); HR does it for anyone.
+r.get("/employees/me/resume", protect, requireEmployeeProfile, background.getMyResume);
+r.put("/employees/me/resume", protect, requireEmployeeProfile, employeeUpload, background.putMyResume);
+r.delete("/employees/me/resume", protect, requireEmployeeProfile, background.deleteMyResume);
+r.put("/employees/:id/resume", protect, requirePermission("employee.update"), employeeUpload, background.putResume);
+r.delete("/employees/:id/resume", protect, requirePermission("employee.update"), background.deleteResume);
+r.get("/employees/:id/background", protect, requirePermission("employee.profile.read"), background.get);
+r.put("/employees/:id/background", protect, requirePermission("employee.update"), background.save);
+r.post("/employees/:id/background/documents", protect, requirePermission("employee.update"), employeeUpload, background.addDocument);
 
 // Get individual employee (self, reports, HR)
 r.get(

@@ -21,7 +21,7 @@ export const getPayrollSettings = async (companyId) => {
 };
 
 // For the payroll run (no history).
-export const settingsForCompany = async (companyId) => effectiveSettings(await PayrollSettings.findOne({ company: companyId }).select("prorationBasis rounding paymentDay").lean());
+export const settingsForCompany = async (companyId) => effectiveSettings(await PayrollSettings.findOne({ company: companyId }).select("prorationBasis rounding paymentDay mode deductAbsences").lean());
 
 export const savePayrollSettings = async (companyId, body, user) => {
   const company = await companyOr404(companyId);

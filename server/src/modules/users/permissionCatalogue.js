@@ -23,6 +23,7 @@ export const MODULE_LABELS = Object.freeze({
   policies: "Policies",
   performance: "Performance",
   organization: "Organization",
+  celebrations: "Celebrations and awards",
   access_control: "Access control",
 });
 
@@ -102,6 +103,7 @@ export const PERMISSION_DESCRIPTIONS = Object.freeze({
   "notification.jobs.run": "Run the reminder jobs by hand.",
 
   "announcement.read": "Read announcements meant for them.",
+  "award.manage": "Give an award (Employee of the Week, Month or Year), change it or withdraw it. Everyone can see awards.",
   "announcement.manage": "Publish, change and withdraw announcements, and see who read them.",
 
   "policy.read": "Read policies meant for them and acknowledge them.",

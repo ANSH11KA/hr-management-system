@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 317 | 6 | 5 | 306 | 264 |
+| 341 | 6 | 17 | 318 | 289 |
 
 Client calls with no matching route: 0.
 
@@ -77,6 +77,29 @@ Client calls with no matching route: 0.
 | POST | `/auth/password-reset/confirm` | Public |  | yes |
 | POST | `/auth/change-password` | Any signed-in user |  | yes |
 
+## /awards
+
+| Method | Path | Access | Also | Client |
+|---|---|---|---|---|
+| GET | `/awards/current` | Any signed-in user |  | yes |
+| GET | `/awards/employee/:employeeId` | Any signed-in user |  | yes |
+| GET | `/awards/past` | Any signed-in user |  | yes |
+| GET | `/awards` | `award.manage` |  | yes |
+| GET | `/awards/employees` | `award.manage` |  | yes |
+| POST | `/awards` | `award.manage` |  | yes |
+| PUT | `/awards/:id` | `award.manage` |  | yes |
+| POST | `/awards/:id/withdraw` | `award.manage` |  | yes |
+| GET | `/awards/:id/history` | `award.manage` |  | yes |
+
+## /celebrations
+
+| Method | Path | Access | Also | Client |
+|---|---|---|---|---|
+| GET | `/celebrations` | Any signed-in user |  | yes |
+| PUT | `/celebrations/me` | Any signed-in user | employee profile | yes |
+| GET | `/celebrations/photo/:employeeId` | Any signed-in user |  | yes |
+| POST | `/celebrations/wishes` | Any signed-in user |  | yes |
+
 ## /dashboard
 
 | Method | Path | Access | Also | Client |
@@ -115,8 +138,18 @@ Client calls with no matching route: 0.
 | PUT | `/employees/:id` | `employee.update` | upload | yes |
 | GET | `/employees` | `employee.read` | requireManagerProfile | yes |
 | GET | `/employees/:id/profile-picture` | `employee.profile.read` |  | - |
-| GET | `/employees/:id/documents/:documentId` | `employee.documents.read` |  | - |
+| GET | `/employees/:id/documents/:documentId` | `employee.documents.read` |  | yes |
 | GET | `/employees/manager-options` | any of `employee.create`, `employee.update`, `organization.transfer.manage` |  | yes |
+| GET | `/employees/me/background` | Any signed-in user | employee profile | yes |
+| PUT | `/employees/me/emergency-contacts` | Any signed-in user | employee profile | yes |
+| GET | `/employees/me/resume` | Any signed-in user | employee profile | yes |
+| PUT | `/employees/me/resume` | Any signed-in user | employee profile, upload | yes |
+| DELETE | `/employees/me/resume` | Any signed-in user | employee profile | yes |
+| PUT | `/employees/:id/resume` | `employee.update` | upload | yes |
+| DELETE | `/employees/:id/resume` | `employee.update` |  | yes |
+| GET | `/employees/:id/background` | `employee.profile.read` |  | yes |
+| PUT | `/employees/:id/background` | `employee.update` |  | yes |
+| POST | `/employees/:id/background/documents` | `employee.update` | upload | yes |
 | GET | `/employees/:id` | `employee.profile.read` |  | yes |
 | PATCH | `/employees/:id/deactivate` | `employee.deactivate` |  | yes |
 | GET | `/employees/:id/lifecycle` | `employee.lifecycle.manage` |  | - |
@@ -431,6 +464,12 @@ Client calls with no matching route: 0.
 | GET | `/shifts/:id/assignments` | `shift.manage` |  | - |
 | PUT | `/shifts/:id/assignments` | `shift.manage` |  | yes |
 | GET | `/shifts/:id/candidates` | `shift.manage` |  | - |
+
+## /storage
+
+| Method | Path | Access | Also | Client |
+|---|---|---|---|---|
+| GET | `/storage/usage` | any of `user.access.manage`, `employee.create`, `organization.company.manage` |  | yes |
 
 ## /task-assignments
 

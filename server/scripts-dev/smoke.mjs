@@ -31,6 +31,7 @@ import Policy from "../src/modules/policies/models/Policy.js";
 import Announcement from "../src/modules/announcements/models/Announcement.js";
 import Location from "../src/modules/organization/models/Location.js";
 import Holiday from "../src/modules/attendance/models/Holiday.js";
+import LeaveRequest from "../src/modules/leave/models/LeaveRequest.js";
 import CompanyBankAccount from "../src/modules/organization/models/CompanyBankAccount.js";
 import Permission from "../src/modules/users/models/Permission.js";
 import AccountAudit from "../src/modules/auth/models/AccountAudit.js";
@@ -38,6 +39,12 @@ import { applyActiveChange, applyEmailChange, loadActiveChange, loadEmailChange,
 import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
+import Award from "../src/modules/celebrations/models/Award.js";
+import JobLock from "../src/modules/notifications/models/JobLock.js";
+import { EMPLOYEE_AREA, getFileStore } from "../src/shared/storage/fileStore.js";
+import { Readable } from "node:stream";
+import mongoose from "mongoose";
+import { addDays as plusDays } from "../src/modules/celebrations/services/celebrationRules.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
 import { todayStr } from "../src/shared/utils/time.js";
@@ -204,6 +211,14 @@ await check("Reset", "HR (EMP001) has no manager", async () => {
   await Employee.updateOne({ employeeId: "EMP001" }, { $set: { manager: null } });
   const hrSelf = await Employee.findOne({ employeeId: "EMP001" }).select("manager").lean();
   return { pass: Boolean(hrSelf) && !hrSelf.manager, detail: hrSelf ? `manager=${hrSelf.manager}` : "EMP001 not found" };
+});
+
+// ---------- Jobs page: leave credits say why nothing is credited ----------
+await check("Jobs", "leave credits show the 'no policy start date' notice exactly when none is set", async () => {
+  const [settings, page] = [await call("GET", "/leave-policy/settings", hr), await call("GET", "/notifications/jobs", hr)];
+  const notice = (page.data?.jobs || []).find((j) => j.key === "leave-credits")?.notice;
+  const unset = !settings.data?.policyStartDate;
+  return { pass: settings.status === 200 && page.status === 200 && Boolean(notice) === unset && (!notice || (notice.link === "/leave-policy" && /no leave policy start date/.test(notice.text))), detail: `start=${settings.data?.policyStartDate || "none"} notice=${Boolean(notice)}` };
 });
 
 // ---------- Leave policy: backfill from 2026-04-01 ----------
@@ -605,6 +620,239 @@ await check("Drafts", "creating the employee deletes the draft", async () => {
   const gone = await call("GET", `/employee-drafts/${draft._id}`, hr);
   return { pass: r.status === 201 && gone.status === 404, detail: `create ${r.status}, draft ${gone.status}` };
 });
+
+// ---------- Education, emergency contacts, experience (HR and the employee only) ----------
+{
+  const BG_DOB = "1995-06-15";
+  const bg = (extra = {}) => ({
+    education: [{ level: "Graduate", course: "B.Com", specialization: "Accounts", institution: "Example College", boardOrUniversity: "Example University", passingYear: "2016", marksType: "percentage", marks: "72.5", rollNumber: "EC/2013/77" }],
+    emergencyContacts: [
+      { name: "Lata Rao", relation: "Mother", phone: "9123456780", email: "", address: "12 Lake Road, Pune" },
+      { name: "Vinod Rao", relation: "Father", phone: "9123456781", email: "vinod@example.com", address: "12 Lake Road, Pune" },
+    ],
+    isFresher: false,
+    employmentHistory: [{ company: "Acme Pvt Ltd", designation: "Accountant", fromDate: "2017-01-02", toDate: "2022-03-31", reasonForLeaving: "Moved city" }],
+    references: [{ name: "Ravi Menon", company: "Acme Pvt Ltd", designation: "Finance Manager", phone: "9988776655", email: "ravi@example.com" }],
+    ...extra,
+  });
+  const withBg = (key, background) => basic(key, { phone: "9876501234", personal: { firstName: "Smoke", lastName: key, dateOfBirth: BG_DOB }, background });
+  let bgEmp;
+
+  await check("Background", "create with education, two contacts, an employer and a reference; stored encrypted", async () => {
+    const r = await call("POST", "/employees", hr, withBg("bga", bg()));
+    bgEmp = r.data?.employee?._id;
+    const saved = await Employee.findById(bgEmp).select("+backgroundData education emergencyContact").lean();
+    return {
+      pass: r.status === 201 && saved?.education?.[0]?.level === "Graduate" && saved.education[0].qualification === "B.Com" && saved.education[0].rollNumber === "EC/2013/77" && /^[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/.test(saved.backgroundData || "") && !/Lata|9123456780|Ravi/.test(saved.backgroundData) && !saved.emergencyContact?.name,
+      detail: `${msg(r)} level=${saved?.education?.[0]?.level}`,
+    };
+  });
+  await check("Background", "create refuses same contact phones, a future year of passing and 'to' before 'from', keyed by field", async () => {
+    const bad = bg({
+      education: [{ ...bg().education[0], passingYear: String(Number(TODAY.slice(0, 4)) + 1) }],
+      emergencyContacts: [bg().emergencyContacts[0], { ...bg().emergencyContacts[1], phone: "+91 91234 56780" }],
+      employmentHistory: [{ ...bg().employmentHistory[0], fromDate: "2022-04-01" }],
+    });
+    const r = await call("POST", "/employees", hr, withBg("bgb", bad));
+    const e = r.data?.errors || {};
+    return { pass: r.status === 400 && /same phone/.test(e["background.emergencyContacts.1.phone"] || "") && /future/.test(e["background.education.0.passingYear"] || "") && /before the from date/.test(e["background.employmentHistory.0.toDate"] || ""), detail: msg(r) };
+  });
+  await check("Background", "not a fresher: an employer and the first reference are required; a fresher needs neither", async () => {
+    const missing = await call("POST", "/employees", hr, withBg("bgc", bg({ employmentHistory: [], references: [] })));
+    const fresher = await call("POST", "/employees", hr, withBg("bgd", bg({ isFresher: true, employmentHistory: [], references: [] })));
+    return { pass: missing.status === 400 && Boolean(missing.data?.errors?.["background.employmentHistory"]) && Boolean(missing.data?.errors?.["background.references.0.name"]) && fresher.status === 201, detail: `${msg(missing)} / ${fresher.status}` };
+  });
+  await check("Background", "a certificate uploaded on create is linked to its qualification", async () => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(withBg("bge", bg()))) form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+    form.append("documents", new Blob(["%PDF-1.4\n%smoke resume\n"], { type: "application/pdf" }), "resume.pdf");
+    form.append("documents", new Blob(["%PDF-1.4\n%smoke certificate\n"], { type: "application/pdf" }), "degree.pdf");
+    form.append("documentTypes", JSON.stringify(["Resume", "Qualification Certificate"]));
+    form.append("documentLinks", JSON.stringify(["", "education.0.certificate"]));
+    const res = await fetch(API + "/employees", { method: "POST", headers: { Authorization: `Bearer ${hr}` }, body: form });
+    const data = await res.json().catch(() => ({}));
+    const saved = await Employee.findById(data?.employee?._id).lean();
+    const cert = saved?.documents?.find((d) => String(d._id) === String(saved?.education?.[0]?.certificate));
+    return { pass: res.status === 201 && cert?.documentType === "Qualification Certificate" && cert.originalName === "degree.pdf", detail: `${res.status} ${data?.message || ""} cert=${cert?.originalName}` };
+  });
+  await check("Background", "HR reads them", async () =>
+    expect(await call("GET", `/employees/${bgEmp}/background`, hr), 200, (d) => d.background?.emergencyContacts?.length === 2 && d.background.references[0].name === "Ravi Menon" && d.canEdit === true));
+  await check("Background", "a manager can't: 403 on the background, and the report's record and the team list leave them out", async () => {
+    await call("PUT", `/employees/${emp2.id}/background`, hr, { background: bg() });
+    const direct = await call("GET", `/employees/${emp2.id}/background`, mgr.token);
+    const record = await call("GET", `/employees/${emp2.id}`, mgr.token);
+    const list = await call("GET", "/employees?limit=100", mgr.token);
+    const row = (list.data?.items || []).find((e) => String(e._id) === String(emp2.id));
+    const leaked = (o) => o && ["education", "emergencyContact", "previousEmployment", "backgroundData"].some((k) => k in o);
+    return { pass: direct.status === 403 && record.status === 200 && !leaked(record.data) && Boolean(row) && !leaked(row), detail: `${direct.status} record=${record.status} leaked=${leaked(record.data)}/${leaked(row)}` };
+  });
+  await check("Background", "the employee reads their own, and can't change the rest", async () => {
+    const mine = await call("GET", "/employees/me/background", emp2.token);
+    const put = await call("PUT", `/employees/${emp2.id}/background`, emp2.token, { background: bg({ isFresher: true }) });
+    return { pass: mine.status === 200 && mine.data.background.education[0].course === "B.Com" && mine.data.canEdit === false && mine.data.canEditContacts === true && put.status === 403, detail: `${mine.status} / ${put.status}` };
+  });
+  await check("Background", "the employee updates their emergency contacts; checked; HR is told without the details", async () => {
+    const bad = await call("PUT", "/employees/me/emergency-contacts", emp2.token, { emergencyContacts: [{ name: "Arjun Rao", relation: "Brother", phone: "12345", address: "4 Hill Street, Pune" }] });
+    const ok = await call("PUT", "/employees/me/emergency-contacts", emp2.token, { emergencyContacts: [{ name: "Arjun Rao", relation: "Other", relationOther: "Cousin", phone: "9000012345", address: "4 Hill Street, Pune" }] });
+    const after = await call("GET", `/employees/${emp2.id}/background`, hr);
+    let told = [];
+    for (let i = 0; i < 10 && !told.length; i += 1) {
+      told = ((await call("GET", "/notifications", hr)).data?.notifications || []).filter((n) => n.type === "EMPLOYEE_CONTACTS_UPDATED" && n.message.includes(`EMP${RUN}`));
+      if (!told.length) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    return {
+      pass: bad.status === 400 && Boolean(bad.data?.fields?.["background.emergencyContacts.0.phone"]) && ok.status === 200 && after.data?.background?.emergencyContacts?.[0]?.relationOther === "Cousin" && after.data.background.employmentHistory[0].company === "Acme Pvt Ltd" && told.length === 1 && !/Arjun|9000012345/.test(told[0].message),
+      detail: `${bad.status} / ${ok.status} rel=${after.data?.background?.emergencyContacts?.[0]?.relationOther} co=${after.data?.background?.employmentHistory?.[0]?.company} told=${told.length} ${told[0]?.message || ""}`,
+    };
+  });
+  await check("Background", "HR uploads an experience letter and links it; marking fresher clears employers and references", async () => {
+    const form = new FormData();
+    form.append("documents", new Blob(["%PDF-1.4\n%letter\n"], { type: "application/pdf" }), "letter.pdf");
+    form.append("kind", "experienceLetter");
+    const up = await fetch(API + `/employees/${bgEmp}/background/documents`, { method: "POST", headers: { Authorization: `Bearer ${hr}` }, body: form });
+    const doc = (await up.json().catch(() => ({})))?.document;
+    const linked = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: bg({ employmentHistory: [{ ...bg().employmentHistory[0], experienceLetter: doc?._id }] }) });
+    const fresher = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: bg({ isFresher: true }) });
+    return {
+      pass: up.status === 201 && doc?.documentType === "Experience Letter" && linked.status === 200 && String(linked.data.background.employmentHistory[0].experienceLetter) === String(doc._id) && fresher.status === 200 && fresher.data.background.employmentHistory.length === 0 && fresher.data.background.references.length === 0,
+      detail: `${up.status} / ${linked.status} / ${fresher.status}`,
+    };
+  });
+  await check("Background", "the record's own save can't overwrite them (old fields ignored)", async () => {
+    const before = (await Employee.findById(bgEmp).lean()).education.length;
+    const form = new FormData();
+    form.append("education", JSON.stringify([]));
+    form.append("emergencyContact", JSON.stringify({ name: "Overwrite", phone: "9999999999" }));
+    const res = await fetch(API + `/employees/${bgEmp}`, { method: "PUT", headers: { Authorization: `Bearer ${hr}` }, body: form });
+    const after = await Employee.findById(bgEmp).lean();
+    return { pass: res.status === 200 && before === 1 && after.education.length === 1 && after.emergencyContact?.name !== "Overwrite", detail: `${res.status} education ${before} -> ${after.education.length}` };
+  });
+
+  // ---------- Education tabs, certifications, the resume ----------
+  const tabs = (extra = {}) =>
+    bg({
+      education: [
+        { level: "Secondary Education", boardOrUniversity: "CBSE", institution: "Kendriya Vidyalaya", passingYear: "2011", marksType: "percentage", marks: "88", rollNumber: "1234567" },
+        { level: "Higher Education", stream: "Commerce", boardOrUniversity: "CBSE", institution: "Kendriya Vidyalaya", passingYear: "2013" },
+        { level: "Graduate", course: "B.Com", institution: "Example College", boardOrUniversity: "Example University", passingYear: "2016" },
+        { level: "Post Doctorate", course: "Public finance", institution: "Example Institute", fromYear: "2023", passingYear: "2025" },
+      ],
+      certifications: [{ name: "Certified Payroll Professional", issuedBy: "Example Payroll Board", issueDate: "2024-05-10", validUntil: "2027-05-09", number: "cpp-2024-77" }],
+      ...extra,
+    });
+  const pdf = (name, body = "%PDF-1.4\n%x\n") => {
+    const form = new FormData();
+    form.append("documents", new Blob([body], { type: "application/pdf" }), name);
+    return form;
+  };
+  const putFile = async (path, token, form, method = "PUT") => {
+    const res = await fetch(API + path, { method, headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  // Whether a stored file is there (the stream opened is closed unread).
+  const stored = async (name) => {
+    if (!name) return false;
+    const found = await getFileStore().open(EMPLOYEE_AREA, name);
+    found?.stream?.destroy?.();
+    return Boolean(found);
+  };
+  const resumesOf = async (id) => ((await Employee.findById(id).select("documents").lean())?.documents || []).filter((d) => d.documentType === "Resume");
+
+  await check("Education tabs", "levels stored as before (High School keeps its name as the course), stream, from/to years; certifications encrypted", async () => {
+    const r = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: tabs() });
+    const saved = await Employee.findById(bgEmp).select("+backgroundData education").lean();
+    const byLevel = Object.fromEntries((saved?.education || []).map((q) => [q.level, q]));
+    const cert = r.data?.background?.certifications?.[0];
+    return {
+      pass: r.status === 200 && byLevel["Secondary Education"]?.qualification === "High School" && byLevel["Higher Education"]?.stream === "Commerce" && byLevel["Post Doctorate"]?.fromYear === 2023 && byLevel["Post Doctorate"]?.passingYear === 2025 && cert?.number === "CPP-2024-77" && !/Payroll Professional|CPP-2024/.test(saved.backgroundData || ""),
+      detail: `${msg(r)} levels=${Object.keys(byLevel).join(",")}`,
+    };
+  });
+  await check("Education tabs", "checks: issue date not in the future, valid until not before it, to year not before from year, stream from the list", async () => {
+    const r = await call("PUT", `/employees/${bgEmp}/background`, hr, {
+      background: tabs({
+        education: [{ level: "Higher Education", stream: "Medicine", institution: "DAV School", passingYear: "2013" }, { level: "Post Doctorate", course: "Public finance", institution: "Example Institute", fromYear: "2024", passingYear: "2023" }],
+        certifications: [{ name: "Certified Payroll Professional", issuedBy: "Example Payroll Board", issueDate: "2999-01-01" }, { name: "Excel Expert", issuedBy: "Example Board", issueDate: "2024-05-10", validUntil: "2024-05-01" }],
+      }),
+    });
+    const e = r.data?.fields || {};
+    return {
+      pass: r.status === 400 && /future/.test(e["background.certifications.0.issueDate"] || "") && /before the issue date/.test(e["background.certifications.1.validUntil"] || "") && /before the from year/.test(e["background.education.1.passingYear"] || "") && Boolean(e["background.education.0.stream"]),
+      detail: msg(r),
+    };
+  });
+  await check("Education tabs", "a certification's file: uploaded as Certification and linked", async () => {
+    const form = pdf("cpp.pdf");
+    form.append("kind", "certification");
+    const up = await putFile(`/employees/${bgEmp}/background/documents`, hr, form, "POST");
+    const doc = up.data?.document;
+    const linked = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: tabs({ certifications: [{ ...tabs().certifications[0], file: doc?._id }] }) });
+    return { pass: up.status === 201 && doc?.documentType === "Certification" && String(linked.data?.background?.certifications?.[0]?.file) === String(doc?._id), detail: `${up.status} / ${msg(linked)}` };
+  });
+  await check("Education tabs", "education not applicable: nothing of it stored; certifications kept; turned off again", async () => {
+    const na = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: tabs({ educationNotApplicable: true }) });
+    const saved = await Employee.findById(bgEmp).select("education").lean();
+    const back = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: tabs() });
+    return {
+      pass: na.status === 200 && na.data.background.educationNotApplicable === true && saved.education.length === 0 && na.data.background.certifications.length === 1 && back.status === 200 && back.data.background.education.length === 4,
+      detail: `${msg(na)} education=${saved?.education?.length} / ${back.status}`,
+    };
+  });
+  await check("Resume", "HR: a new resume replaces the old one; the old file is removed from the store; counted in storage", async () => {
+    const usedBefore = (await call("GET", "/storage/usage", hr)).data?.usedBytes ?? 0;
+    const first = await putFile(`/employees/${bgEmp}/resume`, hr, pdf("cv-2024.pdf", "%PDF-1.4\n" + "a".repeat(2000)));
+    const [oldDoc] = await resumesOf(bgEmp);
+    const second = await putFile(`/employees/${bgEmp}/resume`, hr, pdf("cv-2026.pdf"));
+    const now = await resumesOf(bgEmp);
+    const oldGone = Boolean(oldDoc?.filename) && !(await stored(oldDoc.filename));
+    const newThere = await stored(now[0]?.filename);
+    const view = await call("GET", `/employees/${bgEmp}/background`, hr);
+    const usedAfter = (await call("GET", "/storage/usage", hr)).data?.usedBytes ?? 0;
+    return {
+      pass: first.status === 200 && second.status === 200 && now.length === 1 && now[0].originalName === "cv-2026.pdf" && oldGone && newThere && view.data?.resume?.originalName === "cv-2026.pdf" && view.data.canEditResume === true && usedAfter > usedBefore,
+      detail: `${first.status}/${second.status} resumes=${now.length} oldGone=${oldGone} newThere=${newThere} used ${usedBefore}->${usedAfter}`,
+    };
+  });
+  await check("Resume", "not a general document any more: the record's own save refuses it", async () => {
+    const form = pdf("cv.pdf");
+    form.append("documentTypes", JSON.stringify(["Resume"]));
+    const r = await putFile(`/employees/${bgEmp}`, hr, form);
+    return { pass: r.status === 400 && /Resume/.test(r.data?.message || "") && (await resumesOf(bgEmp)).length === 1, detail: `${r.status} ${r.data?.message || ""}` };
+  });
+  await check("Resume", "a non-PDF/image is refused", async () => {
+    const form = new FormData();
+    form.append("documents", new Blob(["plain"], { type: "text/plain" }), "cv.txt");
+    const r = await putFile(`/employees/${bgEmp}/resume`, hr, form);
+    return { pass: r.status === 400, detail: `${r.status} ${r.data?.message || ""}` };
+  });
+  await check("Resume", "the employee replaces and opens their own; HR is told without the file name; never someone else's", async () => {
+    const mine = await putFile("/employees/me/resume", emp2.token, pdf("emp-private-cv.pdf"));
+    const open = await fetch(API + "/employees/me/resume", { headers: { Authorization: `Bearer ${emp2.token}` } });
+    const other = await putFile(`/employees/${bgEmp}/resume`, emp2.token, pdf("x.pdf"));
+    let told = [];
+    for (let i = 0; i < 10 && !told.length; i += 1) {
+      told = ((await call("GET", "/notifications", hr)).data?.notifications || []).filter((n) => n.title === "Resume updated" && n.message.includes(`EMP${RUN}`));
+      if (!told.length) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    return {
+      pass: mine.status === 200 && open.status === 200 && /pdf/.test(open.headers.get("content-type") || "") && other.status === 403 && told.length === 1 && !/emp-private-cv/.test(told[0].message),
+      detail: `${mine.status} open=${open.status} other=${other.status} told=${told.length}`,
+    };
+  });
+  await check("Resume", "a manager sees no resume, certificate or certification in the report's record", async () => {
+    const view = await call("GET", `/employees/${emp2.id}`, mgr.token);
+    const types = (view.data?.documents || view.data?.employee?.documents || []).map((d) => d.documentType);
+    const bgView = await call("GET", `/employees/${emp2.id}/background`, mgr.token);
+    return { pass: view.status === 200 && !types.some((t) => ["Resume", "Certification", "Qualification Certificate", "Experience Letter"].includes(t)) && bgView.status === 403, detail: `${view.status} types=${types.join(",")} bg=${bgView.status}` };
+  });
+  await check("Resume", "the employee removes their own: record and file gone; removing again is 404", async () => {
+    const [doc] = await resumesOf(emp2.id);
+    const del = await call("DELETE", "/employees/me/resume", emp2.token);
+    const again = await call("DELETE", "/employees/me/resume", emp2.token);
+    const fileGone = Boolean(doc?.filename) && !(await stored(doc.filename));
+    return { pass: del.status === 200 && again.status === 404 && (await resumesOf(emp2.id)).length === 0 && fileGone, detail: `${del.status} / ${again.status} fileGone=${fileGone}` };
+  });
+}
 
 // ---------- Monthly EL job ----------
 await check("EL job", "credits new joiners from the policy start", async () => {
@@ -1312,6 +1560,170 @@ const notified = async (token, type, field, id) =>
 const taskIn = (r, id) => (r.data?.assignments || []).some((t) => t._id === id);
 const helperEmp = await createEmployee("helper", "employee", mgr.id);
 
+// ---------- Celebrations and awards ----------
+// Earlier runs' awards to smoke employees would block this week's award
+// (one per type and period): withdrawn here, whatever happened before.
+await check("Reset", "earlier smoke runs' awards are withdrawn", async () => {
+  const smokeIds = (await Employee.find({ "personal.firstName": "Smoke" }).select("_id").lean()).map((e) => e._id);
+  await Award.updateMany({ status: "active", employee: { $in: smokeIds } }, { $set: { status: "withdrawn", withdrawnAt: new Date(), withdrawReason: "smoke reset" } });
+  return { pass: !(await Award.exists({ status: "active", employee: { $in: smokeIds } })) };
+});
+const inTwoDays = plusDays(TODAY, 2);
+const celebrationsAs = async (token) => (await call("GET", "/celebrations", token)).data;
+const birthdayOf = (data, id) => (data?.items || []).find((i) => i.kind === "birthday" && i.employee._id === String(id));
+let celeb;
+await check("Celebrations", "a birthday in two days shows to colleagues as day and month only", async () => {
+  // Born 1990 on the day two days from now; joined three years ago today + 3.
+  const set = await call("PUT", `/employees/${emp2.id}`, hr, { personal: { dateOfBirth: `1990-${inTwoDays.slice(5)}` } });
+  if (set.status !== 200) return { pass: false, detail: msg(set) };
+  const data = await celebrationsAs(outsider.token);
+  const item = birthdayOf(data, emp2.id);
+  const json = JSON.stringify(data);
+  return { pass: Boolean(item) && item.date === inTwoDays && !json.includes("1990") && !/dateOfBirth|"age"/.test(json), detail: item ? item.date : "not listed" };
+});
+await check("Celebrations", "a work anniversary shows the years completed", async () => {
+  const joined = `${Number(TODAY.slice(0, 4)) - 3}${plusDays(TODAY, 3).slice(4)}`;
+  const r = await call("POST", "/employees", hr, {
+    email: `celeb.${RUN}@demo.com`, role: "employee", employeeId: `CELEB${RUN}`, department: "Engineering",
+    joiningDate: joined, personal: { firstName: "Smoke", lastName: "celeb" }, company: companyId,
+  });
+  if (r.status !== 201) return { pass: false, detail: msg(r) };
+  celeb = r.data.employee._id;
+  const item = ((await celebrationsAs(emp2.token))?.items || []).find((i) => i.kind === "anniversary" && i.employee._id === String(celeb));
+  return { pass: item?.years === 3, detail: item ? `${item.date} ${item.years}` : `not listed (joined ${joined})` };
+});
+await check("Celebrations", "a hidden birthday is left out for others, shown (marked) to its owner", async () => {
+  const off = await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: true });
+  const others = birthdayOf(await celebrationsAs(outsider.token), emp2.id);
+  const own = await celebrationsAs(emp2.token);
+  const mine = birthdayOf(own, emp2.id);
+  return { pass: off.status === 200 && !others && mine?.hidden === true && own.me?.hideBirthday === true, detail: msg(off) };
+});
+await check("Celebrations", "HR editing the employee doesn't change their choice", async () => {
+  await call("PUT", `/employees/${emp2.id}`, hr, { personal: { hideBirthday: false, middleName: "" } });
+  return { pass: !birthdayOf(await celebrationsAs(outsider.token), emp2.id) };
+});
+await check("Celebrations", "input checks: a bad switch value and a bad or too long range get 400", async () => {
+  const a = await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: "yes" });
+  const b = await call("GET", "/celebrations?from=2026-02-30", emp2.token);
+  const c = await call("GET", `/celebrations?from=${TODAY}&to=${plusDays(TODAY, 90)}`, emp2.token);
+  return { pass: a.status === 400 && b.status === 400 && c.status === 400, detail: `${a.status} ${b.status} ${c.status}` };
+});
+await check("Celebrations", "shown again when the owner turns it back on", async () => {
+  const on = await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: false });
+  return { pass: on.status === 200 && Boolean(birthdayOf(await celebrationsAs(outsider.token), emp2.id)) };
+});
+
+// Photos: a 1x1 PNG fixture in the private uploads folder for emp2 (birthday
+// in two days) and mgr (nothing to celebrate); removed at the end.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
+const photoFile = `smoke-photo-${RUN}.png`;
+// Into the same file store the API uses (FILE_STORAGE; GridFS for smoke:local).
+await getFileStore().save(EMPLOYEE_AREA, photoFile, Readable.from([PNG]), { contentType: "image/png" });
+await Employee.updateMany({ _id: { $in: [emp2.id, mgr.id] } }, { $set: { profilePicture: { filename: photoFile, originalName: "me.png", mimeType: "image/png" } } });
+const photoAs = async (token, id) => {
+  const res = await fetch(`${API}/celebrations/photo/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+  const body = Buffer.from(await res.arrayBuffer());
+  return { status: res.status, type: res.headers.get("content-type") || "", body, headers: JSON.stringify([...res.headers]) };
+};
+await check("Celebrations", "a colleague sees the photo of someone celebrating soon; the list says only hasPhoto", async () => {
+  const p = await photoAs(outsider.token, emp2.id);
+  const data = await celebrationsAs(outsider.token);
+  const json = JSON.stringify(data);
+  return {
+    pass: p.status === 200 && p.type.startsWith("image/png") && p.body.equals(PNG) && !p.headers.includes(photoFile) && birthdayOf(data, emp2.id)?.employee.hasPhoto === true && !json.includes(photoFile) && !/filename|private_uploads/.test(json),
+    detail: `${p.status} ${p.type}`,
+  };
+});
+await check("Celebrations", "no photo of someone not shown (404, same as none); a hidden birthday hides the photo from others, not from its owner", async () => {
+  const notShown = await photoAs(outsider.token, mgr.id);
+  await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: true });
+  const hidden = await photoAs(outsider.token, emp2.id);
+  const own = await photoAs(emp2.token, emp2.id);
+  await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: false });
+  const bad = await photoAs(outsider.token, "not-an-id");
+  return { pass: notShown.status === 404 && hidden.status === 404 && own.status === 200 && bad.status === 400, detail: `${notShown.status} ${hidden.status} ${own.status} ${bad.status}` };
+});
+
+// Wishes: the outsider has a birthday today.
+await Employee.updateOne({ _id: outsider.id }, { $set: { "personal.dateOfBirth": new Date(`1991-${TODAY.slice(5)}T00:00:00Z`) } });
+await check("Celebrations", "Send wishes: a bell notification naming the sender; once a day; marked as sent", async () => {
+  const first = await call("POST", "/celebrations/wishes", emp2.token, { employeeId: outsider.id, kind: "birthday" });
+  const again = await call("POST", "/celebrations/wishes", emp2.token, { employeeId: outsider.id, kind: "birthday" });
+  const inbox = (await call("GET", "/notifications", outsider.token)).data?.notifications || [];
+  const wish = inbox.find((n) => n.type === "CELEBRATION_WISH");
+  const sender = (await User.findOne({ email: `emp.${RUN}@demo.com` }).select("name").lean())?.name;
+  const mine = (await celebrationsAs(emp2.token)).items.find((i) => i.kind === "birthday" && i.employee._id === String(outsider.id) && i.date === TODAY);
+  return {
+    pass: first.status === 201 && again.status === 409 && Boolean(wish) && Boolean(sender) && wish.title.includes(sender) && mine?.wished === true,
+    detail: `${first.status} ${again.status} ${wish?.title || "no notification"}`,
+  };
+});
+await check("Celebrations", "wishes: not to yourself, not without a celebration today, no free text, input checks", async () => {
+  const self = await call("POST", "/celebrations/wishes", outsider.token, { employeeId: outsider.id, kind: "birthday" });
+  const notToday = await call("POST", "/celebrations/wishes", outsider.token, { employeeId: emp2.id, kind: "birthday" });
+  const wrongKind = await call("POST", "/celebrations/wishes", hr, { employeeId: outsider.id, kind: "anniversary" });
+  const badKind = await call("POST", "/celebrations/wishes", hr, { employeeId: outsider.id, kind: "party" });
+  const fromHr = await call("POST", "/celebrations/wishes", hr, { employeeId: outsider.id, kind: "birthday", message: "free text is ignored" });
+  const stored = await mongoose.connection.collection("celebrationwishes").findOne({ to: new mongoose.Types.ObjectId(outsider.id), kind: "birthday" }, { sort: { _id: -1 } });
+  return {
+    pass: self.status === 400 && notToday.status === 409 && wrongKind.status === 409 && badKind.status === 400 && fromHr.status === 201 && stored && !("message" in stored),
+    detail: `${self.status} ${notToday.status} ${wrongKind.status} ${badKind.status} ${fromHr.status}`,
+  };
+});
+await check("Celebrations", "past awards are open to everyone signed in; limit checked", async () => {
+  const a = await call("GET", "/awards/past", outsider.token);
+  const b = await call("GET", "/awards/past?limit=0", outsider.token);
+  const c = await call("GET", "/awards/past");
+  return { pass: a.status === 200 && Array.isArray(a.data.awards) && typeof a.data.total === "number" && b.status === 400 && c.status === 401, detail: `${a.status} ${b.status} ${c.status}` };
+});
+
+let award;
+await check("Awards", "an employee can't give an award (403)", async () =>
+  expect(await call("POST", "/awards", emp2.token, { employee: emp2.id, type: "week", date: TODAY, reason: "Self nomination" }), 403));
+await check("Awards", "HR gives Employee of the Week; the winner is notified", async () => {
+  const r = await call("POST", "/awards", hr, { employee: emp2.id, type: "week", date: TODAY, reason: `Closed the release checklist ${RUN}` });
+  award = r.data?._id;
+  const told = award && (await notified(emp2.token, "AWARD_GIVEN", "employee", emp2.id));
+  return { pass: r.status === 201 && r.data.periodStart <= TODAY && TODAY <= r.data.periodEnd && Boolean(told), detail: `${msg(r)} ${r.data?.periodLabel || ""}` };
+});
+await check("Awards", "one award per type per period: a second one gets 409", async () =>
+  expect(await call("POST", "/awards", hr, { employee: outsider.id, type: "week", date: TODAY, reason: "Also great work" }), 409));
+await check("Awards", "input checks: type, reason length, employee id", async () => {
+  const a = await call("POST", "/awards", hr, { employee: emp2.id, type: "day", date: TODAY, reason: "Great work" });
+  const b = await call("POST", "/awards", hr, { employee: emp2.id, type: "month", date: TODAY, reason: "x".repeat(301) });
+  const c = await call("POST", "/awards", hr, { employee: "not-an-id", type: "month", date: TODAY, reason: "Great work" });
+  return { pass: [a, b, c].every((r) => r.status === 400), detail: [a, b, c].map((r) => r.status).join(" ") };
+});
+await check("Awards", "everyone sees the current award and the winner's Profile list", async () => {
+  const current = (await call("GET", "/awards/current", outsider.token)).data?.awards || [];
+  const profile = (await call("GET", `/awards/employee/${emp2.id}`, outsider.token)).data?.awards || [];
+  return { pass: current.some((a) => a._id === award) && profile.some((a) => a._id === award) };
+});
+await check("Awards", "HR changes the reason; the history has both entries", async () => {
+  const r = await call("PUT", `/awards/${award}`, hr, { reason: `Closed the release checklist early ${RUN}` });
+  const history = (await call("GET", `/awards/${award}/history`, hr)).data?.history || [];
+  return { pass: r.status === 200 && history.map((h) => h.action).join(",") === "given,updated", detail: msg(r) };
+});
+await check("Awards", "HR withdraws it: gone from the dashboard and Profile; it can't be changed", async () => {
+  const w = await call("POST", `/awards/${award}/withdraw`, hr, { reason: "smoke check" });
+  const current = (await call("GET", "/awards/current", outsider.token)).data?.awards || [];
+  const profile = (await call("GET", `/awards/employee/${emp2.id}`, outsider.token)).data?.awards || [];
+  const edit = await call("PUT", `/awards/${award}`, hr, { reason: "Too late now" });
+  const history = (await call("GET", `/awards/${award}/history`, hr)).data?.history || [];
+  return { pass: w.status === 200 && !current.some((a) => a._id === award) && !profile.some((a) => a._id === award) && edit.status === 409 && history.at(-1)?.action === "withdrawn", detail: `${msg(w)} edit=${edit.status}` };
+});
+await check("Awards", "the Awards page list and the winner list need award.manage", async () => {
+  const a = await call("GET", "/awards", emp2.token);
+  const b = await call("GET", "/awards/employees", emp2.token);
+  const c = await call("GET", "/awards", hr);
+  return { pass: a.status === 403 && b.status === 403 && c.status === 200 && (c.data.awards || []).some((x) => x._id === award && x.status === "withdrawn"), detail: `${a.status} ${b.status} ${c.status}` };
+});
+
+// The photo fixture goes; the records pointing at it go with the run.
+await getFileStore().remove(EMPLOYEE_AREA, photoFile);
+await Employee.updateMany({ _id: { $in: [emp2.id, mgr.id] } }, { $set: { profilePicture: { filename: "", originalName: "", mimeType: "" } } });
+
 // ---------- Tasks ----------
 let selfTask;
 let teamTask;
@@ -1381,6 +1793,38 @@ await check("Tasks", "only the uploader removes a file", async () => {
   const own = await call("DELETE", `/task-assignments/${teamTask}/attachments/${fileId}`, emp2.token);
   return { pass: other.status === 403 && own.status === 200, detail: `${other.status} / ${own.status}` };
 });
+// File storage (shared/storage/fileStore.js): the usage numbers, and a
+// file several chunks long comes back byte for byte, streamed.
+const storageUsageNow = async (token) => call("GET", "/storage/usage", token);
+await check("File storage", "HR sees the space used against the budget; an employee can't", async () => {
+  const mine = await storageUsageNow(hr);
+  const emp = await storageUsageNow(emp2.token);
+  const d = mine.data || {};
+  const ok = mine.status === 200 && d.budgetBytes > 0 && Number.isFinite(d.usedBytes) && ["ok", "warn", "full"].includes(d.level) && / of .* used$/.test(d.text || "") && d.warnPercent === 70;
+  return { pass: ok && emp.status === 403, detail: `${mine.status} ${d.driver} ${d.text} / emp ${emp.status}` };
+});
+await check("File storage", "a 700 KB file is stored, counted, sent back byte for byte and removed", async () => {
+  const before = (await storageUsageNow(hr)).data;
+  const bytes = new Uint8Array(700 * 1024);
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = (i * 31 + 7) % 251;
+  bytes.set(new TextEncoder().encode("%PDF-1.4"), 0);
+  const up = await upload(`/task-assignments/${teamTask}/attachments`, emp2.token, "big.pdf", "application/pdf", bytes);
+  const id = up.data?.attachment?._id;
+  const during = (await storageUsageNow(hr)).data;
+  const res = await fetch(API + `/task-assignments/${teamTask}/attachments/${id}`, { headers: { Authorization: `Bearer ${mgr.token}` } });
+  const back = new Uint8Array(await res.arrayBuffer());
+  const same = back.length === bytes.length && back.every((b, i) => b === bytes[i]);
+  const headers = res.headers.get("content-length") === String(bytes.length) && res.headers.get("cache-control") === "private, no-store";
+  const del = await call("DELETE", `/task-assignments/${teamTask}/attachments/${id}`, emp2.token);
+  const after = (await storageUsageNow(hr)).data;
+  const counted = during.usedBytes - before.usedBytes === bytes.length && during.files === before.files + 1;
+  const released = after.usedBytes === before.usedBytes && after.files === before.files;
+  return {
+    pass: up.status === 201 && res.status === 200 && same && headers && counted && del.status === 200 && released,
+    detail: `up=${up.status} dl=${res.status} same=${same} headers=${headers} counted=${counted} released=${released}`,
+  };
+});
+
 await check("Tasks", "the manager adds a team member as helper (notified); someone outside the team is refused", async () => {
   const out = await call("POST", `/task-assignments/${teamTask}/helpers`, mgr.token, { employeeId: outsider.id });
   const r = await call("POST", `/task-assignments/${teamTask}/helpers`, mgr.token, { employeeId: helperEmp.id });
@@ -2521,12 +2965,19 @@ await check("Notifications", "preferences: email per category; payslip email can
 });
 
 // ---------- Reminder jobs (not scheduled; run by hand) ----------
-await check("Reminders", "only holders of notification.jobs.run can see or run jobs; none is scheduled", async () => {
+await check("Reminders", "only holders of notification.jobs.run can see or run jobs; reminder jobs are by hand, daily jobs automatic (off on this dev server)", async () => {
   const [asEmp, asMgr, list] = [await call("GET", "/notifications/jobs", emp2.token), await call("POST", "/notifications/jobs/dar-reminders/run", mgr.token), await call("GET", "/notifications/jobs", hr)];
-  const keys = (list.data?.jobs || []).map((j) => j.key);
+  const jobs = list.data?.jobs || [];
+  const auto = (k) => jobs.find((j) => j.key === k)?.automatic;
   return {
-    pass: asEmp.status === 403 && asMgr.status === 403 && list.status === 200 && ["dar-reminders", "task-deadlines", "policy-acks", "announcements-due"].every((k) => keys.includes(k)) && list.data.jobs.every((j) => j.scheduled === false),
-    detail: `${asEmp.status} ${asMgr.status} ${list.status} ${keys.join(",")}`,
+    pass:
+      asEmp.status === 403 &&
+      asMgr.status === 403 &&
+      list.status === 200 &&
+      ["dar-reminders", "task-deadlines", "policy-acks", "announcements-due"].every((k) => auto(k) === false) &&
+      ["leave-credits", "missed-punch", "expiry-reminders"].every((k) => auto(k) === true) &&
+      list.data.automatic === false,
+    detail: `${asEmp.status} ${asMgr.status} ${list.status} ${jobs.map((j) => `${j.key}:${j.automatic}`).join(",")} serverAuto=${list.data?.automatic}`,
   };
 });
 // Fixture: a policy published 3 days ago (past the 2-day grace).
@@ -2562,7 +3013,41 @@ await check("Reminders", "dar-reminders and task-deadlines run, and a second run
 await check("Reminders", "each run is recorded with who ran it", async () => {
   const list = await call("GET", "/notifications/jobs", hr);
   const last = (list.data?.jobs || []).find((j) => j.key === "policy-acks")?.lastRuns?.[0];
-  return { pass: last?.status === "done" && Boolean(last?.by?.name) && typeof last?.result?.sent === "number", detail: `${last?.status} by ${last?.by?.name}` };
+  return { pass: last?.status === "done" && last?.trigger === "manual" && Boolean(last?.by) && /reminder\(s\) sent/.test(last?.summary || ""), detail: `${last?.status} ${last?.trigger} by ${last?.by}: ${last?.summary}` };
+});
+
+// ---------- Daily jobs: Run now, and the lock per job and day ----------
+await check("Daily jobs", "Run now: leave credits, missed check-outs and expiry reminders each run and say what they did", async () => {
+  const out = [];
+  for (const job of ["leave-credits", "missed-punch", "expiry-reminders"]) {
+    const r = await call("POST", `/notifications/jobs/${job}/run`, hr);
+    out.push({ ok: r.status === 200 && r.data?.status === "done" && typeof r.data?.summary === "string", detail: `${job} ${r.status} ${r.data?.status}: ${r.data?.message}` });
+  }
+  return { pass: out.every((o) => o.ok), detail: out.map((o) => o.detail).join(" | ") };
+});
+await check("Daily jobs", "leave credits again: nothing new is credited (each credit once)", async () => {
+  const r = await call("POST", "/notifications/jobs/leave-credits/run", hr);
+  return { pass: r.status === 200 && r.data?.status === "done" && r.data.result?.elCredits === 0 && r.data.result?.compOffCredits === 0 && !r.data.result?.elSkipped, detail: `${r.status} ${r.data?.message}` };
+});
+await check("Daily jobs", "the day's lock: a running job answers 409; a lock past its time is taken over; the day is then done", async () => {
+  const day = todayStr();
+  await JobLock.init();
+  await JobLock.updateOne({ job: "missed-punch", day }, { $set: { state: "running", trigger: "auto", lockedAt: new Date(), expiresAt: new Date(Date.now() + 10 * 60000) } }, { upsert: true });
+  const busy = await call("POST", "/notifications/jobs/missed-punch/run", hr);
+  await JobLock.updateOne({ job: "missed-punch", day }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+  const taken = await call("POST", "/notifications/jobs/missed-punch/run", hr);
+  const page = await call("GET", "/notifications/jobs", hr);
+  const job = (page.data?.jobs || []).find((j) => j.key === "missed-punch");
+  return {
+    pass: busy.status === 409 && /running now/.test(busy.data?.message || "") && taken.status === 200 && taken.data?.status === "done" && job?.today === "done" && job.lastRuns?.[0]?.trigger === "manual",
+    detail: `${busy.status} ${busy.data?.message} / ${taken.status} ${taken.data?.status} / today=${job?.today}`,
+  };
+});
+await check("Daily jobs", "two Run now at once: never two runs of the same job at the same time", async () => {
+  const before = (await call("GET", "/notifications/jobs", hr)).data?.jobs?.find((j) => j.key === "expiry-reminders")?.lastRuns?.[0]?._id;
+  const [a, b] = await Promise.all([call("POST", "/notifications/jobs/expiry-reminders/run", hr), call("POST", "/notifications/jobs/expiry-reminders/run", hr)]);
+  const statuses = [a.status, b.status].sort();
+  return { pass: (statuses[0] === 200 && statuses[1] === 409) || (statuses[0] === 200 && statuses[1] === 200), detail: `${statuses.join("/")} (409 when they overlap) before=${Boolean(before)}` };
 });
 
 // ====================================================================
@@ -2595,15 +3080,15 @@ const payLoc = await (async () => {
   return r.data?._id || r.data?.location?._id || r.data?.data?._id || null;
 })();
 await Location.updateOne({ _id: payLoc }, { $set: { "address.state": "Karnataka" } });
-const createIn = async (key) => {
+const createIn = async (key, { company = payCo, joiningDate = "2025-01-15" } = {}) => {
   const r = await call("POST", "/employees", hr, {
     email: `${key}.${RUN}@demo.com`,
     role: "employee",
     employeeId: `${key.toUpperCase()}${RUN}`,
     department: "Finance",
-    joiningDate: "2025-01-15",
+    joiningDate,
     personal: { firstName: "Smoke", lastName: key },
-    company: payCo,
+    company,
   });
   if (r.status !== 201) throw new Error(`create ${key}: ${msg(r)}`);
   const set = await call("POST", `/auth/invite/${r.data.invite?.token}`, null, { password: NEW_PASSWORD });
@@ -2622,12 +3107,13 @@ const grant = async (person, codes) => {
 };
 await grant(prep, ["payroll.manage", "payroll.approve", "salary.manage", "salary.read"]);
 await grant(appr, ["payroll.approve", "salary.read"]);
-// The payroll checks' amounts assume the default settings (calendar-day
-// proration, half-up to the rupee, pay day 1): set them explicitly.
-await check("Reset", "payroll settings of the test company at the defaults", async () => {
-  const r = await call("PUT", `/payroll/settings/${payCo}`, prep.token, { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
+// The payroll checks' amounts assume statutory mode with calendar-day
+// proration, half-up to the rupee, pay day 1, and absences deducted (B's
+// missed day, and the carry-over for it): set them explicitly.
+await check("Reset", "payroll settings of the test company: statutory, defaults, absences deducted", async () => {
+  const r = await call("PUT", `/payroll/settings/${payCo}`, prep.token, { mode: "statutory", deductAbsences: true, prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
   const s = r.data?.settings || {};
-  return { pass: r.status === 200 && s.prorationBasis === "calendar" && s.rounding?.mode === "half_up" && s.rounding?.step === 100 && s.paymentDay === 1, detail: `${msg(r)} ${JSON.stringify(s)}` };
+  return { pass: r.status === 200 && s.mode === "statutory" && s.deductAbsences === true && s.prorationBasis === "calendar" && s.rounding?.mode === "half_up" && s.rounding?.step === 100 && s.paymentDay === 1, detail: `${msg(r)} ${JSON.stringify(s)}` };
 });
 // Payees: the Karnataka site; A is in PF and has a bank account, B has neither.
 await Employee.updateMany({ _id: { $in: [payA.id, payB.id] } }, { $set: { locationId: payLoc } });
@@ -2861,6 +3347,127 @@ await check("Carry-over", "HR's manual entry for B's absent day in the locked mo
   return {
     pass: r.status === 201 && item?.month === PM && item?.preview?.amount === R(1334) && /^Arrears for/.test(item.preview.label) && b?.net === R(38466),
     detail: `${msg(r)} carry=${item?.preview?.amount} "${item?.preview?.label}" locked net=${b?.net}`.slice(0, 160),
+  };
+});
+
+// ---------- Simple payroll (docs/DEPLOY.md: simple pay) ----------
+// A second company on simple payroll, with no work location (no state):
+// C (marked PF, which simple mode ignores) has 1 day and a half day of
+// approved unpaid leave and 1 working day absent without leave; D joined
+// on the 16th. ₹30,000 a month each.
+const pmDays = PM_DAYS.length;
+const freeWeekdays = PM_DAYS.filter((d) => {
+  const weekday = new Date(`${d}T00:00:00Z`).getUTCDay();
+  return weekday >= 1 && weekday <= 5 && !holidayDates.has(d) && d < `${PM}-16`;
+});
+const [LOP_FULL, LOP_HALF, ABSENT_DAY] = freeWeekdays;
+let simpleCo;
+await check("Simple payroll", "a company switched to simple payroll; the switch is in the settings history with who made it", async () => {
+  const c = await call("POST", "/organization/companies", hr, { name: `Simple ${RUN} Pvt Ltd`, entityType: "private_limited", workingDays: [1, 2, 3, 4, 5, 6] });
+  simpleCo = c.data?.company?._id;
+  const bad = await call("PUT", `/payroll/settings/${simpleCo}`, prep.token, { mode: "easy" });
+  const r = await call("PUT", `/payroll/settings/${simpleCo}`, prep.token, { mode: "simple" });
+  const s = await call("GET", `/payroll/settings/${simpleCo}`, prep.token);
+  const last = (s.data?.history || []).at(-1);
+  return {
+    pass: c.status === 201 && bad.status === 400 && Boolean(bad.data?.fields?.mode) && r.status === 200 && s.data?.settings?.mode === "simple" && s.data.settings.deductAbsences === false && last?.changes?.some((x) => x.field === "mode" && x.from === "statutory" && x.to === "simple") && Boolean(last?.by),
+    detail: `${msg(c)} | bad ${bad.status} | ${msg(r)} | ${JSON.stringify(last?.changes)}`.slice(0, 160),
+  };
+});
+const payC = await createIn("payc", { company: simpleCo });
+const payD = await createIn("payd", { company: simpleCo, joiningDate: `${PM}-16` });
+await Employee.updateOne({ _id: payC.id }, { $set: { "statutory.pfApplicable": true } });
+await Attendance.insertMany([
+  ...PM_DAYS.filter((d) => d !== LOP_FULL && d !== ABSENT_DAY).map((d) => (d === LOP_HALF ? { ...present(payC.id, d), status: "Half Day", workingMinutes: 270, totalMinutes: 270 } : present(payC.id, d))),
+  ...PM_DAYS.filter((d) => d >= `${PM}-16`).map((d) => present(payD.id, d)),
+]);
+const leaveDay = (date) => new Date(`${date}T00:00:00+05:30`);
+await LeaveRequest.insertMany([
+  { employee: payC.id, leaveType: "LOP", startDate: leaveDay(LOP_FULL), endDate: leaveDay(LOP_FULL), dayType: "FullDay", reason: "Smoke: unpaid leave", status: "Approved", requestedDays: 1, paidDays: 0, unpaidDays: 1, allocationStatus: "Allocated" },
+  { employee: payC.id, leaveType: "LOP", startDate: leaveDay(LOP_HALF), endDate: leaveDay(LOP_HALF), dayType: "HalfDay", halfDaySession: "SecondHalf", reason: "Smoke: unpaid half day", status: "Approved", requestedDays: 0.5, paidDays: 0, unpaidDays: 0.5, allocationStatus: "Allocated" },
+]);
+let simpleTemplate;
+await check("Simple payroll", "salary preview: ₹3,60,000 a year is ₹30,000 a month, no PF / ESI / PT, even for C marked PF", async () => {
+  const t = await call("POST", `/payroll/templates/${simpleCo}`, prep.token, { name: `Simple ${RUN}`, lines: [{ code: "BASIC", calculation: "percent_of_gross", rate: "100" }, { code: "SPECIAL", calculation: "remainder" }] });
+  simpleTemplate = t.data?.template?._id;
+  const p = await call("POST", "/payroll/assignments/preview", prep.token, { employeeId: payC.id, templateId: simpleTemplate, annualCtc: "360000", effectiveFrom: "2025-04-01", reason: "joining" });
+  const b = p.data?.breakdown;
+  return { pass: t.status === 201 && p.status === 200 && b.gross === R(30000) && b.estimatedNet === R(30000) && b.deductions.length === 0 && b.employer.length === 0 && /No statutory deductions/.test(b.notes?.[0] || ""), detail: `${msg(t)} | ${msg(p)} gross=${b?.gross} net=${b?.estimatedNet}` };
+});
+await check("Simple payroll", "salaries set; the salary list and My Salary say simple", async () => {
+  const c = await call("POST", "/payroll/assignments", prep.token, { employeeId: payC.id, templateId: simpleTemplate, annualCtc: "360000", effectiveFrom: "2025-04-01", reason: "joining" });
+  const d = await call("POST", "/payroll/assignments", prep.token, { employeeId: payD.id, templateId: simpleTemplate, annualCtc: "360000", effectiveFrom: `${PM}-16`, reason: "joining" });
+  const roster = await call("GET", `/payroll/assignments?companyId=${simpleCo}`, prep.token);
+  const mine = await call("GET", "/payroll/me", payC.token);
+  return { pass: c.status === 201 && d.status === 201 && roster.data?.mode === "simple" && mine.data?.mode === "simple" && mine.data?.assignment?.gross === R(30000), detail: `${msg(c)} | ${msg(d)} | ${roster.data?.mode} ${mine.data?.mode}` };
+});
+await check("Salaries", "a company with no employees: an empty list and the count of active employees with no company", async () => {
+  const co = await call("POST", "/organization/companies", hr, { name: `Empty Co ${RUN}`, entityType: "private_limited", workingDays: [1, 2, 3, 4, 5] });
+  const roster = await call("GET", `/payroll/assignments?companyId=${co.data?.company?._id}`, prep.token);
+  const expected = await Employee.countDocuments({ company: null, employmentStatus: { $in: ["active", "probation"] } });
+  return {
+    pass: co.status === 201 && roster.status === 200 && roster.data.rows.length === 0 && roster.data.withoutCompany === expected && !JSON.stringify(roster.data).includes("firstName"),
+    detail: `${co.status} ${roster.status} rows=${roster.data?.rows?.length} withoutCompany=${roster.data?.withoutCompany} expected=${expected}`,
+  };
+});
+
+let simpleRun;
+const simpleView = async (token = prep.token) => (await call("GET", `/payroll/runs/${simpleRun}`, token)).data;
+const lopOf = (days) => R(30000) - Math.round((R(30000) * (pmDays - days)) / pmDays / 100) * 100;
+await check("Simple payroll", `run ${PM}: C loses 1.5 days of unpaid leave only (absence listed, not deducted), no PF, no state block; D paid from the 16th; no statutory rules used`, async () => {
+  const r = await call("POST", "/payroll/runs", prep.token, { companyId: simpleCo, month: PM });
+  simpleRun = r.data?.run?._id;
+  const calc = await call("POST", `/payroll/runs/${simpleRun}/calculate`, prep.token);
+  const view = await simpleView();
+  const [c, d] = [entryFor(view, payC), entryFor(view, payD)];
+  const dGross = Math.round((R(30000) * (pmDays - 15)) / pmDays / 100) * 100;
+  return {
+    pass:
+      r.status === 201 &&
+      calc.status === 200 &&
+      view.run.snapshot.settings.mode === "simple" &&
+      view.run.snapshot.settings.prorationBasis === "calendar" &&
+      view.run.snapshot.rules.length === 0 &&
+      view.unverifiedRules.length === 0 &&
+      view.run.totals.blocking === 0 &&
+      c?.days?.lop === 1.5 &&
+      c?.notDeductedDays === 1 &&
+      c?.gross === R(30000) &&
+      c?.net === R(30000) - lopOf(1.5) &&
+      c?.net % 100 === 0 &&
+      c.flags.some((f) => f.code === "simple_mode_statutory") &&
+      !c.flags.some((f) => f.code === "no_state") &&
+      d?.gross === dGross &&
+      d?.net === dGross,
+    detail: `${msg(calc)} C lop=${c?.days?.lop} absent=${c?.notDeductedDays} net=${c?.net} want ${R(30000) - lopOf(1.5)} D=${d?.gross}/${dGross} rules=${view?.run?.snapshot?.rules?.length}`.slice(0, 160),
+  };
+});
+await check("Simple payroll", "a manual deduction with a note; TDS is ignored in simple mode", async () => {
+  const c = entryFor(await simpleView(), payC);
+  const line = await call("POST", `/payroll/runs/${simpleRun}/entries/${c?._id}/one-offs`, prep.token, { kind: "other_deduction", amount: "300", reason: "Canteen" });
+  const tds = await call("PUT", `/payroll/tds/${payC.id}`, prep.token, { companyId: simpleCo, month: PM, amount: "500" });
+  const after = entryFor(await simpleView(), payC);
+  return { pass: line.status === 201 && after?.net === R(30000) - lopOf(1.5) - R(300), detail: `${msg(line)} tds=${tds.status} net=${after?.net}` };
+});
+await check("Simple payroll", "approval refused if 'deduct absences' changed after the calculation; approved once it's back; no rules to verify", async () => {
+  const sub = await call("POST", `/payroll/runs/${simpleRun}/submit`, prep.token);
+  const on = await call("PUT", `/payroll/settings/${simpleCo}`, prep.token, { deductAbsences: true });
+  const refused = await call("POST", `/payroll/runs/${simpleRun}/approve`, appr.token);
+  const off = await call("PUT", `/payroll/settings/${simpleCo}`, prep.token, { deductAbsences: false });
+  const ok = await call("POST", `/payroll/runs/${simpleRun}/approve`, appr.token);
+  return {
+    pass: sub.status === 200 && on.status === 200 && refused.status === 409 && /Recalculate first/.test(refused.data?.message || "") && off.status === 200 && ok.status === 200 && (ok.data?.unverified || []).length === 0,
+    detail: `${msg(sub)} | refused ${msg(refused)} | ${msg(ok)}`.slice(0, 160),
+  };
+});
+await check("Simple payroll", "locked: C's salary slip is marked simple, the PDF downloads, the net is as calculated", async () => {
+  const lock = await call("POST", `/payroll/runs/${simpleRun}/lock`, appr.token);
+  const mine = await call("GET", "/payslips/me", payC.token);
+  const slip = mine.data?.payslips?.[0];
+  const pdf = await rawGet(`/payslips/me/${slip?._id}/pdf`, payC.token);
+  return {
+    pass: lock.status === 200 && slip?.simple === true && slip.net === R(30000) - lopOf(1.5) - R(300) && pdf.status === 200 && pdf.text.startsWith("%PDF-"),
+    detail: `${msg(lock)} simple=${slip?.simple} net=${slip?.net} pdf=${pdf.status}`,
   };
 });
 

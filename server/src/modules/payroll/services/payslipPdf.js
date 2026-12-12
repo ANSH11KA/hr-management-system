@@ -16,10 +16,11 @@ export const renderPayslipPdf = (view) =>
     // The built-in Helvetica has no ₹ glyph: amounts are printed as "Rs.".
     const money = (text) => String(text).replace(/₹/g, "Rs. ");
 
-    doc.font("Helvetica-Bold").fontSize(15).text(view.company.name || "Payslip", { align: "center" });
+    doc.font("Helvetica-Bold").fontSize(15).text(view.company.name || (view.simple ? "Salary slip" : "Payslip"), { align: "center" });
     if (view.company.address) doc.font("Helvetica").fontSize(9).fillColor("#444").text(view.company.address, { align: "center" });
     doc.moveDown(0.5).fillColor("#000").font("Helvetica-Bold").fontSize(12).text(view.title, { align: "center" });
     if (!view.final) doc.moveDown(0.3).fillColor("#b00020").fontSize(10).text("NOT FINAL", { align: "center" }).fillColor("#000");
+    if (view.note) doc.moveDown(0.3).font("Helvetica").fontSize(9.5).fillColor("#000").text(view.note, { align: "center" });
     doc.moveDown(0.8);
 
     const pairs = (rows, x, y, colWidth) => {

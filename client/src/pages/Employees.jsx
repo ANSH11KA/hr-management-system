@@ -55,8 +55,10 @@ import {
 } from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
 import { scopeOf, SCOPES } from "../utils/access";
+import { shrinkDocumentImage, shrinkDocumentImages, shrinkPhoto } from "../utils/shrinkImage";
 import InviteLinkDialog from "../modules/employees/create/components/InviteLinkDialog";
 import { aadhaarFieldValue, maskAadhaar, readAadhaarInput } from "../modules/employees/aadhaarInput";
+import EmployeeBackgroundPanel from "../components/employeeBackground/EmployeeBackgroundPanel";
 
 // --------------------------------------------------
 // CONSTANTS
@@ -127,22 +129,9 @@ const EDUCATION_LEVELS = [
   },
 ];
 
-const GRADE_TYPES = ["Percentage", "CGPA", "Grade", "Division"];
-const EDUCATION_STATUS = ["Completed", "Pursuing"];
 
-const getLevelMeta = value => EDUCATION_LEVELS.find(level => level.value === value);
-
-const hasEducationContent = item =>
-  [
-    "level",
-    "qualification",
-    "institution",
-    "boardOrUniversity",
-    "specialization",
-    "startYear",
-    "passingYear",
-    "marks",
-  ].some(key => item?.[key] !== "" && item?.[key] != null);
+// Stored entries carry the level name ("Graduate"); older ones the short value.
+const getLevelMeta = value => EDUCATION_LEVELS.find(level => level.value === value || level.label === value);
 
 // Old records have no "level"; guess it from the qualification text.
 const inferEducationLevel = qualification => {
@@ -272,13 +261,13 @@ const FORM_TABS = [
   { id: "reporting", label: "Reporting", icon: Users },
   { id: "contact", label: "Contact", icon: Phone },
   { id: "bank", label: "Bank", icon: CreditCard },
-  { id: "education", label: "Education", icon: GraduationCap },
+  { id: "education", label: "Background", icon: GraduationCap },
   { id: "additional", label: "Additional", icon: FileText },
   { id: "documents", label: "Documents", icon: Upload },
 ];
 
+// The resume has its own tab (Background, Education, Resume).
 const DOCUMENT_TYPES = [
-  "Resume",
   "10th Certificate",
   "12th Certificate",
   "Diploma Certificate",
@@ -733,16 +722,11 @@ const buildFormData = (form, files, editing) => {
   delete personal.aadhaarNumber;
   formData.append("personal", JSON.stringify(personal));
 
-  ["contact", "bank", "socialMedia", "emergencyContact", "previousEmployment"].forEach(key => {
+  // Education, emergency contacts and previous employment are saved by
+  // their own panel (EmployeeBackgroundPanel), not with the record.
+  ["contact", "bank", "socialMedia"].forEach(key => {
     formData.append(key, JSON.stringify(form[key]));
   });
-
-  const education = form.educationNotApplicable
-    ? []
-    : form.education.filter(hasEducationContent);
-
-  formData.append("educationNotApplicable", String(Boolean(form.educationNotApplicable)));
-  formData.append("education", JSON.stringify(education));
 
   if (files.profilePicture) {
     formData.append("profilePicture", files.profilePicture);
@@ -1319,56 +1303,6 @@ export default function Employees() {
   };
 
   // ------------------------------------------------
-  // EDUCATION HELPERS
-  // ------------------------------------------------
-
-  const updateEducation = (index, key, value) => {
-    setForm(previous => {
-      const education = [...previous.education];
-
-      education[index] = {
-        ...education[index],
-        [key]: value,
-      };
-
-      return { ...previous, education };
-    });
-  };
-
-  const addEducation = (level = "") => {
-    setForm(previous => {
-      const entry = { ...emptyEducation, level };
-      const onlyBlank =
-        previous.education.length === 1 &&
-        !hasEducationContent(previous.education[0]);
-
-      return {
-        ...previous,
-        educationNotApplicable: false,
-        education: onlyBlank ? [entry] : [...previous.education, entry],
-      };
-    });
-  };
-
-  const removeEducation = index => {
-    setForm(previous => ({
-      ...previous,
-      education:
-        previous.education.length > 1
-          ? previous.education.filter((_, i) => i !== index)
-          : [{ ...emptyEducation }],
-    }));
-  };
-
-  const toggleEducationNotApplicable = checked => {
-    setForm(previous => ({
-      ...previous,
-      educationNotApplicable: checked,
-      education: checked ? [{ ...emptyEducation }] : previous.education,
-    }));
-  };
-
-  // ------------------------------------------------
   // CSV EXPORT
   // ------------------------------------------------
 
@@ -1512,40 +1446,6 @@ export default function Employees() {
         setActiveTab("account");
         setFormError("Password must contain at least 8 characters.");
         return;
-      }
-    }
-
-    // Education validation
-    if (!form.educationNotApplicable) {
-      const currentYear = new Date().getFullYear();
-      const entries = form.education.filter(hasEducationContent);
-
-      for (let i = 0; i < entries.length; i += 1) {
-        const item = entries[i];
-        const label = `Qualification ${i + 1}`;
-        const fail = message => {
-          setActiveTab("education");
-          setFormError(`${label}: ${message}`);
-        };
-
-        if (!item.level) return fail("select an education type.");
-        if (!String(item.qualification).trim()) return fail("enter the qualification / degree name.");
-        if (!String(item.institution).trim()) return fail("enter the institution name.");
-
-        const passing = Number(item.passingYear);
-        const start = Number(item.startYear);
-
-        if (item.status === "Completed") {
-          if (!passing || passing < 1950 || passing > currentYear) {
-            return fail(`passing year must be between 1950 and ${currentYear}.`);
-          }
-        } else if (item.passingYear && (passing < currentYear - 1 || passing > currentYear + 10)) {
-          return fail("expected completion year looks incorrect.");
-        }
-
-        if (start && passing && start > passing) {
-          return fail("start year cannot be after the passing year.");
-        }
       }
     }
 
@@ -1811,14 +1711,16 @@ export default function Employees() {
               accept="image/jpeg,image/png,image/webp"
               className="hidden"
               disabled={ocrLoading}
-              onChange={event => {
-                const file = event.target.files?.[0] || null;
+              onChange={async event => {
+                const picked = event.target.files?.[0] || null;
+                event.target.value = "";
+                // Made smaller (2000 px JPEG) before it is read and uploaded.
+                const file = picked ? await shrinkDocumentImage(picked) : null;
                 setOcrFiles(previous => ({ ...previous, [target]: file }));
                 setOcrError("");
                 setOcrMessage("");
                 setOcrText("");
                 setOcrProgress(0);
-                event.target.value = "";
               }}
             />
           </label>
@@ -2802,8 +2704,10 @@ export default function Employees() {
                           type="file"
                           accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                           className="hidden"
-                          onChange={e => {
-                            const file = e.target.files?.[0];
+                          onChange={async e => {
+                            const picked = e.target.files?.[0];
+                            e.target.value = "";
+                            const file = picked ? await shrinkDocumentImage(picked) : null;
 
                             setBankOcrFile(file || null);
                             setBankOcrError("");
@@ -2966,284 +2870,20 @@ export default function Employees() {
                   </div>
                 )}
 
-                {/* EDUCATION TAB */}
-                {activeTab === "education" && (
+                {/* EDUCATION, CONTACTS AND EXPERIENCE TAB: saved on their own (Save in the panel) */}
+                {activeTab === "education" && editingId && (
                   <div className="space-y-6">
                     <SectionHeading
-                      title="Education details"
-                      description="Record the employee's academic history by education type, or mark it as not applicable."
+                      title="Education, emergency contacts and experience"
+                      description="Checked and saved here on their own, with the Save button below them. Only HR and the employee see these details."
                     />
-
-                    {/* NOT APPLICABLE */}
-                    <label
-                      className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition ${form.educationNotApplicable
-                          ? "border-indigo-300 bg-indigo-50"
-                          : "border-slate-200 bg-white hover:border-indigo-200"
-                        }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={form.educationNotApplicable}
-                        onChange={event => toggleEducationNotApplicable(event.target.checked)}
-                        className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                      />
-                      <div>
-                        <p className="text-sm font-semibold text-slate-800">Not applicable</p>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          Select this if the employee has not completed any formal education. Existing qualification entries will be cleared.
-                        </p>
-                      </div>
-                    </label>
-
-                    {form.educationNotApplicable ? (
-                      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
-                        <GraduationCap size={30} className="mx-auto text-slate-400" />
-                        <p className="mt-2 text-sm font-semibold text-slate-700">
-                          Education marked as not applicable
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Untick the box above to add qualifications.
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        {/* HIGHEST QUALIFICATION */}
-                        {(() => {
-                          const highest = getHighestEducation(form.education);
-                          if (!highest) return null;
-                          const meta = getLevelMeta(highest.level || inferEducationLevel(highest.qualification));
-
-                          return (
-                            <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                              <div className="rounded-xl bg-emerald-100 p-2.5 text-emerald-700">
-                                <Award size={20} />
-                              </div>
-                              <div>
-                                <p className="text-xs font-medium text-emerald-700">
-                                  Highest completed qualification
-                                </p>
-                                <p className="text-sm font-bold text-emerald-900">
-                                  {highest.qualification || meta?.label}
-                                  {meta && (
-                                    <span className="ml-2 font-medium text-emerald-700">· {meta.label}</span>
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-                          );
-                        })()}
-
-                        {/* QUICK ADD BY EDUCATION TYPE */}
-                        <div>
-                          <p className="mb-2 text-sm font-medium text-slate-700">Add by education type</p>
-                          <div className="flex flex-wrap gap-2">
-                            {EDUCATION_LEVELS.map(level => {
-                              const count = form.education.filter(item => item.level === level.value).length;
-
-                              return (
-                                <button
-                                  key={level.value}
-                                  type="button"
-                                  title={level.hint}
-                                  onClick={() => addEducation(level.value)}
-                                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${count
-                                      ? "border-indigo-200 bg-indigo-100 text-indigo-700"
-                                      : "border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-indigo-50"
-                                    }`}
-                                >
-                                  {count ? <CheckCircle2 size={13} /> : <Plus size={13} />}
-                                  {level.label}
-                                  {count > 1 && <span>({count})</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* QUALIFICATION CARDS */}
-                        <div className="space-y-4">
-                          {form.education.map((education, index) => {
-                            const levelMeta = getLevelMeta(education.level);
-                            const listId = `qualification-options-${index}`;
-
-                            return (
-                              <div
-                                key={index}
-                                className="rounded-2xl border border-slate-200 bg-slate-50/60 p-5"
-                              >
-                                <div className="mb-4 flex items-center justify-between">
-                                  <div className="flex items-center gap-2">
-                                    <div className="rounded-lg bg-indigo-100 p-2 text-indigo-600">
-                                      <GraduationCap size={19} />
-                                    </div>
-                                    <div>
-                                      <h4 className="font-semibold text-slate-800">
-                                        Qualification {index + 1}
-                                      </h4>
-                                      {levelMeta && (
-                                        <p className="text-xs text-slate-500">{levelMeta.hint}</p>
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => removeEducation(index)}
-                                    className="rounded-lg p-2 text-red-500 hover:bg-red-50"
-                                    aria-label="Remove qualification"
-                                  >
-                                    <Trash2 size={17} />
-                                  </button>
-                                </div>
-
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                  <SelectField
-                                    label="Education type"
-                                    value={education.level}
-                                    onChange={value => updateEducation(index, "level", value)}
-                                    options={[
-                                      { value: "", label: "Select education type" },
-                                      ...EDUCATION_LEVELS.map(level => ({
-                                        value: level.value,
-                                        label: level.label,
-                                      })),
-                                    ]}
-                                  />
-
-                                  <label className={labelClass}>
-                                    Qualification / Degree
-                                    <input
-                                      className={inputClass}
-                                      list={listId}
-                                      value={education.qualification}
-                                      onChange={event =>
-                                        updateEducation(index, "qualification", event.target.value)
-                                      }
-                                      placeholder={
-                                        levelMeta
-                                          ? `e.g. ${levelMeta.qualifications[0]}`
-                                          : "Select education type first"
-                                      }
-                                    />
-                                    <datalist id={listId}>
-                                      {(levelMeta?.qualifications || []).map(q => (
-                                        <option key={q} value={q} />
-                                      ))}
-                                    </datalist>
-                                  </label>
-
-                                  <Field
-                                    label="Institution"
-                                    value={education.institution}
-                                    onChange={value => updateEducation(index, "institution", value)}
-                                  />
-
-                                  <Field
-                                    label="Board / University"
-                                    value={education.boardOrUniversity}
-                                    onChange={value => updateEducation(index, "boardOrUniversity", value)}
-                                  />
-
-                                  <Field
-                                    label="Specialization / Stream"
-                                    value={education.specialization}
-                                    onChange={value => updateEducation(index, "specialization", value)}
-                                  />
-
-                                  <SelectField
-                                    label="Status"
-                                    value={education.status}
-                                    onChange={value => updateEducation(index, "status", value)}
-                                    options={EDUCATION_STATUS.map(status => ({
-                                      value: status,
-                                      label: status,
-                                    }))}
-                                  />
-
-                                  <Field
-                                    label="Start year"
-                                    type="number"
-                                    min={1950}
-                                    max={new Date().getFullYear()}
-                                    value={education.startYear}
-                                    onChange={value => updateEducation(index, "startYear", value)}
-                                  />
-
-                                  <Field
-                                    label={
-                                      education.status === "Pursuing"
-                                        ? "Expected completion year"
-                                        : "Passing year"
-                                    }
-                                    type="number"
-                                    min={1950}
-                                    max={new Date().getFullYear() + 10}
-                                    value={education.passingYear}
-                                    onChange={value => updateEducation(index, "passingYear", value)}
-                                  />
-
-                                  <SelectField
-                                    label="Grading system"
-                                    value={education.gradeType}
-                                    onChange={value => updateEducation(index, "gradeType", value)}
-                                    options={GRADE_TYPES.map(type => ({ value: type, label: type }))}
-                                  />
-
-                                  <Field
-                                    label={
-                                      education.gradeType === "Percentage"
-                                        ? "Percentage (%)"
-                                        : education.gradeType
-                                    }
-                                    value={education.marks}
-                                    onChange={value => updateEducation(index, "marks", value)}
-                                  />
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        <button type="button" onClick={() => addEducation("")} className={secondaryButton}>
-                          <Plus size={16} />
-                          Add another qualification
-                        </button>
-                      </>
-                    )}
+                    <EmployeeBackgroundPanel employee={{ _id: editingId, phone: form.phone, personal: form.personal }} />
                   </div>
                 )}
 
                 {/* ADDITIONAL TAB */}
                 {activeTab === "additional" && (
                   <div className="space-y-8">
-                    <div>
-                      <SectionHeading title="Emergency contact" />
-
-                      {sectionGrid(
-                        <>
-                          {field("Contact name", "emergencyContact.name")}
-                          {field("Relationship", "emergencyContact.relationship")}
-                          {field("Phone", "emergencyContact.phone", { type: "tel" })}
-                          {field("Alternate phone", "emergencyContact.alternatePhone", { type: "tel" })}
-                        </>
-                      )}
-                    </div>
-
-                    <div>
-                      <SectionHeading title="Previous employment" />
-
-                      {sectionGrid(
-                        <>
-                          {field("Company name", "previousEmployment.companyName")}
-                          {field("Previous designation", "previousEmployment.designation")}
-                          {field("Experience (years)", "previousEmployment.experienceYears", {
-                            type: "number",
-                            min: 0,
-                          })}
-                        </>
-                      )}
-                    </div>
-
                     <div>
                       <SectionHeading title="Social media profiles" />
 
@@ -3283,7 +2923,7 @@ export default function Employees() {
 
                         <h4 className="font-semibold text-slate-800">Employee profile picture</h4>
 
-                        <p className="mt-1 text-xs text-slate-500">JPG, PNG or WEBP. Maximum 5 MB.</p>
+                        <p className="mt-1 text-xs text-slate-500">JPG, PNG or WEBP. Made smaller (512 px) before upload.</p>
 
                         <label className="mt-4 cursor-pointer rounded-xl border border-indigo-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-600 hover:bg-indigo-50">
                           <span className="inline-flex items-center gap-2">
@@ -3295,12 +2935,12 @@ export default function Employees() {
                             type="file"
                             accept="image/jpeg,image/png,image/webp"
                             className="hidden"
-                            onChange={event =>
-                              setFiles(previous => ({
-                                ...previous,
-                                profilePicture: event.target.files?.[0] || null,
-                              }))
-                            }
+                            onChange={async event => {
+                              // Made smaller (512 px JPEG) before upload.
+                              const picked = event.target.files?.[0] || null;
+                              const profilePicture = picked ? await shrinkPhoto(picked) : null;
+                              setFiles(previous => ({ ...previous, profilePicture }));
+                            }}
                           />
                         </label>
 
@@ -3345,8 +2985,8 @@ export default function Employees() {
                             multiple
                             accept=".pdf,.jpg,.jpeg,.png,.webp"
                             className="hidden"
-                            onChange={event => {
-                              const selectedFiles = Array.from(event.target.files || []);
+                            onChange={async event => {
+                              const selectedFiles = await shrinkDocumentImages(event.target.files);
 
                               setFiles(previous => {
                                 const documents = [...previous.documents];
@@ -3670,70 +3310,13 @@ export default function Employees() {
                     </div>
                   </div>
 
-                  <div>
-                    <SectionHeading title="Education" />
-
-                    {previewEmployee.educationNotApplicable ? (
-                      <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
-                        Education marked as not applicable.
-                      </p>
-                    ) : (previewEmployee.education || []).length === 0 ? (
-                      <p className="text-sm text-slate-400">No education details available.</p>
-                    ) : (
-                      <div className="space-y-3">
-                        {[...previewEmployee.education]
-                          .sort(
-                            (a, b) =>
-                              (getLevelMeta(b.level || inferEducationLevel(b.qualification))?.rank || 0) -
-                              (getLevelMeta(a.level || inferEducationLevel(a.qualification))?.rank || 0)
-                          )
-                          .map((item, index) => {
-                            const meta = getLevelMeta(item.level || inferEducationLevel(item.qualification));
-
-                            return (
-                              <div key={item._id || index} className="rounded-xl border border-slate-200 p-4">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <h4 className="font-semibold text-slate-800">{item.qualification || "-"}</h4>
-
-                                  <div className="flex gap-1.5">
-                                    {meta && (
-                                      <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                                        {meta.label}
-                                      </span>
-                                    )}
-                                    {item.status === "Pursuing" && (
-                                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
-                                        Pursuing
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <p className="mt-1 text-sm text-slate-500">
-                                  {[item.institution, item.specialization].filter(Boolean).join(" · ") || "-"}
-                                </p>
-
-                                <p className="mt-1 text-xs text-slate-400">
-                                  {[
-                                    item.boardOrUniversity,
-                                    item.startYear
-                                      ? `${item.startYear} – ${item.passingYear || "Present"}`
-                                      : item.passingYear,
-                                    item.marks &&
-                                    `${item.marks}${item.gradeType === "Percentage" || !item.gradeType
-                                      ? "%"
-                                      : ` ${item.gradeType}`
-                                    }`,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </p>
-                              </div>
-                            );
-                          })}
-                      </div>
-                    )}
-                  </div>
+                  {/* Education, contacts, experience: HR only (managers never get them) */}
+                  {isAdmin && (
+                    <div>
+                      <SectionHeading title="Education, emergency contacts and experience" />
+                      <EmployeeBackgroundPanel employee={previewEmployee} readOnly />
+                    </div>
+                  )}
 
                   {isAdmin && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">

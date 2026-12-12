@@ -1,7 +1,6 @@
 
 
 import mongoose from "mongoose";
-import fs from "fs";
 import path from "path";
 import { assertCanDeactivateUser } from "../../users/services/userAccessService.js";
 
@@ -82,7 +81,6 @@ import {
 } from "../../organization/utils/organizationValidation.js";
 
 import {
-  PRIVATE_UPLOAD_DIR,
   getUploadedFile,
   getUploadedDocuments,
   cleanupUploadedFiles,
@@ -91,7 +89,10 @@ import {
   uploadedDocumentMetadata,
   rejectWithCleanup,
 } from "../utils/employeeFileUtils.js";
+import { EMPLOYEE_AREA, sendStoredFile } from "../../../shared/storage/fileStore.js";
 import { logger } from "../../../shared/utils/logger.js";
+import { checkBackground, normaliseBackground } from "../../../shared/validation/employeeBackground.js";
+import { DOCUMENT_TYPE_FOR, PRIVATE_DOCUMENT_TYPES, storedFrom } from "../services/employeeBackgroundService.js";
 
 
 
@@ -138,7 +139,12 @@ export const createEmployee = wrap(async (req, res) => {
     body.previousEmployment
   );
 
-  const education = parseArray(body.education);
+  // Education, emergency contacts, previous employment and references
+  // (shared/validation/employeeBackground.js). The Create employee form
+  // always sends them; older callers without the block keep the old
+  // fields.
+  const backgroundInput = body.background !== undefined ? parseObject(body.background) : null;
+  const education = backgroundInput ? [] : parseArray(body.education);
   const statutoryInput = parseObject(body.statutory);
   const attendanceInput = parseObject(body.attendance);
 
@@ -258,6 +264,33 @@ export const createEmployee = wrap(async (req, res) => {
     )
   );
 
+  // Files linked from entries: documentLinks[i] is "" or
+  // "education.<n>.certificate" / "employmentHistory.<n>.experienceLetter"
+  // / "certifications.<n>.file" for documents[i]; each gets its id now so
+  // the entry can point at it. A resume is a document of type "Resume"
+  // (at most one).
+  const documentFilesForLinks = getUploadedDocuments(req.files);
+  const documentLinks = parseArray(body.documentLinks);
+  const documentIds = documentFilesForLinks.map(() => new mongoose.Types.ObjectId());
+  const linkedType = {};
+  if (backgroundInput) {
+    documentLinks.forEach((link, index) => {
+      const m = /^(education|employmentHistory|certifications)\.(\d{1,2})\.(certificate|experienceLetter|file)$/.exec(String(link || ""));
+      if (!m || !documentIds[index]) return;
+      const [, list, n, key] = m;
+      const kind = { education: "certificate", employmentHistory: "experienceLetter", certifications: "file" }[list];
+      if (key !== kind) return;
+      const entries = Array.isArray(backgroundInput[list]) ? backgroundInput[list] : [];
+      if (!entries[Number(n)]) return;
+      entries[Number(n)] = { ...entries[Number(n)], [key]: String(documentIds[index]) };
+      backgroundInput[list] = entries;
+      linkedType[index] = DOCUMENT_TYPE_FOR[list === "certifications" ? "certification" : key];
+    });
+    const backgroundErrors = checkBackground(backgroundInput, { today: todayStr(), dob: String(personal.dateOfBirth || "").slice(0, 10), ownPhone: String(phone || "") });
+    for (const [path, message] of Object.entries(backgroundErrors)) onboardingErrors[`background.${path}`] = message;
+  }
+  const background = backgroundInput ? normaliseBackground(backgroundInput) : null;
+
   if (Object.keys(onboardingErrors).length) {
     await cleanupUploadedFiles(req.files);
     return res.status(400).json({
@@ -371,6 +404,12 @@ export const createEmployee = wrap(async (req, res) => {
     body.documentTypes
   );
 
+  // One current resume only.
+  if (documentFiles.filter((_, index) => !linkedType[index] && documentTypes[index] === "Resume").length > 1) {
+    await cleanupUploadedFiles(req.files);
+    return res.status(400).json({ message: "Attach one resume.", errors: { resume: "Attach one resume." } });
+  }
+
   const invite = createInvite();
 
   try {
@@ -414,9 +453,7 @@ export const createEmployee = wrap(async (req, res) => {
         contact,
         bank: encrypted.bank,
         socialMedia,
-        education,
-        emergencyContact,
-        previousEmployment,
+        ...(background ? storedFrom(background) : { education, emergencyContact, previousEmployment }),
         statutory: statutory.values,
         attendance: attendance.values,
 
@@ -454,11 +491,13 @@ export const createEmployee = wrap(async (req, res) => {
           : undefined,
 
         documents: documentFiles.map(
-          (file, index) =>
-            uploadedDocumentMetadata(
+          (file, index) => ({
+            _id: documentIds[index],
+            ...uploadedDocumentMetadata(
               file,
-              documentTypes[index]
-            )
+              linkedType[index] || documentTypes[index]
+            ),
+          })
         ),
       },
     });
@@ -570,7 +609,10 @@ export const listEmployees = wrap(async (req, res) => {
     "-personal.voterIdNumber " +
     "-personal.passportNumber " +
     "-personal.drivingLicenceNumber " +
-    "-bank.accountNumber"
+    "-bank.accountNumber" +
+    // Education, emergency contacts and previous employment: HR only in
+    // lists (managers' lists are of their reports).
+    (employeeScopeLevel(req) === "org" ? "" : " -education -emergencyContact -previousEmployment")
   );
 
   // Salary data is never in employee lists (Payroll > Salaries has it).
@@ -634,15 +676,31 @@ export const getEmployee = wrap(async (req, res) => {
       });
     }
 
-    return res.json(
-      decryptEmployeeSubdocuments(employee)
-    );
+    // Education, emergency contacts and previous employment: HR and the
+    // employee only, never a manager.
+    const view = decryptEmployeeSubdocuments(employee);
+    const isSelf = req.employee && String(employee._id) === String(req.employee._id);
+    return res.json(isSelf ? view : withoutBackground(view));
   }
 
   return res.json(
     decryptPrivateFields(employee)
   );
 });
+
+// A record without the sections only HR and the employee may see.
+export const withoutBackground = (view) => {
+  const plain = view && typeof view.toObject === "function" ? view.toObject() : { ...view };
+  delete plain.education;
+  delete plain.educationNotApplicable;
+  delete plain.emergencyContact;
+  delete plain.previousEmployment;
+  delete plain.backgroundData;
+  // Their files too: certificates, certifications, experience letters and
+  // the resume.
+  if (Array.isArray(plain.documents)) plain.documents = plain.documents.filter((d) => !PRIVATE_DOCUMENT_TYPES.includes(d?.documentType));
+  return plain;
+};
 
 // --------------------------------------------------
 // UPDATE EMPLOYEE
@@ -741,17 +799,17 @@ export const updateEmployee = wrap(async (req, res) => {
     ...incomingBank,
   };
 
-  const education =
-    body.education !== undefined
-      ? parseArray(body.education)
-      : employee.education || [];
+  // Education, emergency contacts and previous employment are changed
+  // only through PUT /employees/:id/background (checked, encrypted,
+  // audited): sent here, they are ignored, so an older screen can't
+  // overwrite them with the old shape.
+  const education = employee.education || [];
 
   // Validate the complete profile whenever
-  // personal, bank or education data changes.
+  // personal or bank data changes.
   if (
     body.personal !== undefined ||
-    body.bank !== undefined ||
-    body.education !== undefined
+    body.bank !== undefined
   ) {
     const profileError = validateProfile(
       mergedPersonal,
@@ -786,22 +844,6 @@ export const updateEmployee = wrap(async (req, res) => {
   if (body.socialMedia !== undefined) {
     employee.socialMedia = parseObject(
       body.socialMedia
-    );
-  }
-
-  if (body.education !== undefined) {
-    employee.education = education;
-  }
-
-  if (body.emergencyContact !== undefined) {
-    employee.emergencyContact = parseObject(
-      body.emergencyContact
-    );
-  }
-
-  if (body.previousEmployment !== undefined) {
-    employee.previousEmployment = parseObject(
-      body.previousEmployment
     );
   }
 
@@ -971,6 +1013,12 @@ export const updateEmployee = wrap(async (req, res) => {
   const documentTypes = parseArray(
     body.documentTypes
   );
+
+  // The resume has its own place (PUT /employees/:id/resume), which keeps
+  // only the latest one.
+  if (documentFiles.some((_, index) => documentTypes[index] === "Resume")) {
+    return rejectWithCleanup(req, res, 400, "Upload the resume on the Background tab, under Education, Resume: only the latest one is kept.");
+  }
 
   const oldProfileFilename =
     employee.profilePicture?.filename;
@@ -1167,46 +1215,12 @@ export const getEmployeeProfilePicture = wrap(
       });
     }
 
-    const safeFilename = path.basename(filename);
-
-    const filePath = path.resolve(
-      PRIVATE_UPLOAD_DIR,
-      safeFilename
-    );
-
-    if (
-      !filePath.startsWith(
-        PRIVATE_UPLOAD_DIR + path.sep
-      )
-    ) {
-      return res.status(400).json({
-        message: "Invalid file path.",
-      });
-    }
-
-    try {
-      await fs.promises.access(
-        filePath,
-        fs.constants.R_OK
-      );
-    } catch {
-      return res.status(404).json({
-        message: "Profile picture file not found.",
-      });
-    }
-
-    res.setHeader(
-      "Content-Type",
-      employee.profilePicture.mimeType ||
-        "application/octet-stream"
-    );
-
-    res.setHeader(
-      "Cache-Control",
-      "private, no-store"
-    );
-
-    return res.sendFile(filePath);
+    return sendStoredFile(res, {
+      area: EMPLOYEE_AREA,
+      name: filename,
+      contentType: employee.profilePicture.mimeType,
+      downloadName: employee.profilePicture.originalName || "photo",
+    });
   }
 );
 
@@ -1252,51 +1266,13 @@ export const downloadEmployeeDocument = wrap(
       });
     }
 
-    const safeFilename = path.basename(
-      document.filename
-    );
-
-    const filePath = path.resolve(
-      PRIVATE_UPLOAD_DIR,
-      safeFilename
-    );
-
-    if (
-      !filePath.startsWith(
-        PRIVATE_UPLOAD_DIR + path.sep
-      )
-    ) {
-      return res.status(400).json({
-        message: "Invalid file path.",
-      });
-    }
-
-    try {
-      await fs.promises.access(
-        filePath,
-        fs.constants.R_OK
-      );
-    } catch {
-      return res.status(404).json({
-        message: "Document file not found.",
-      });
-    }
-
-    res.setHeader(
-      "Content-Type",
-      document.mimeType ||
-        "application/octet-stream"
-    );
-
-    res.setHeader(
-      "Cache-Control",
-      "private, no-store"
-    );
-
-    return res.download(
-      filePath,
-      path.basename(document.originalName)
-    );
+    return sendStoredFile(res, {
+      area: EMPLOYEE_AREA,
+      name: document.filename,
+      contentType: document.mimeType,
+      downloadName: path.basename(document.originalName || "document"),
+      disposition: "attachment",
+    });
   }
 );
 

@@ -10,12 +10,15 @@ import { useApi } from "../payroll/useApi";
 import { Badge, Card, Empty, Field, Loading, Notice } from "../payroll/payrollUi";
 import { buttonClass, errorNotice, inputClass, tableClass } from "../payroll/payrollStyles";
 import { accessApi } from "./accessApi";
+import StorageUsageCard from "../../components/storage/StorageUsageCard";
+import { useStorageUsage } from "../../components/storage/storageUsage";
 
 const SOURCE_LABEL = (source, roleNames) => (source === "direct" ? "Direct grant" : `Role: ${roleNames[source.slice(5)] || source.slice(5)}`);
 
 export default function UserAccessPage() {
   const { user: me } = useAuth();
   const held = useMemo(() => me?.permissions || [], [me]);
+  const storageUsage = useStorageUsage(me);
 
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState({ search: "", page: 1 });
@@ -87,6 +90,7 @@ export default function UserAccessPage() {
         <p className="text-sm text-slate-500">Give users roles, or grant or deny single permissions. You can't change your own access, or give a permission you don't hold.</p>
       </div>
       <Notice notice={notice} onClose={() => setNotice(null)} />
+      <StorageUsageCard usage={storageUsage} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <Card title="Users">

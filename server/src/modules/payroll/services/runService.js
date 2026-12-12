@@ -25,13 +25,14 @@ import { findUsersWithPermission } from "../../users/services/permissionService.
 import { notify } from "../../notifications/services/notify.js";
 import { componentsFor } from "./componentService.js";
 import { settingsForCompany } from "./payrollSettingsService.js";
+import { runSettingsOf } from "./payrollSettingsRules.js";
 import { rulesForMonth, ruleUseCheck } from "./statutoryService.js";
 import { monthEnd, stateKey } from "./statutoryRules.js";
 import { calculatePayslip } from "./payrollEngine.js";
 import { allowUnverifiedRules } from "./payrollEnv.js";
 import { assignmentOn } from "./assignmentService.js";
 import { payrollLock } from "./payrollLock.js";
-import { approvalCheck, assertApprover, assertRunMonth, assertTransition, normaliseOneOff, paymentDateFor, ruleLabel, ruleSnapshotOf, totalsOf } from "./runRules.js";
+import { approvalCheck, assertApprover, assertRunMonth, assertTransition, lopInputOf, normaliseOneOff, paymentDateFor, ruleLabel, ruleSnapshotOf, totalsOf } from "./runRules.js";
 import { logger } from "../../../shared/utils/logger.js";
 
 const fail = (statusCode, message, fields) => Object.assign(new Error(message), { statusCode, ...(fields ? { fields } : {}) });
@@ -85,13 +86,15 @@ const entrySummary = (entry) => ({
   net: entry.result?.net ?? 0,
   flags: entry.result?.flags || [],
   oneOffs: entry.oneOffs?.length || 0,
+  // Absences and missing half days left out of loss of pay (deductAbsences off).
+  notDeductedDays: entry.attendance?.notDeductedDays || 0,
 });
 
 export const getRun = async (id) => {
   objectId(id, { label: "Run", required: true });
   const run = await PayrollRun.findById(id).populate("company", "name").populate("createdBy calculatedBy submittedBy approvedBy lockedBy preparers history.by", "name").lean();
   if (!run) throw fail(404, "Payroll run not found.");
-  const entries = await PayrollEntry.find({ run: run._id }).select("employee employeeSnapshot result oneOffs").sort({ "employeeSnapshot.employeeId": 1 }).lean();
+  const entries = await PayrollEntry.find({ run: run._id }).select("employee employeeSnapshot result oneOffs attendance.notDeductedDays").sort({ "employeeSnapshot.employeeId": 1 }).lean();
   const unverified = (run.snapshot?.rules || []).filter((r) => r.status !== "verified").map(ruleLabel);
   return {
     run,
@@ -234,7 +237,10 @@ const claimCalculation = async (id) => {
 export const calculateRun = async (id, user) => {
   const run = await claimCalculation(id);
   try {
-    const [settings, rules, components] = [await settingsForCompany(run.company), await rulesForMonth(run.month), await componentsFor(run.company)];
+    const settings = runSettingsOf(await settingsForCompany(run.company));
+    // Simple mode reads no statutory rules (and so creates none).
+    const rules = settings.mode === "simple" ? { PF: null, ESI: null, PT: new Map(), LWF: new Map() } : await rulesForMonth(run.month);
+    const components = await componentsFor(run.company);
     const employees = await employeesForMonth(run.company, run.month);
     const locations = new Map(
       (await Location.find({ _id: { $in: employees.map((e) => e.locationId).filter(Boolean) } }).select("name address.state").lean()).map((l) => [String(l._id), l])
@@ -280,7 +286,7 @@ export const calculateRun = async (id, user) => {
         use(rules.PT.get(stateKey(state)));
         use(rules.LWF.get(stateKey(state)));
       }
-      const attendance = lop.get(id) || {};
+      const attendance = lopInputOf(lop.get(id) || {}, settings.deductAbsences);
       entries.push({
         employee: employee._id,
         employeeSnapshot: employeeSnapshotOf(employee, location),
@@ -296,14 +302,17 @@ export const calculateRun = async (id, user) => {
           revisedInMonth: assignment.effectiveFrom > `${run.month}-01` && assignment.effectiveFrom.slice(0, 7) === run.month && Boolean(assignment.revisionOf),
         },
         attendance: {
-          lopDays: attendance.lopDays ?? 0,
+          lopDays: attendance.lopDays,
+          absencesDeducted: attendance.absencesDeducted,
+          notDeductedDays: attendance.notDeductedDays,
           workingDays: attendance.workingDays ?? null,
           leaveDays: attendance.leaveDays ?? null,
           paidLeaveDays: attendance.paidLeaveDays ?? null,
           leaveLopDays: attendance.leaveLopDays ?? 0,
           absentDays: attendance.absentDays ?? 0,
           halfDayLopDays: attendance.halfDayLopDays ?? 0,
-          lopDates: (attendance.days || []).map((d) => ({ date: d.date, days: d.days, reason: d.reason })),
+          lopDates: attendance.lopDates,
+          notDeductedDates: attendance.notDeductedDates,
         },
         oneOffs: existing.get(id)?.oneOffs || [],
         tds: tdsBy.get(id) || 0,
@@ -471,7 +480,7 @@ export const approveRun = async (id, user) => {
   const ids = (run.snapshot?.rules || []).map((r) => r.rule);
   const current = new Map((await StatutoryRule.find({ _id: { $in: ids } }).select("version status").lean()).map((r) => [String(r._id), r]));
   const allowed = allowUnverifiedRules();
-  const unverified = approvalCheck({ run, user, allowUnverified: allowed, current });
+  const unverified = approvalCheck({ run, user, allowUnverified: allowed, current, settings: runSettingsOf(await settingsForCompany(run.company)) });
   const note = unverified.length ? `Approved with rules not verified (allowed on this development database): ${unverified.join(", ")}` : "";
   const updated = await transition(run, "approved", "approved", user, { set: { approvedBy: user._id, approvedAt: new Date(), "snapshot.unverifiedAtApproval": unverified }, note });
   const preparers = await peopleWith(["payroll.manage"], [user._id]);

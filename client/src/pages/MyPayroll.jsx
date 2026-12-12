@@ -7,7 +7,7 @@ import { IndianRupee, ReceiptText } from "lucide-react";
 
 import api from "../api";
 import { useAuth } from "../hooks/useAuth";
-import { ASSIGNMENT_REASONS, has, money } from "../modules/payroll/payrollFormat";
+import { ASSIGNMENT_REASONS, SIMPLE_MODE_NOTE, has, money } from "../modules/payroll/payrollFormat";
 import { Card, Empty, Loading, Notice } from "../modules/payroll/payrollUi";
 import { errorNotice, tableClass } from "../modules/payroll/payrollStyles";
 import { useApi } from "../modules/payroll/useApi";
@@ -42,6 +42,8 @@ export default function MyPayroll() {
   const { user } = useAuth() || {};
   const { data, error, loading } = useApi(useCallback(() => api.get("/payroll/me").then((response) => response.data), []));
   const current = data?.assignment || null;
+  // Simple payroll: a fixed monthly salary, no statutory deductions.
+  const simple = data?.mode === "simple";
   const upcoming = data?.upcoming || [];
   const assignments = data?.assignments || [];
   const old = data?.history || [];
@@ -77,23 +79,37 @@ export default function MyPayroll() {
             ) : (
               <div className="space-y-4 p-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  {[
-                    ["Annual CTC", current.annualCtc],
-                    ["Monthly gross", current.gross],
-                    ["Estimated net a month", current.estimatedNet],
-                  ].map(([label, value]) => (
+                  {(simple
+                    ? [
+                        ["Monthly salary", current.gross],
+                        ["A year (12 months)", current.gross * 12],
+                      ]
+                    : [
+                        ["Annual CTC", current.annualCtc],
+                        ["Monthly gross", current.gross],
+                        ["Estimated net a month", current.estimatedNet],
+                      ]
+                  ).map(([label, value]) => (
                     <div key={label} className="rounded-2xl bg-slate-50 p-4">
                       <p className="text-xs text-slate-500">{label}</p>
                       <p className="mt-1 text-xl font-bold text-slate-800">{money(value)}</p>
                     </div>
                   ))}
                 </div>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <Lines title="Monthly earnings" lines={current.earnings || []} totalLabel="Gross" total={current.gross} />
-                  <Lines title="Estimated deductions" lines={current.deductions || []} totalLabel="Estimated net" total={current.estimatedNet} />
-                  <Lines title="Employer contributions (part of CTC)" lines={current.employer || []} />
-                </div>
-                <p className="text-xs text-slate-500">Estimated before income tax (TDS), loss of pay and one-off lines.</p>
+                {simple ? (
+                  <p data-testid="simple-note" className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-800">
+                    {SIMPLE_MODE_NOTE}. Each month you are paid this salary for the days you were employed, less any approved unpaid leave (a half day counts as half). Your salary slip shows the details.
+                  </p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      <Lines title="Monthly earnings" lines={current.earnings || []} totalLabel="Gross" total={current.gross} />
+                      <Lines title="Estimated deductions" lines={current.deductions || []} totalLabel="Estimated net" total={current.estimatedNet} />
+                      <Lines title="Employer contributions (part of CTC)" lines={current.employer || []} />
+                    </div>
+                    <p className="text-xs text-slate-500">Estimated before income tax (TDS), loss of pay and one-off lines.</p>
+                  </>
+                )}
               </div>
             )}
           </Card>

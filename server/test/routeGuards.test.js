@@ -23,9 +23,21 @@ const PUBLIC = {
 const SIGNED_IN_ONLY = {
   "GET /auth/me": "the signed-in user's own account",
   "POST /auth/change-password": "change my own password (req.user only)",
+  "GET /employees/me/background": "my own education, contacts and experience (req.employee only)",
+  "PUT /employees/me/emergency-contacts": "change my own emergency contacts (req.employee only; HR is told)",
+  "GET /employees/me/resume": "open my own resume (req.employee only)",
+  "PUT /employees/me/resume": "replace my own resume (req.employee only; HR is told)",
+  "DELETE /employees/me/resume": "remove my own resume (req.employee only; HR is told)",
   "GET /leave-types": "leave type names and rules, shown to everyone who can apply or review",
   "GET /organization/pincode/:pin": "public postal data for address forms",
   "GET /organization/pincode/:pin/localities": "public postal data for address forms",
+  "GET /celebrations": "birthdays (day and month only, hidden ones left out) and work anniversaries, for everyone",
+  "PUT /celebrations/me": "hide or show my own birthday (req.employee only)",
+  "GET /awards/current": "the current awards, shown to everyone",
+  "GET /awards/employee/:employeeId": "an employee's awards, public recognition shown on their Profile",
+  "GET /awards/past": "past awards, public recognition on the Celebrations page",
+  "GET /celebrations/photo/:employeeId": "photos only of people the Celebrations page shows (celebrating in the next 7 days or holding an award) or your own; anyone else 404",
+  "POST /celebrations/wishes": "a fixed wish to a colleague celebrating today, once per sender, person and day, never to yourself",
 };
 
 const rows = (await routeTable()).filter((r) => r.method !== "USE");

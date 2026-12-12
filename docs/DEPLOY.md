@@ -19,12 +19,20 @@ anything on production.
 > First job after go-live (docs/DAY7_PLAN.md, "Deferred to after
 > go-live"). Until then, tell HR to keep their own copy of anything they
 > upload.
+>
+> **Fix built (branch `file-storage`, 2026-12-12):** files are kept in the
+> database itself (GridFS), within a storage budget. See "File storage in
+> the database" at the end of this document; until it is deployed, the
+> gap above stands.
 
 **Every production script**: run from `C:\NestBestCompProj\hrms-join\server`
 (or wherever `integration` is checked out, with `.env.production.local`)
 as `npm run prod -- src/scripts/<script>.js ...`. It prints the database
 name and asks you to type it: type `hrms`. Always `--dry-run` first, read
-the counts, then the same command without `--dry-run`.
+the counts, then the same command without `--dry-run`. Before the prompt it
+also prints the branch and whether it is `origin/main`; on a WARNING
+("this is NOT origin/main" or local changes), check out `main` and pull
+first unless you mean to run that code.
 
 ## Before the deploy
 
@@ -59,6 +67,9 @@ npm run prod -- src/scripts/backupDatabase.js
 | `EMAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | step 11 |
 | `LOG_LEVEL` | optional, default `info` |
 | `IFSC_LOOKUP_URL` | optional; unset = Razorpay's public IFSC directory, `off` = no look-up |
+| `FILE_STORAGE` | `database` (branch `file-storage` and later; the production default, set it anyway). `local` would put files back on Render's wiped disk |
+| `FILE_STORAGE_BUDGET_MB` | branch `file-storage` and later: the most all uploaded files may take, in MB (default 250; see "File storage in the database") |
+| `JOBS_AUTORUN` | branch `daily-jobs` and later: leave unset (on in production); `off` stops the automatic daily jobs (step 12). Anything but `on`/`off` stops the API from starting |
 
 **The three data keys.** Until now Render had none of them (only
 `MONGO_URI`, `JWT_SECRET` and `CLIENT_URL`), which is why saving a PAN,
@@ -197,6 +208,8 @@ Open the live site at 1366 px wide and on a phone:
 - [ ] sign in as a manager (`/manager-login`) and an employee: their own menus, Attendance check-in screen, My Leaves
 - [ ] the browser's developer tools, Network tab: no request to `localhost`, every API call goes to the Render address
 - [ ] Render log: no "Blocked CORS origin" for the live site's address
+- [ ] Create employee: the Education, Contact (two emergency contacts) and Experience tabs open; a certificate dropped in a qualification is read and suggests values, filling nothing until "Fill" (step 10b)
+- [ ] as an employee, Profile shows "Contacts, education and experience"; as a manager, a report's record shows none of it
 
 ### 9. Second HR account (HR)
 
@@ -222,6 +235,108 @@ npm run prod -- src/scripts/grantPermission.js --list <permission>
 
 Good result: the grant is listed and recorded in the access audit.
 
+### 10a. Simple payroll (HR, when payroll starts)
+
+Payroll has two modes per company (Payroll, Settings). Every company
+starts in **statutory** mode; nothing changes until someone with
+`payroll.manage` switches.
+
+- **Simple payroll**: a fixed monthly salary, less approved unpaid leave
+  (a half day counts half), calendar days of the month, whole rupees. No
+  PF, ESI, professional tax, LWF or TDS, and no statutory rules to verify,
+  so a run can be approved without them. Salaries are entered as a monthly
+  amount (kept as 12 times that a year). Payslips are titled "Salary slip"
+  and say "No statutory deductions (PF, ESI, professional tax, TDS) are
+  applied."
+- **Deduct absences without leave**: a separate switch, **off** for every
+  company, in either mode. Off: only approved unpaid leave is deducted;
+  working days with no attendance and no leave are listed in the run as
+  "not deducted" (HR can add a deduction line). **Change from before:**
+  statutory runs used to deduct absences automatically; turn this on for
+  a company that wants that.
+- Each run keeps the mode it was calculated in. Approval is refused if
+  the mode or the absences switch changed after the calculation
+  ("Recalculate first"). A run calculated before this release and not yet
+  approved must be recalculated once.
+- Smallest setup: person A with `payroll.manage`, `salary.manage`,
+  `salary.read`; person B with `payroll.approve`, `salary.read` and
+  `salary.manage` (B sets A's salary: nobody sets their own). Grants as
+  in step 10.
+
+Check after switching: Payroll, Settings shows "Payroll mode: Simple
+payroll" and the change with your name in the history; a run's page shows
+the plain note; an employee's My Salary shows the monthly salary and the
+note.
+
+**Before the first pay run on production (you; reads only):** check that
+every active employee has a company. An employee with no company is on no
+company's Salaries list and in no pay run.
+
+```powershell
+npm run prod -- src/scripts/countEmployeesWithoutCompany.js
+```
+
+It prints counts only (no names): active and probation employees in all,
+with a company, with no company, and with a company that no longer
+exists. Good result: **0 with no company** (and no "company no longer
+exists" line). Otherwise HR sets the company on each such record:
+Employees, Employee Transfers, Correct a mistake (it asks what was wrong,
+and the change is kept in the employee's history). Payroll, Salaries also
+says how many active employees have no company when a company's list is
+empty. Run the check again until it shows 0.
+
+Later move to statutory payroll, at a month boundary after the last
+locked simple month: verify the PF, ESI, PT and LWF rules (Statutory
+rules), set each employee's PF / ESI status, UAN and work location with a
+state, add salary revisions from the switch month (the annual CTC then
+includes employer PF), start entering TDS, then switch the mode. Locked
+salary slips keep their simple mode.
+
+### 10b. Education, emergency contacts and experience (HR)
+
+What changed, for HR:
+
+- **Create employee** has Education as tabs: High School, Intermediate,
+  Vocational, Graduate, Post Graduate, Doctorate, Post Doctorate (each
+  with its own fields and certificate; none required; "Education not
+  applicable" to skip them), Certifications (name, issued by, dates,
+  number, file) and Resume (one file: a new one replaces the old, which
+  is deleted; the employee can also replace or remove their own from
+  Profile, and HR gets a bell notice). The same tabs are on Employees,
+  Edit, Background. Records saved before keep their levels ("Secondary"
+  and "Higher" education show as High School and Intermediate). It also has two
+  emergency contacts under Contact (the first required; the two numbers
+  must differ and neither can be the employee's own), and a new
+  **Experience** tab: a "Fresher" tick, previous employers (no salary
+  field) with an optional experience letter, and two official references
+  (the first required unless Fresher).
+- **Certificate reader**: dropping a certificate in a qualification reads
+  it in the browser and suggests the details. Nothing is filled until HR
+  presses Fill; guessed values start unticked; a warning shows when the
+  name on it isn't the employee's. Tables printed in boxes read worst
+  (tested 2026-12-12: 34 of 36 values right on five made-up layouts; the
+  two misses were in a boxed table).
+- **Employees, Edit, Background tab**: these sections are viewed and
+  edited there with their own Save. The record's own Save no longer
+  touches them.
+- **Who sees them**: HR and the employee only. Managers no longer see
+  education, emergency contacts or previous employment in their reports'
+  records (they could before). Nothing from them is logged.
+- **Employees can update their own emergency contacts** from Profile; HR
+  users get a bell notice naming the employee (not the contacts). Email
+  for it is off by default (preference "Employee record changes made by
+  employees").
+
+Nothing to run: no migration and no new permission. Records saved before
+show their one emergency contact and last company, marked "Recorded before
+the new form", until HR saves the Background tab once (which completes and
+replaces them). Contacts, the fresher tick, employers and references are
+stored encrypted with `EMPLOYEE_DATA_KEY`, like the other sensitive fields.
+
+Certificates and experience letters are uploaded files: **the High gap at
+the top applies to them too** (lost on every Render restart until storage
+is fixed). Tell HR to keep their own copies.
+
 ### 11. Email (SMTP) (you)
 
 Create the free email-service account yourself and enter on Render:
@@ -232,22 +347,51 @@ own account's email. Good result: the code arrives within a minute (you
 may ignore it; the password stays as it is). If not, the Render log shows
 "Account message failed" with the SMTP error (never the code).
 
-### 12. Scheduled jobs (first week, not on deploy day)
+### 12. Daily jobs (branch `daily-jobs` and later: automatic, free)
 
-**Decided 2026-12-11: not on day one. Set them up in the first week,
-before the month-end leave credit.** Nothing is scheduled yet. Each is a Render **Cron Job** (same repository
-and branch, Root Directory `server`, Build Command `npm ci`, the same
-environment variables as the web service), schedules in UTC:
+No Render Cron Job is needed. The API runs the three daily jobs itself:
+about 20 seconds after it starts (on the free plan, the first visit after
+a sleep starts it), then every hour while it is awake. Each job runs once
+per India-time day once it succeeds; a failed one is tried again at the
+next hourly check. A lock per job and day means a job never runs twice at
+the same time, also with several API copies. Every job is safe to run
+again and catches up missed days, so a late run still gives the right
+result. A day when nobody opens the app gets no run, and needs none.
 
-| Command | Suggested schedule | What it does |
-|---|---|---|
-| `npm run reminders:expiry` | `30 3 * * *` (09:00 IST) | bell reminders 30/15/7 days before DSC, registration and document expiry |
-| `npm run jobs:missed-punch` | decide | missed check-out handling |
-| `npm run jobs:leave-credits` | decide (monthly) | monthly leave credits |
+| Job | What it does |
+|---|---|
+| Leave credits | monthly earned leave (**nothing until HR sets the leave policy start date** on the Leave policy page) and comp-off for days worked on a weekly off or holiday |
+| Missed check-outs | flags past days with a check-in and no check-out |
+| Expiry reminders | bells 30, 15 and 7 days before DSC, registration and document expiry |
 
-DAR, task and policy reminders can be run by HR from the app (Profile,
-Reminder jobs) until they are scheduled. Render bills cron jobs by run
-time.
+HR (anyone with `notification.jobs.run`) sees them on **Profile, Jobs**:
+for each job, where it stands today, the last run (automatic or by whom,
+what it did, or why it failed), earlier runs, and a **Run now** button.
+Leave credits show a plain warning while no leave policy start date is
+set, because until then no earned leave is credited. DAR, task, policy and announcement reminders are on the same
+page and run only by hand.
+
+- Setting: `JOBS_AUTORUN`, unset = on with `NODE_ENV=production`, off
+  elsewhere (development servers, smoke runs and tests never write on
+  their own). Set `off` on Render only to stop the automatic runs.
+- A failure is logged as "Job failed" with the job, day and kind of error
+  only (never the message, which may hold personal data); the message is
+  on the page.
+- The scripts (`npm run jobs:leave-credits`, `jobs:missed-punch`,
+  `reminders:expiry`, each with `-- --dry-run`) still work by hand.
+
+Check after the deploy (HR): Profile, Jobs, "The daily jobs run by
+themselves"; within a minute of the first visit each daily job shows
+"Done for today", last run "automatically".
+
+### 12a. Later: DigiLocker (nothing built)
+
+Pulling certificates straight from DigiLocker is **not built**. It needs
+either approval as a DigiLocker requesting partner (an application to
+DigiLocker / MeitY, with the company's details and a stated purpose) or a
+paid provider that already has that approval. Decide which before any
+work starts; until then HR uploads certificates and the reader suggests
+the details.
 
 ### 13. Handover
 
@@ -284,3 +428,169 @@ drill.
    mongorestore --uri "<connection string>" --nsInclude "hrms.*" --drop C:\hrms-backups\hrms-<yyyy-mm-dd-hhmm>
    ```
 3. Sign in on the live site and check the main lists.
+
+## Later deploys
+
+### Release 2 (branch `release-2`, 2026-12-12)
+
+`release-2` joins: celebrations (below), simple payroll (step 10a), the
+employee form's education (as tabs by level, with certifications and the
+resume), emergency contacts and experience (step 10b), file storage in the
+database ("File storage in the database", at the end), the daily jobs
+run by the API itself (step 12), and the note on an empty Payroll,
+Salaries list (step 10a). Deploy it once, instead of merging the branches
+separately. No migration.
+
+Rehearsed on 2026-12-12 against a local copy of production (backup
+`hrms-2026-12-12-1707`, 61 collections, 352 documents) with the
+release-2 code and `NODE_ENV=production`. The steps, in order:
+
+1. **Backup** (step 1). Note the folder name.
+2. **Environment** (Render, step 2): `FILE_STORAGE` = `database`,
+   `FILE_STORAGE_BUDGET_MB` = `250`. Leave `JOBS_AUTORUN` unset (on in
+   production). Nothing else changes.
+3. **Merge** `release-2` into `main` (step 4). Good result: the Render log
+   shows `Database: hrms (expected hrms)`, "Daily jobs: automatic runs
+   are on" and "API running".
+4. **Permissions** (step 5), from a checkout of `main`, dry run first:
+   ```powershell
+   npm run prod -- src/scripts/initializePermissions.js --dry-run
+   npm run prod -- src/scripts/initializePermissions.js
+   ```
+   Good result (rehearsed): 87 in the catalogue, **1 created,
+   `award.manage`**; hr 80 (+1), manager 44 (+0), employee 30 (+0); 0
+   accounts linked. A second run: 0 created, 0 updated, +0 -0 on every
+   role. The database then holds 88 permission records: the 87 plus
+   `payroll.org.read`, retired on Day 6 (it became `salary.read`).
+   Nobody holds it and no page offers it; it is harmless and can be
+   removed later.
+5. **Files from before** (reads only):
+   `npm run prod -- src/scripts/countMissingFiles.js`. Rehearsed: 9
+   referenced, all 9 missing (1 profile photo, 7 company documents, 1
+   policy PDF): they were on Render's disk. HR uploads them again from
+   their own copies.
+6. **Daily jobs** (step 12): about 20 seconds after the API starts, all
+   three run by themselves. Rehearsed: leave credits 0 (no leave policy
+   start date is set in production, so no earned leave until HR sets
+   it), missed check-outs **3 old days marked** "missed punch" (the
+   day's status is unchanged and nobody is notified; tell HR, they are
+   early test check-ins), expiry reminders 0. A restart the same day runs
+   nothing again. Leave the jobs on from day one.
+7. **Checks** (you, then HR): step 8, the Celebrations checks below, the
+   file storage checks (upload, restart the service, open the file
+   again), and Profile, Jobs: each daily job "Done for today", run
+   "automatically". Rehearsed: the main pages for HR, a manager and an
+   employee open without errors at 1366 px and on a phone. Five HR pages
+   scroll sideways on a phone (Leave balances, Leave policy, Company
+   Profile, Holidays, the first step of Create employee); they did so
+   before this release.
+8. **HR, before the first pay run** (step 10a): set the leave policy
+   start date; set the company on every active employee (rehearsed:
+   **10 of 10 had none**), then
+   `npm run prod -- src/scripts/countEmployeesWithoutCompany.js` until it
+   shows 0.
+
+Size: the rehearsed copy took 5.85 MB on disk with its indexes, against
+512 MB on the free Atlas plan; with the 250 MB file budget it stays well
+under it.
+
+### Celebrations and awards (branch `celebrations`, 2026-12-12)
+
+Birthdays and work anniversaries on the dashboard and calendar, the
+Recognition card, the Profile switch and awards list, and the HR Awards
+page. Same order as above, only the steps that apply:
+
+1. **Backup** (step 1).
+2. **Environment**: no changes. No new variables, no new keys.
+3. **Merge** `celebrations` into `main` (step 4); Render and Vercel deploy.
+4. **Permissions again** (step 5): the feature adds one permission,
+   `award.manage` (give, change and withdraw awards), HR by default.
+   ```powershell
+   npm run prod -- src/scripts/initializePermissions.js --dry-run
+   npm run prod -- src/scripts/initializePermissions.js
+   ```
+   Good result: **87 permissions (+1); hr 80 (+1), manager 44 (+0),
+   employee 30 (+0)**. Until this runs, HR gets "Forbidden" on the Awards
+   page and has no Awards menu item; everything else works.
+5. **Data**: no migration. Three new collections, created by the API on
+   first use: `awards` and `awardaudits` (the first award) and
+   `celebrationwishes` (the first "Send wishes" / "Congratulate"; one per
+   sender, person and day). Every
+   employee's birthday is shown until they switch it off on their Profile
+   (no stored value means shown).
+6. **Checks** (you, then HR):
+   - [ ] Dashboard: Celebrations and Recognition cards load (empty is fine);
+         "See all" opens Updates, Celebrations (everyone signed in).
+   - [ ] Celebrations: Today, Recognition, Coming up, Past awards; photos
+         show for people with a profile photo, initials otherwise.
+   - [ ] Calendar: B (birthday) and W (work anniversary) tags in the legend.
+   - [ ] Profile: "Show my birthday to colleagues" switch and "My awards".
+   - [ ] HR: Updates, Awards; give an award; it shows on the dashboard and
+         the winner gets a bell notification. Withdraw it if it was a test.
+
+**Rollback**: code only, as in step 14. The older code ignores the award
+records and the birthday switch; the Roles page "unknown permission"
+problem from step 14 applies to `award.manage` too.
+
+## File storage in the database (branch `file-storage`, 2026-12-12)
+
+Fixes the High gap at the top. Every upload (employee photos and
+documents, company documents, policy PDFs, daily report and task
+attachments) is kept in the app's own MongoDB with GridFS: two
+collections, `uploads.files` and `uploads.chunks`, created on the first
+upload. Files survive deploys, restarts and spin-downs, and every database
+backup holds them. No new account or card is needed.
+
+**The guard: a storage budget.** All files together may take at most
+`FILE_STORAGE_BUDGET_MB` (default 250 MB). HR sees the space used on
+User access ("File storage"); from 70% a strip above every page tells HR;
+a file that would go past the budget is refused with a plain message and
+nothing of it is kept, so files can never fill the database and stop the
+rest of the app. Choose the value from the Atlas plan: the free M0 plan
+holds 512 MB for everything, so check the data's own size first (Atlas,
+the cluster, Collections, or step 1's backup) and keep data plus budget
+well under the plan, with room to grow. The default 250 MB suits data
+under about 150 MB. JPEG and PDF files hardly compress: count them at full
+size.
+
+**What fits in 250 MB** (rough): profile photos are made smaller in the
+browser (512 px, JPEG) and take 30 to 120 KB each (a 4000x3000 test photo
+became 38 KB), so 1,000 photos take about 60 MB. A scanned PDF or phone
+photo of a document is typically 0.3 to 1 MB: about 200 to 600 documents
+in the rest. Each file may still be up to 5 MB, so at worst about 50 such
+files fill it.
+
+1. **Backup** (step 1). From this release on, backups hold the files too:
+   a backup grows by the size of the stored files (tested: 3.0 MB of
+   files added 3.0 MB to the backup folder; mongodump does not compress).
+   Keep enough room under `C:\hrms-backups`.
+2. **Environment** (Render): `FILE_STORAGE` = `database`,
+   `FILE_STORAGE_BUDGET_MB` = your chosen number. A wrong value stops the
+   API from starting (it says which).
+3. **Merge** `file-storage` (step 4); Render and Vercel deploy. No new
+   permission, no migration.
+4. **Files from before** were on Render's disk and are already gone or go
+   at the next restart. Count them (you; reads only; counts, never names):
+   ```powershell
+   npm run prod -- src/scripts/countMissingFiles.js
+   ```
+   Each row shows records with files and how many files are missing. The
+   records stay; where such a file would open the app says "File
+   missing, please upload again." Tell HR to upload those from their own
+   copies.
+5. **Checks** (you, then HR):
+   - [ ] User access shows "File storage", "Kept in the app's database".
+   - [ ] Upload a document (a task file is quickest), open it.
+   - [ ] Render, the API service, Manual Deploy, Restart service; open
+         the same file again: it is still there (this is the fix).
+   - [ ] Employees, Edit, Documents: choose a photo; after Save the photo
+         shows and the File storage numbers went up by well under 1 MB.
+
+**Rollback**: code only, as in step 14. The older code looks for files on
+Render's disk, so files uploaded after this deploy show as missing until
+the new code is back; nothing is deleted from the database.
+
+**Moving later** to an S3-style service or a mounted disk: one new adapter
+in `server/src/shared/storage/` and a copy with
+`src/scripts/copyStoredFiles.js --from database --to <new> --dry-run`
+(then without `--dry-run`); the records don't change.

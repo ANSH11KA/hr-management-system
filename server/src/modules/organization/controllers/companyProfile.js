@@ -1,4 +1,3 @@
-import fs from "fs";
 import mongoose from "mongoose";
 
 import CompanyDocument from "../models/CompanyDocument.js";
@@ -14,10 +13,7 @@ import {
   saveLegalSection,
   saveTaxSection,
 } from "../services/companyProfileService.js";
-import {
-  removeUploadedFile,
-  resolveUploadPath,
-} from "../../../middleware/uploadFactory.js";
+import { removeUploadedFile, sendStoredFile } from "../../../shared/storage/fileStore.js";
 import * as bankService from "../services/companyBankService.js";
 import { getPortalSection, savePortalSection } from "../services/companyPortalService.js";
 import { listAudit, writeAudit } from "../services/companyAuditService.js";
@@ -318,18 +314,10 @@ export const downloadDocument = wrap(async (req, res) => {
   const document = await CompanyDocument.findOne({ _id: documentId, company: id }).lean();
   if (!document) return res.status(404).json({ message: "Document not found." });
 
-  const filePath = resolveUploadPath(COMPANY_DOCUMENT_DIR, document.file.storedName);
-  if (!filePath) return res.status(404).json({ message: "Document not found." });
-
-  try {
-    await fs.promises.access(filePath, fs.constants.R_OK);
-  } catch {
-    return res.status(404).json({ message: "The file for this document is missing." });
-  }
-
-  const safeName = encodeURIComponent(document.file.originalName || "document");
-  res.setHeader("Content-Type", document.file.mimeType || "application/octet-stream");
-  res.setHeader("Cache-Control", "private, no-store");
-  res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${safeName}`);
-  return res.sendFile(filePath);
+  return sendStoredFile(res, {
+    area: COMPANY_DOCUMENT_DIR,
+    name: document.file.storedName,
+    contentType: document.file.mimeType,
+    downloadName: document.file.originalName || "document",
+  });
 });

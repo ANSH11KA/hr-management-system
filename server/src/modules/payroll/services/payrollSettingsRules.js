@@ -6,6 +6,15 @@
 //                   (money.js); default nearest rupee
 //   paymentDay      the day of the following month salaries are paid
 //                   (1-28; shown on payslips)
+//   mode            "statutory" (PF, ESI, PT, LWF and TDS as their rules
+//                   say) or "simple": a fixed monthly salary less unpaid
+//                   leave, with no statutory deductions at all, calendar
+//                   days and whole rupees whatever the two settings above
+//                   say. Changed only on purpose; recorded in the history.
+//   deductAbsences  whether working days with no attendance and no
+//                   approved leave (and the missing half of a half day)
+//                   are deducted as loss of pay. Off unless switched on,
+//                   in either mode.
 //
 // Statutory rounding (e.g. ESI up to the next rupee) belongs to the
 // statutory rule sets, not here.
@@ -13,12 +22,21 @@ import { ROUNDING_MODES } from "./money.js";
 
 export const PRORATION_BASES = Object.freeze(["calendar", "26", "30"]);
 export const ROUNDING_STEPS = Object.freeze([1, 100]);
+export const PAYROLL_MODES = Object.freeze(["statutory", "simple"]);
+export const SIMPLE_MODE_NOTE = "No statutory deductions (PF, ESI, professional tax, TDS) are applied";
 
 export const DEFAULT_PAYROLL_SETTINGS = Object.freeze({
   prorationBasis: "calendar",
   rounding: Object.freeze({ mode: "half_up", step: 100 }),
   paymentDay: 1,
+  mode: "statutory",
+  deductAbsences: false,
 });
+
+// What a run uses: simple mode always divides by the month's calendar days
+// and rounds to the whole rupee.
+export const runSettingsOf = (settings) =>
+  settings.mode === "simple" ? { ...settings, prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 } } : { ...settings };
 
 // The days a month's salary is divided by. month: "YYYY-MM".
 export const basisDays = (basis, month) => {
@@ -49,6 +67,14 @@ export const normalisePayrollSettings = (body = {}) => {
     if (!Number.isInteger(day) || day < 1 || day > 28) errors.paymentDay = "Pay day must be from 1 to 28.";
     else values.paymentDay = day;
   }
+  if (body.mode !== undefined) {
+    if (!PAYROLL_MODES.includes(body.mode)) errors.mode = "Choose simple or statutory payroll.";
+    else values.mode = body.mode;
+  }
+  if (body.deductAbsences !== undefined) {
+    if (typeof body.deductAbsences !== "boolean") errors.deductAbsences = "Choose yes or no.";
+    else values.deductAbsences = body.deductAbsences;
+  }
   return { errors, values };
 };
 
@@ -57,6 +83,8 @@ export const effectiveSettings = (stored = {}) => ({
   prorationBasis: stored?.prorationBasis || DEFAULT_PAYROLL_SETTINGS.prorationBasis,
   rounding: stored?.rounding?.mode ? { mode: stored.rounding.mode, step: stored.rounding.step } : { ...DEFAULT_PAYROLL_SETTINGS.rounding },
   paymentDay: stored?.paymentDay || DEFAULT_PAYROLL_SETTINGS.paymentDay,
+  mode: PAYROLL_MODES.includes(stored?.mode) ? stored.mode : DEFAULT_PAYROLL_SETTINGS.mode,
+  deductAbsences: stored?.deductAbsences === true,
 });
 
 // What changed, for the history (settings aren't salary amounts, so they

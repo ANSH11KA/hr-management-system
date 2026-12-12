@@ -48,6 +48,20 @@ export const SENSITIVE_KEYS = Object.freeze([
   "mongouri",
   "uri",
   "connectionstring",
+  // Education, certifications, emergency contacts, previous employment
+  // and references (the employee's and other people's personal data)
+  "background",
+  "backgrounddata",
+  "education",
+  "certifications",
+  "educationnotapplicable",
+  "emergencycontact",
+  "emergencycontacts",
+  "employmenthistory",
+  "previousemployment",
+  "references",
+  "rollnumber",
+  "marks",
   // Identity numbers
   "aadhaar",
   "aadhaarnumber",

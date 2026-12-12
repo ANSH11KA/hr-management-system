@@ -11,7 +11,6 @@ import TaskAssignment from "../src/modules/tasks/models/TaskAssignment.js";
 import Policy from "../src/modules/policies/models/Policy.js";
 import PolicyAcknowledgement from "../src/modules/policies/models/PolicyAcknowledgement.js";
 import Notification from "../src/modules/notifications/models/Notification.js";
-import JobRun from "../src/modules/notifications/models/JobRun.js";
 import {
   darReminder,
   darReminderKind,
@@ -151,37 +150,11 @@ describe("jobs", () => {
     assert.equal(inserted.length, 1);
   });
 
-  test("runJob records the run, and a failure; unknown jobs are refused", async () => {
-    const created = [];
-    const updates = [];
-    mock.method(JobRun, "create", async (doc) => {
-      created.push(doc);
-      return { _id: oid(), ...doc };
-    });
-    mock.method(JobRun, "updateOne", async (filter, update) => {
-      updates.push(update.$set);
-      return {};
-    });
-    const by = oid();
-    const run = mock.method(jobs.JOBS["task-deadlines"], "run", async () => ({ checked: 2, sent: 1 }));
-    const out = await jobs.runJob("task-deadlines", { by });
-    assert.deepEqual(out.result, { checked: 2, sent: 1 });
-    assert.deepEqual([created[0].job, String(created[0].by)], ["task-deadlines", String(by)]);
-    assert.equal(updates[0].status, "done");
-    assert.deepEqual(updates[0].result, { checked: 2, sent: 1 });
-
-    run.mock.mockImplementation(async () => {
-      throw new Error("database down");
-    });
-    await assert.rejects(jobs.runJob("task-deadlines", { by }), /database down/);
-    assert.deepEqual([updates[1].status, updates[1].error], ["failed", "database down"]);
-    await assert.rejects(jobs.runJob("nope"), (e) => e.statusCode === 404);
-  });
-
-  test("routes: the jobs need notification.jobs.run; nothing schedules them", () => {
+  test("routes: the jobs need notification.jobs.run; reminder jobs are never automatic", () => {
     const routes = routeSource();
     assert.ok(routes.includes('r.get("/notifications/jobs", protect, requirePermission("notification.jobs.run"), notification.reminderJobs);'));
     assert.ok(routes.includes('r.post("/notifications/jobs/:job/run", protect, requirePermission("notification.jobs.run"), notification.runReminderJob);'));
+    for (const [key, job] of Object.entries(jobs.JOBS)) assert.ok(!job.automatic, `${key} runs only by hand`);
     const app = fs.readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
     assert.doesNotMatch(app, /reminderJobs|setInterval|cron/i);
   });

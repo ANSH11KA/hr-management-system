@@ -4,6 +4,7 @@ import { CircleAlert, Download, FileText, History, Loader2, MessageSquare, Paper
 import api from "../../api";
 import { PRIORITIES, formatDate, formatDateTime, getEmployeeName, getErrorMessage, getUserName, istDate, isOverdue, priorityStyles, statusStyles } from "./taskUtils";
 import { assignedByLabel, isAssigneeOf, isAssignerOf, isHelperOn } from "./taskAccess";
+import { shrinkDocumentImage } from "../../utils/shrinkImage";
 
 const ACTION_LABELS = {
   created: "Created",
@@ -132,9 +133,10 @@ export default function TaskDetailDrawer({ taskId, perms, employees = [], onClos
   };
 
   const upload = async (e) => {
-    const file = e.target.files?.[0];
+    const picked = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!picked) return;
+    const file = await shrinkDocumentImage(picked); // photos: 2000 px; PDFs unchanged
     if (file.size > MAX_FILE) return setError("The file is too large. The maximum is 5 MB.");
     const body = new FormData();
     body.append("file", file);

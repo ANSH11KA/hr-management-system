@@ -7,6 +7,7 @@ import {
   formatBytes,
   validateUploadFile,
 } from "./uploadLimits";
+import { shrinkDocumentImages } from "../../utils/shrinkImage";
 
 // Dashed drop zone with a Browse/Replace button.
 // value: a File, a stored-file descriptor { name, size, type, meta }, or an
@@ -31,6 +32,8 @@ export default function FileDrop({
   multiple = false,
   accept = UPLOAD_ACCEPT,
   mimeTypes,
+  maxBytes,
+  shrinkImages = true,
   limitsText = UPLOAD_LIMITS_TEXT,
   prompt,
   large = false,
@@ -47,12 +50,16 @@ export default function FileDrop({
   const files = asList(value);
   const hasFile = files.length > 0;
 
-  const takeFiles = (fileList) => {
+  // Photos of documents are made smaller (2000 px JPEG) before the size
+  // check, so a large phone photo still fits; PDFs are never changed.
+  const takeFiles = async (fileList) => {
     const incoming = Array.from(fileList || []);
     if (incoming.length === 0) return;
 
-    const candidates = multiple ? incoming : incoming.slice(0, 1);
-    const check = (file) => validateUploadFile(file, mimeTypes ? { mimeTypes } : undefined);
+    const picked = multiple ? incoming : incoming.slice(0, 1);
+    const candidates = shrinkImages ? await shrinkDocumentImages(picked) : picked;
+    const limits = { ...(mimeTypes ? { mimeTypes } : {}), ...(maxBytes ? { maxBytes } : {}) };
+    const check = (file) => validateUploadFile(file, limits);
     const problems = candidates.map(check).filter(Boolean);
     const good = candidates.filter((file) => !check(file));
 

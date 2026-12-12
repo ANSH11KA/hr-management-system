@@ -37,12 +37,45 @@ export const assertApprover = (run, user) => {
 
 export const ruleLabel = (rule) => `${rule.kind}${rule.state ? ` ${rule.state}` : ""} (version ${rule.version})`;
 
+// What the leave module's month (leaveRules.lopForMonth) means for pay.
+// Unpaid leave (half days as half) is always loss of pay; absences without
+// leave and missing halves of half days only when deductAbsences is on.
+// When they aren't deducted they are kept, shown as "not deducted".
+// A feed with no breakdown (lopDays only) is taken as it is.
+export const lopInputOf = (feed = {}, deductAbsences = false) => {
+  const days = (feed.days || []).map((d) => ({ date: d.date, days: d.days, reason: d.reason }));
+  const absence = (d) => d.reason === "absent" || d.reason === "half_day";
+  const round = (n) => Math.round(n * 100) / 100;
+  if (deductAbsences || feed.leaveLopDays === undefined) {
+    return { ...feed, lopDays: Number(feed.lopDays ?? 0), absencesDeducted: true, notDeductedDays: 0, lopDates: days, notDeductedDates: [] };
+  }
+  const notDeducted = round(Number(feed.absentDays || 0) + Number(feed.halfDayLopDays || 0));
+  return {
+    ...feed,
+    lopDays: Number(feed.leaveLopDays || 0),
+    absencesDeducted: false,
+    notDeductedDays: notDeducted,
+    lopDates: days.filter((d) => !absence(d)),
+    notDeductedDates: days.filter(absence),
+  };
+};
+
 // Approval checks on the run's snapshot. current: Map(ruleId -> { version })
-// as stored now. Returns the unverified labels approval goes ahead with
-// (only when allowUnverified), or throws.
-export const approvalCheck = ({ run, user, allowUnverified, current }) => {
+// as stored now; settings: the company's payroll settings now (as a run
+// uses them). Returns the unverified labels approval goes ahead with (only
+// when allowUnverified), or throws.
+export const approvalCheck = ({ run, user, allowUnverified, current, settings = null }) => {
   assertTransition(run, "approve");
   assertApprover(run, user);
+  if (settings) {
+    // Runs calculated before these settings existed used statutory mode
+    // and deducted absences.
+    const used = run.snapshot?.settings || {};
+    const usedMode = used.mode || "statutory";
+    const usedAbsences = used.deductAbsences ?? true;
+    if (usedMode !== settings.mode) throw fail(409, `The payroll mode changed to ${settings.mode} since the calculation. Recalculate first.`);
+    if (usedAbsences !== settings.deductAbsences) throw fail(409, "The setting for deducting absences changed since the calculation. Recalculate first.");
+  }
   if (run.totals?.blocking > 0) {
     throw fail(409, `${run.totals.blocking} employee${run.totals.blocking === 1 ? " has" : "s have"} a blocking issue. Fix them and recalculate before approving.`);
   }

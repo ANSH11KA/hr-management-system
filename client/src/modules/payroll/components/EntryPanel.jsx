@@ -5,7 +5,7 @@ import { Download, Plus, Trash2, X } from "lucide-react";
 
 import { payrollApi, downloads } from "../payrollApi";
 import { useApi } from "../useApi";
-import { ONE_OFF_KINDS, money } from "../payrollFormat";
+import { ONE_OFF_KINDS, SIMPLE_MODE_NOTE, money } from "../payrollFormat";
 import { Field, Loading, Notice } from "../payrollUi";
 import { buttonClass, errorNotice, inputClass } from "../payrollStyles";
 
@@ -41,6 +41,7 @@ export default function EntryPanel({ runId, entryId, editable, canDownload, onCl
   const [notice, setNotice] = useState(null);
   const [line, setLine] = useState(emptyLine);
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(null); // line id waiting for "Remove" to be confirmed
 
   const change = async (call) => {
     setBusy(true);
@@ -65,6 +66,7 @@ export default function EntryPanel({ runId, entryId, editable, canDownload, onCl
   };
 
   const result = entry?.result || {};
+  const simple = result.mode === "simple";
   const snap = entry?.employeeSnapshot || {};
 
   return (
@@ -90,12 +92,20 @@ export default function EntryPanel({ runId, entryId, editable, canDownload, onCl
             <>
               {result.days && (
                 <div className="grid grid-cols-4 gap-2 text-center text-xs">
-                  {[
-                    ["Working", result.days.working],
-                    ["Paid", result.days.paid],
-                    ["Leave", result.days.leave],
-                    ["LOP", result.days.lop],
-                  ].map(([label, value]) => (
+                  {(simple
+                    ? [
+                        ["In month", result.days.monthDays],
+                        ["Employed", result.days.employed],
+                        ["Unpaid leave", result.days.lop],
+                        ["Paid", result.days.paid],
+                      ]
+                    : [
+                        ["Working", result.days.working],
+                        ["Paid", result.days.paid],
+                        ["Leave", result.days.leave],
+                        ["LOP", result.days.lop],
+                      ]
+                  ).map(([label, value]) => (
                     <div key={label} className="rounded-xl bg-slate-50 p-2">
                       <p className="text-slate-500">{label} days</p>
                       <p className="text-base font-bold text-slate-800">{value ?? "—"}</p>
@@ -104,6 +114,13 @@ export default function EntryPanel({ runId, entryId, editable, canDownload, onCl
                 </div>
               )}
 
+              {simple && <p className="rounded-xl bg-blue-50 px-3 py-2 text-xs text-blue-800">{SIMPLE_MODE_NOTE}.</p>}
+              {(entry.attendance?.notDeductedDays || 0) > 0 && (
+                <p className="text-xs text-slate-600">
+                  Absent without leave, not deducted: {entry.attendance.notDeductedDays} day{entry.attendance.notDeductedDays === 1 ? "" : "s"}
+                  {(entry.attendance.notDeductedDates || []).length ? ` (${entry.attendance.notDeductedDates.map((d) => (d.days === 1 ? d.date : `${d.date} half`)).join(", ")})` : ""}. Add a deduction line below if it should be.
+                </p>
+              )}
               {(result.flags || []).length > 0 && (
                 <ul className="space-y-1 text-xs">
                   {result.flags.map((flag) => (
@@ -121,7 +138,7 @@ export default function EntryPanel({ runId, entryId, editable, canDownload, onCl
                 <span>Net pay</span>
                 <span>{money(result.net)}</span>
               </div>
-              <Lines title="Employer contributions (not in net pay)" lines={result.employer || []} total={result.employerTotal} totalLabel="Employer total" />
+              {!simple && <Lines title="Employer contributions (not in net pay)" lines={result.employer || []} total={result.employerTotal} totalLabel="Employer total" />}
 
               {(entry.carryOvers || []).length > 0 && (
                 <div>
@@ -151,10 +168,20 @@ export default function EntryPanel({ runId, entryId, editable, canDownload, onCl
                           {item.reason} {item.by?.name ? `· ${item.by.name}` : ""}
                         </p>
                       </div>
-                      {editable && (
-                        <button type="button" disabled={busy} aria-label="Remove line" onClick={() => window.confirm("Remove this line?") && change(() => payrollApi.removeOneOff(runId, entryId, item._id))} className="rounded p-1 text-red-600 hover:bg-red-50">
+                      {editable && removing !== item._id && (
+                        <button type="button" disabled={busy} aria-label="Remove line" onClick={() => setRemoving(item._id)} className="rounded p-1 text-red-600 hover:bg-red-50">
                           <Trash2 size={14} />
                         </button>
+                      )}
+                      {editable && removing === item._id && (
+                        <span className="flex shrink-0 items-center gap-1 text-xs">
+                          <button type="button" disabled={busy} onClick={() => { setRemoving(null); change(() => payrollApi.removeOneOff(runId, entryId, item._id)); }} className="rounded bg-red-600 px-2 py-1 font-semibold text-white hover:bg-red-700">
+                            Remove
+                          </button>
+                          <button type="button" disabled={busy} onClick={() => setRemoving(null)} className="rounded border border-slate-200 px-2 py-1 text-slate-700 hover:bg-slate-50">
+                            Keep
+                          </button>
+                        </span>
                       )}
                     </li>
                   ))}
@@ -185,7 +212,7 @@ export default function EntryPanel({ runId, entryId, editable, canDownload, onCl
                 )}
               </div>
 
-              <p className="text-xs text-slate-500">TDS this month: {money(entry.tds || 0)} (set it in the TDS tab).</p>
+              {!simple && <p className="text-xs text-slate-500">TDS this month: {money(entry.tds || 0)} (set it in the TDS tab).</p>}
 
               {canDownload && (
                 <button
@@ -193,7 +220,7 @@ export default function EntryPanel({ runId, entryId, editable, canDownload, onCl
                   onClick={() => downloads.payslip(entryId).catch((error) => setNotice({ kind: "error", text: error.message }))}
                   className={buttonClass.secondary}
                 >
-                  <Download size={14} /> Payslip PDF{entry.published ? "" : " (not final)"}
+                  <Download size={14} /> {simple ? "Salary slip PDF" : "Payslip PDF"}{entry.published ? "" : " (not final)"}
                 </button>
               )}
             </>

@@ -1,19 +1,12 @@
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-
 import { cleanText } from "./employeeUtils.js";
-import { logger } from "../../../shared/utils/logger.js";
+import {
+  EMPLOYEE_AREA,
+  removeStoredFile,
+  removeUploadedFiles,
+} from "../../../shared/storage/fileStore.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-export const PRIVATE_UPLOAD_DIR = path.resolve(
-  __dirname,
-  "../../../../private_uploads"
-);
-
-fs.mkdirSync(PRIVATE_UPLOAD_DIR, { recursive: true });
+// Employee photos and documents live in the file store's "employees" area
+// (shared/storage/fileStore.js).
 
 export const getUploadedFile = (files, fieldName) =>
   files?.[fieldName]?.[0] || null;
@@ -21,46 +14,10 @@ export const getUploadedFile = (files, fieldName) =>
 export const getUploadedDocuments = files =>
   files?.documents || [];
 
-export const cleanupUploadedFiles = async files => {
-  const uploaded = Object.values(files || {}).flat();
+// Files this request stored, when it fails later.
+export const cleanupUploadedFiles = async files => removeUploadedFiles(files);
 
-  await Promise.all(
-    uploaded.map(async file => {
-      if (!file?.path) return;
-
-      try {
-        await fs.promises.unlink(file.path);
-      } catch (error) {
-        if (error.code !== "ENOENT") {
-          logger.error("Could not remove uploaded file", { error: error });
-        }
-      }
-    })
-  );
-};
-
-export const removePrivateFile = async filename => {
-  if (!filename) return;
-
-  const safeFilename = path.basename(filename);
-
-  const filePath = path.resolve(
-    PRIVATE_UPLOAD_DIR,
-    safeFilename
-  );
-
-  if (!filePath.startsWith(PRIVATE_UPLOAD_DIR + path.sep)) {
-    return;
-  }
-
-  try {
-    await fs.promises.unlink(filePath);
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      logger.error("Could not remove private file", { error: error });
-    }
-  }
-};
+export const removePrivateFile = async filename => removeStoredFile(EMPLOYEE_AREA, filename);
 
 export const uploadedFileMetadata = file => ({
   filename: file.filename,

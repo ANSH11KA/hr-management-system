@@ -92,6 +92,13 @@ export const PAYSLIP_NOTIFICATION_TYPES = Object.freeze(["PAYSLIP_AVAILABLE"]);
 // Sensitive permissions granted, denied or removed (to the other holders
 // of user.access.manage).
 export const ACCESS_NOTIFICATION_TYPES = Object.freeze(["ACCESS_SENSITIVE_CHANGE"]);
+// An award given to the employee (celebrations/services/awardService.js).
+export const AWARD_NOTIFICATION_TYPES = Object.freeze(["AWARD_GIVEN"]);
+// Birthday wishes and anniversary congratulations from a colleague.
+export const CELEBRATION_NOTIFICATION_TYPES = Object.freeze(["CELEBRATION_WISH"]);
+// An employee changed their own emergency contacts (to HR; names the
+// employee only, never the contacts).
+export const EMPLOYEE_NOTIFICATION_TYPES = Object.freeze(["EMPLOYEE_CONTACTS_UPDATED"]);
 
 const isLateArrival = function () {
   return this.type === "LATE_ARRIVAL";
@@ -129,7 +136,7 @@ const notificationSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES, ...POLICY_NOTIFICATION_TYPES, ...ANNOUNCEMENT_NOTIFICATION_TYPES, ...PAYROLL_NOTIFICATION_TYPES, ...PAYSLIP_NOTIFICATION_TYPES, ...ACCESS_NOTIFICATION_TYPES],
+      enum: ["LATE_ARRIVAL", "COMPANY_EXPIRY", "COMP_OFF_MISMATCH", ...LEAVE_NOTIFICATION_TYPES, ...DSC_NOTIFICATION_TYPES, ...TASK_NOTIFICATION_TYPES, ...HELP_NOTIFICATION_TYPES, ...DAR_NOTIFICATION_TYPES, ...PERFORMANCE_NOTIFICATION_TYPES, ...POLICY_NOTIFICATION_TYPES, ...ANNOUNCEMENT_NOTIFICATION_TYPES, ...PAYROLL_NOTIFICATION_TYPES, ...PAYSLIP_NOTIFICATION_TYPES, ...ACCESS_NOTIFICATION_TYPES, ...AWARD_NOTIFICATION_TYPES, ...CELEBRATION_NOTIFICATION_TYPES, ...EMPLOYEE_NOTIFICATION_TYPES],
       required: true,
       index: true,
     },

@@ -53,10 +53,12 @@ reaching only the public routes.
 | /announcements | 10 | 10 | 10 | 3 | 3 | 3 | 0 |
 | /attendance | 13 | 13 | 5 | 12 | 8 | 8 | 0 |
 | /auth | 8 | 8 | 8 | 8 | 8 | 8 | 6 |
+| /awards | 9 | 9 | 9 | 3 | 3 | 3 | 0 |
+| /celebrations | 4 | 4 | 3 | 4 | 4 | 4 | 0 |
 | /dashboard | 5 | 5 | 4 | 5 | 5 | 5 | 0 |
 | /dscs | 4 | 4 | 0 | 4 | 4 | 4 | 0 |
 | /employee-drafts | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
-| /employees | 16 | 16 | 16 | 6 | 3 | 3 | 0 |
+| /employees | 26 | 26 | 21 | 12 | 9 | 9 | 0 |
 | /help-requests | 9 | 9 | 4 | 9 | 7 | 7 | 0 |
 | /holidays | 6 | 6 | 4 | 3 | 3 | 3 | 0 |
 | /leave-balances | 4 | 4 | 3 | 3 | 1 | 1 | 0 |
@@ -73,6 +75,7 @@ reaching only the public routes.
 | /reports | 11 | 11 | 6 | 11 | 10 | 10 | 0 |
 | /roles | 8 | 8 | 8 | 0 | 0 | 0 | 0 |
 | /shifts | 7 | 7 | 7 | 0 | 0 | 0 | 0 |
+| /storage | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
 | /task-assignments | 15 | 15 | 13 | 15 | 13 | 13 | 0 |
 | /tasks | 4 | 4 | 4 | 1 | 1 | 1 | 0 |
 | /work-entries | 7 | 7 | 7 | 7 | 6 | 6 | 0 |
@@ -84,6 +87,11 @@ caller's own employee record (check-in, own leave, own DAR, own payslips,
 self-assessment, own DSCs, …): those need `requireEmployeeProfile` or,
 for team views, a profile or `leave.org.read`.
 
+- `GET /employees/me/background`
+- `PUT /employees/me/emergency-contacts`
+- `GET /employees/me/resume`
+- `PUT /employees/me/resume`
+- `DELETE /employees/me/resume`
 - `POST /attendance/check-in`
 - `POST /attendance/check-out`
 - `GET /attendance/me`
@@ -124,6 +132,7 @@ for team views, a profile or `leave.org.read`.
 - `POST /dscs/:dscId/decline`
 - `POST /dscs/:dscId/return`
 - `GET /dashboard/me`
+- `PUT /celebrations/me`
 
 ## /access
 
@@ -181,6 +190,29 @@ for team views, a profile or `leave.org.read`.
 | POST | `/auth/password-reset/confirm` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | POST | `/auth/change-password` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 
+## /awards
+
+| Method | Path | HR | HR, no employee profile | Manager | Employee | Employee + organization.department.manage | No token |
+|---|---|---|---|---|---|---|---|
+| GET | `/awards/current` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/awards/employee/:employeeId` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/awards/past` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/awards` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| GET | `/awards/employees` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| POST | `/awards` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| PUT | `/awards/:id` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| POST | `/awards/:id/withdraw` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| GET | `/awards/:id/history` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+
+## /celebrations
+
+| Method | Path | HR | HR, no employee profile | Manager | Employee | Employee + organization.department.manage | No token |
+|---|---|---|---|---|---|---|---|
+| GET | `/celebrations` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| PUT | `/celebrations/me` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| GET | `/celebrations/photo/:employeeId` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| POST | `/celebrations/wishes` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+
 ## /dashboard
 
 | Method | Path | HR | HR, no employee profile | Manager | Employee | Employee + organization.department.manage | No token |
@@ -221,6 +253,16 @@ for team views, a profile or `leave.org.read`.
 | GET | `/employees/:id/profile-picture` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | GET | `/employees/:id/documents/:documentId` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/employees/manager-options` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| GET | `/employees/me/background` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| PUT | `/employees/me/emergency-contacts` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| GET | `/employees/me/resume` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| PUT | `/employees/me/resume` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| DELETE | `/employees/me/resume` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| PUT | `/employees/:id/resume` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| DELETE | `/employees/:id/resume` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| GET | `/employees/:id/background` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| PUT | `/employees/:id/background` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| POST | `/employees/:id/background/documents` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/employees/:id` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | PATCH | `/employees/:id/deactivate` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/employees/:id/lifecycle` | ✓ | ✓ | 403 | 403 | 403 | 401 |
@@ -535,6 +577,12 @@ for team views, a profile or `leave.org.read`.
 | GET | `/shifts/:id/assignments` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | PUT | `/shifts/:id/assignments` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/shifts/:id/candidates` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+
+## /storage
+
+| Method | Path | HR | HR, no employee profile | Manager | Employee | Employee + organization.department.manage | No token |
+|---|---|---|---|---|---|---|---|
+| GET | `/storage/usage` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 
 ## /task-assignments
 

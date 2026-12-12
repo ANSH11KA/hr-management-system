@@ -19,6 +19,7 @@ import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
 import { toPaise } from "./money.js";
 import { componentsFor } from "./componentService.js";
 import { settingsForCompany } from "./payrollSettingsService.js";
+import { SIMPLE_MODE_NOTE, runSettingsOf } from "./payrollSettingsRules.js";
 import { rulesForMonth } from "./statutoryService.js";
 import { stateKey } from "./statutoryRules.js";
 import { computeBreakdown, statutoryFlagsOf, locationStateOf } from "./structureRules.js";
@@ -45,10 +46,18 @@ export const employeeForSalary = async (id, session = null) => {
 
 const dateKey = (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value || "").slice(0, 10));
 
-// The CTC split for an employee, template and date (no writes).
+// The CTC split for an employee, template and date (no writes). Simple
+// payroll: no statutory rules, so the monthly gross is CTC / 12 and the
+// estimate has no PF, ESI or PT.
 export const breakdownFor = async ({ employee, template, annualCtc, effectiveFrom }) => {
   const month = effectiveFrom.slice(0, 7);
-  const [components, settings, rules] = [await componentsFor(template.company), await settingsForCompany(template.company), await rulesForMonth(month)];
+  const [components, settings] = [await componentsFor(template.company), runSettingsOf(await settingsForCompany(template.company))];
+  if (settings.mode === "simple") {
+    const breakdown = computeBreakdown({ annualCtc, lines: template.lines, components: new Map(components.map((c) => [c.code, c])), rules: {}, employee: {}, rounding: settings.rounding, month });
+    breakdown.notes = [`Simple payroll: ${SIMPLE_MODE_NOTE}. Estimated before loss of pay and one-off lines.`];
+    return { breakdown, basis: { pfApplicable: false, esiApplicable: false, state: employee.workState, rules: [], mode: "simple" } };
+  }
+  const rules = await rulesForMonth(month);
   const pt = employee.workState ? rules.PT.get(stateKey(employee.workState)) : null;
   const breakdown = computeBreakdown({
     annualCtc,
@@ -196,11 +205,20 @@ export const assignmentOn = async (employeeId, date, session = null) =>
     .session(session)
     .lean();
 
+// Active (or probation) employees with no company: they are on no
+// company's salary list or pay run. Counts only. company: null also
+// matches a missing field.
+export const ACTIVE_STATUSES = Object.freeze(["active", "probation"]);
+export const activeWithoutCompanyFilter = () => ({ company: null, employmentStatus: { $in: [...ACTIVE_STATUSES] } });
+export const countActiveWithoutCompany = () => Employee.countDocuments(activeWithoutCompanyFilter());
+
 // GET /payroll/assignments?companyId= : each active employee with their
-// current salary or none. Salary pages only (salary.read).
+// current salary or none, and how many active employees have no company
+// (withoutCompany; the page says why it is empty). Salary pages only
+// (salary.read).
 export const salaryRoster = async (companyId) => {
   objectId(companyId, { label: "Company", required: true });
-  const employees = await Employee.find({ company: companyId, employmentStatus: { $in: ["active", "probation"] } })
+  const employees = await Employee.find({ company: companyId, employmentStatus: { $in: [...ACTIVE_STATUSES] } })
     .select("employeeId personal.firstName personal.lastName user designation department joiningDate")
     .populate("user", "name")
     .sort({ employeeId: 1 })
@@ -209,7 +227,12 @@ export const salaryRoster = async (companyId) => {
   const assignments = await SalaryAssignment.find({ employee: { $in: employees.map((e) => e._id) } }).select("employee annualCtc gross estimatedNet monthlyCtc effectiveFrom effectiveTo templateName reason").sort({ effectiveFrom: -1 }).lean();
   const proposals = await SalaryProposal.find({ employee: { $in: employees.map((e) => e._id) }, status: "pending" }).select("employee").lean();
   const pending = new Set(proposals.map((p) => String(p.employee)));
+  const { mode } = await settingsForCompany(companyId);
+  const withoutCompany = await countActiveWithoutCompany();
   return {
+    // The company's payroll mode: simple mode enters a monthly salary.
+    mode,
+    withoutCompany,
     rows: employees.map((employee) => {
       const own = assignments.filter((a) => String(a.employee) === String(employee._id));
       const current = own.find((a) => a.effectiveFrom <= today && (!a.effectiveTo || a.effectiveTo >= today)) || null;

@@ -16,6 +16,7 @@ import {
   formFromDraft,
   getIn,
   inputProps,
+  backgroundUploads,
   problems as listProblems,
   sectionStatus,
   toCreatePayload,
@@ -30,6 +31,7 @@ import ContactSection from "./sections/ContactSection";
 import JobSection from "./sections/JobSection";
 import BankSection from "./sections/BankSection";
 import EducationSection from "./sections/EducationSection";
+import ExperienceSection from "./sections/ExperienceSection";
 import DocumentsSection from "./sections/DocumentsSection";
 import LoginSection from "./sections/LoginSection";
 import ReviewSection from "./sections/ReviewSection";
@@ -46,7 +48,7 @@ const SAVE_TEXT = {
   saved: "Draft saved",
 };
 
-// /employees/new[?draft=<id>]: Create employee in 9 sections (Identity
+// /employees/new[?draft=<id>]: Create employee in 10 sections (Identity
 // first: its documents fill and verify the other tabs), autosaved as a
 // server-side draft. Every field is checked with the shared rules: wrong
 // characters are blocked while typing, errors show after blur, and all of
@@ -65,12 +67,21 @@ export default function CreateEmployeePage() {
   const [showAll, setShowAll] = useState(false);
   const [files, setFiles] = useState([]);
   const [photo, setPhoto] = useState(null);
+  // Certificates and experience letters chosen on the page, by entry uid.
+  const [bgFiles, setBgFiles] = useState({});
+  const setBgFile = useCallback((uid, file) => setBgFiles((current) => {
+    const next = { ...current };
+    if (file) next[uid] = file;
+    else delete next[uid];
+    return next;
+  }), []);
   const [loading, setLoading] = useState(Boolean(draftParam));
   const [loadError, setLoadError] = useState("");
   const [drafts, setDrafts] = useState([]);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState(null);
   const [created, setCreated] = useState(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const [today] = useState(istToday);
 
@@ -148,14 +159,14 @@ export default function CreateEmployeePage() {
   useEffect(() => {
     const warn = (event) => {
       if (created) return;
-      if (files.length || photo || autosave.pending()) {
+      if (files.length || photo || Object.keys(bgFiles).length || autosave.pending()) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [files, photo, autosave, created]);
+  }, [files, photo, bgFiles, autosave, created]);
 
   // Every change HR makes: the field becomes theirs (documents won't
   // overwrite it) and a Verified mark is removed and audited.
@@ -212,10 +223,11 @@ export default function CreateEmployeePage() {
     setCreateError(null);
     try {
       const payload = toCreatePayload(form, { draftId: autosave.draftId() });
-      const result = await createEmployee(payload, { files, profilePicture: photo });
+      const result = await createEmployee(payload, { files, profilePicture: photo, backgroundFiles: backgroundUploads(form.background, bgFiles) });
       setCreated(result);
       setFiles([]);
       setPhoto(null);
+      setBgFiles({});
     } catch (error) {
       setCreateError({ message: errMsg(error), errors: error?.response?.data?.errors || null });
     } finally {
@@ -224,7 +236,6 @@ export default function CreateEmployeePage() {
   };
 
   const discard = async () => {
-    if (!window.confirm("Discard this draft? What's been entered will be lost.")) return;
     const id = autosave.draftId();
     if (id) {
       try {
@@ -306,11 +317,22 @@ export default function CreateEmployeePage() {
             <p className="text-sm text-slate-500">Saved as a draft as you go. Nothing is created until you press Create employee.</p>
           </div>
         </div>
-        {autosave.draftId() && (
-          <button type="button" className="btn-secondary" onClick={discard}>
-            Discard draft
-          </button>
-        )}
+        {autosave.draftId() &&
+          (confirmDiscard ? (
+            <div role="group" aria-label="Confirm discarding the draft" className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              <span>Discard this draft? What's been entered will be lost.</span>
+              <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => setConfirmDiscard(false)}>
+                Keep it
+              </button>
+              <button type="button" className="rounded-md bg-red-600 px-2 py-1 text-xs font-semibold text-white hover:bg-red-700" onClick={discard}>
+                Yes, discard
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn-secondary" onClick={() => setConfirmDiscard(true)}>
+              Discard draft
+            </button>
+          ))}
       </div>
 
       {!draftParam && drafts.length > 0 && (
@@ -331,7 +353,9 @@ export default function CreateEmployeePage() {
       )}
 
       <nav aria-label="Create employee sections" style={{ top }} className="sticky z-[9] -mx-4 mb-4 border-b border-slate-200 bg-white">
-        <ol className="flex overflow-x-auto px-4 [scrollbar-width:none] md:px-6">
+        {/* relative: the tabs' screen-reader labels (absolutely positioned)
+            stay inside the scrolling strip instead of widening the page. */}
+        <ol className="relative flex overflow-x-auto px-4 [scrollbar-width:none] md:px-6">
           {SECTIONS.map((section, i) => {
             const current = section.key === active;
             return (
@@ -366,7 +390,8 @@ export default function CreateEmployeePage() {
         {active === "contact" && <ContactSection {...sectionProps} />}
         {active === "job" && <JobSection {...sectionProps} />}
         {active === "bank" && <BankSection {...sectionProps} />}
-        {active === "education" && <EducationSection {...sectionProps} />}
+        {active === "education" && <EducationSection {...sectionProps} bgFiles={bgFiles} setBgFile={setBgFile} />}
+        {active === "experience" && <ExperienceSection {...sectionProps} bgFiles={bgFiles} setBgFile={setBgFile} />}
         {active === "documents" && <DocumentsSection files={files} setFiles={setFiles} needed={neededIn("documents")} />}
         {active === "login" && <LoginSection {...sectionProps} />}
         {active === "review" && (

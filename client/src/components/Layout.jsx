@@ -14,6 +14,8 @@ import { accessLabel } from "../utils/accountRoles";
 import { ACCOUNT_PATHS, menuLinks } from "../utils/menu";
 import api from "../api";
 import { AnnouncementStrip } from "../components/layout/AnnouncementStrip";
+import StorageNotice from "../components/storage/StorageNotice";
+import { useStorageUsage } from "../components/storage/storageUsage";
 
 // Menu entries come from utils/menu.js (permissions only): [path, label,
 // group]. The group decides where an entry shows: as a tab inside a
@@ -208,6 +210,8 @@ export default function Layout() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const { pathname } = useLocation();
+  // Checked again on each page change, so the strip appears soon after an upload.
+  const storageUsage = useStorageUsage(user, { refreshKey: pathname });
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unread, setUnread] = useState(0);
@@ -424,6 +428,7 @@ export default function Layout() {
             </nav>
           )}
 
+          <StorageNotice usage={storageUsage} user={user} />
           <main data-app-main className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-3 max-[720px]:overflow-visible">
             <Outlet context={{ announcements, refreshAnnouncements }} />
           </main>

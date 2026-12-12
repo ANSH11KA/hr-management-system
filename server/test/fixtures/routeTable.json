@@ -170,6 +170,99 @@
  },
  {
   "method": "GET",
+  "path": "/employees/me/background",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/employees/controllers/employeeBackground.js#getMine"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/me/emergency-contacts",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/employees/controllers/employeeBackground.js#saveMyContacts"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/me/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/employees/controllers/employeeBackground.js#getMyResume"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/me/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "middleware/employeeUpload.js#employeeUpload",
+   "modules/employees/controllers/employeeBackground.js#putMyResume"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/employees/me/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/employees/controllers/employeeBackground.js#deleteMyResume"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/:id/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "middleware/employeeUpload.js#employeeUpload",
+   "modules/employees/controllers/employeeBackground.js#putResume"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/employees/:id/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "modules/employees/controllers/employeeBackground.js#deleteResume"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/:id/background",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.profile.read)",
+   "modules/employees/controllers/employeeBackground.js#get"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/:id/background",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "modules/employees/controllers/employeeBackground.js#save"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/employees/:id/background/documents",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "middleware/employeeUpload.js#employeeUpload",
+   "modules/employees/controllers/employeeBackground.js#addDocument"
+  ]
+ },
+ {
+  "method": "GET",
   "path": "/employees/:id",
   "chain": [
    "middleware/auth.js#protect",
@@ -2893,6 +2986,126 @@
    "middleware/auth.js#protect",
    "requirePermission(user.access.manage)",
    "modules/users/controllers/userAccess.js#changeUserAccess"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/celebrations",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#celebrations"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/celebrations/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/celebrations/controllers/celebrations.js#myBirthday"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/celebrations/photo/:employeeId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#photo"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/celebrations/wishes",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#wish"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/current",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#current"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/employee/:employeeId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#forEmployee"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/past",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#past"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#manageList"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/employees",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#candidates"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/awards",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#give"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/awards/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#update"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/awards/:id/withdraw",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#withdraw"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/:id/history",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#history"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/storage/usage",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(user.access.manage, employee.create, organization.company.manage)",
+   "modules/files/controllers/storageUsage.js#getStorageUsage"
   ]
  }
 ]

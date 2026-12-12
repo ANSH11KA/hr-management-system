@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Paperclip, Trash2, Upload } from "lucide-react";
 
 import api, { errMsg } from "../../api";
+import { shrinkDocumentImage } from "../../utils/shrinkImage";
 
 const sizeLabel = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
@@ -31,9 +32,10 @@ export default function DarAttachments({ reportId, canAdd, canRemove, userId }) 
   }, [reportId, reload]);
 
   const upload = async (event) => {
-    const file = event.target.files?.[0];
+    const picked = event.target.files?.[0];
     event.target.value = "";
-    if (!file) return;
+    if (!picked) return;
+    const file = await shrinkDocumentImage(picked); // photos: 2000 px; PDFs unchanged
     setBusy(true);
     setError("");
     try {

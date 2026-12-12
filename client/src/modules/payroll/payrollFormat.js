@@ -69,3 +69,42 @@ export const ASSIGNMENT_REASONS = {
 };
 
 export const has = (user, ...codes) => Array.isArray(user?.permissions) && codes.some((code) => user.permissions.includes(code));
+
+// Payroll modes (company payroll settings).
+export const MODE_LABELS = Object.freeze({ simple: "Simple payroll", statutory: "Statutory payroll" });
+export const SIMPLE_MODE_NOTE = "No statutory deductions (PF, ESI, professional tax, TDS) are applied";
+export const isSimpleRun = (run) => run?.snapshot?.settings?.mode === "simple";
+
+const SETTING_LABELS = { mode: "Payroll mode", deductAbsences: "Deduct absences", prorationBasis: "Proration basis", rounding: "Rounding", paymentDay: "Pay day" };
+const settingValue = (field, value) => {
+  if (field === "mode") return MODE_LABELS[value] || String(value);
+  if (field === "deductAbsences") return value ? "on" : "off";
+  if (value && typeof value === "object") return [value.mode, value.step === 100 ? "to the rupee" : value.step === 1 ? "to the paisa" : value.step].filter(Boolean).join(", ");
+  return String(value);
+};
+// A history change: "Payroll mode: Statutory payroll → Simple payroll"
+export const settingChangeText = (c) => `${SETTING_LABELS[c.field] || c.field}: ${settingValue(c.field, c.from)} → ${settingValue(c.field, c.to)}`;
+
+// Monthly salary entry (simple mode): ₹30,000 a month is saved as an
+// annual CTC of ₹3,60,000, which divides back exactly.
+export const annualFromMonthly = (monthly) => {
+  const text = String(monthly ?? "").trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
+  const value = Number(text);
+  return value > 0 ? Math.round(value * 12 * 100) / 100 : null;
+};
+
+// Payroll > Salaries with nobody to list: say why. Counts only.
+// rows: the company's active employees; withoutCompany: active employees
+// with no company (undefined from an older API: no extra line).
+export const SET_COMPANY_HINT = "Set the company on each employee's record: Employees, Employee Transfers, Correct a mistake.";
+export const salariesEmptyText = ({ rows = 0, searching = false, withoutCompany } = {}) => {
+  if (rows > 0 && searching) return { title: "No employee matches the search.", lines: [] };
+  const lines = ["This company has no active employees."];
+  const n = Number(withoutCompany) || 0;
+  if (n > 0) {
+    lines.push(`${n} active employee${n === 1 ? " has" : "s have"} no company at all, so ${n === 1 ? "it is" : "they are"} on no company's salary list.`);
+    lines.push(SET_COMPANY_HINT);
+  }
+  return { title: "No employees.", lines };
+};

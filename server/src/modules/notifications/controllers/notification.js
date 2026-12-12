@@ -5,7 +5,8 @@ import Notification from "../../../modules/notifications/models/Notification.js"
 import { getUserPermissionCodes } from "../../users/services/permissionService.js";
 import { wrap } from "../../../shared/utils/wrap.js";
 import { getPreferences, savePreferences } from "../services/notificationPreferences.js";
-import { listJobs, runJob } from "../jobs/reminderJobs.js";
+import { listJobs, runJob } from "../jobs/jobRunner.js";
+import { schedulerState } from "../jobs/jobScheduler.js";
 
 // The notifications a user may see and mark read:
 //   everyone                 those addressed to them (recipient = their id)
@@ -124,12 +125,14 @@ export const updateMyPreferences = wrap(async (req, res) => {
 // GET /notifications/jobs: the reminder jobs (none scheduled) and their
 // last runs.
 export const reminderJobs = wrap(async (req, res) => {
-  res.json({ jobs: await listJobs() });
+  res.json(await listJobs({ automatic: schedulerState.enabled, lastCheckAt: schedulerState.lastCheckAt }));
 });
 
-// POST /notifications/jobs/:job/run: run one now. Each reminder goes out
-// once, so running it again sends only what is new.
+// POST /notifications/jobs/:job/run: run one now ("Run now"). Every job is
+// safe to run again. A job that fails answers 200 with status "failed" and
+// its message (the run is recorded either way); 409 while it is running.
 export const runReminderJob = wrap(async (req, res) => {
-  const out = await runJob(req.params.job, { by: req.user._id });
-  res.json({ message: `Sent ${out.result.sent} reminder(s).`, ...out });
+  const out = await runJob(req.params.job, { by: req.user._id, trigger: "manual" });
+  const message = out.status === "done" ? `Done: ${out.summary}.` : `It failed: ${out.error || "unknown error"}`;
+  res.json({ message, ...out });
 });

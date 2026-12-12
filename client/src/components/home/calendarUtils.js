@@ -6,7 +6,15 @@ export const TAGS = {
   announcement: { letter: "A", label: "Announcement", className: "bg-tag-announcement-bg text-tag-announcement-fg" },
   task: { letter: "T", label: "Important task", className: "bg-tag-task-bg text-tag-task-fg" },
   meeting: { letter: "M", label: "Meeting", className: "bg-tag-meeting-bg text-tag-meeting-fg" },
+  birthday: { letter: "B", label: "Birthday", className: "bg-tag-birthday-bg text-tag-birthday-fg" },
+  anniversary: { letter: "W", label: "Work anniversary", className: "bg-tag-anniversary-bg text-tag-anniversary-fg" },
 };
+
+// Celebrations (GET /celebrations) merged into a calendar: kept under
+// calendar.celebrations, one item per birthday or work anniversary.
+export const withCelebrations = (calendar, items) => (calendar ? { ...calendar, celebrations: items || [] } : calendar);
+
+export const yearsText = (years) => `${years} year${years === 1 ? "" : "s"}`;
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -28,6 +36,8 @@ export const kindsByDay = (calendar) => {
   add("holiday", calendar?.holidays);
   add("announcement", calendar?.announcements);
   add("task", calendar?.tasks);
+  add("birthday", (calendar?.celebrations || []).filter((c) => c.kind === "birthday"));
+  add("anniversary", (calendar?.celebrations || []).filter((c) => c.kind === "anniversary"));
   return out;
 };
 
@@ -48,4 +58,12 @@ export const dayItems = (calendar, date) => [
   ...(calendar?.tasks || [])
     .filter((t) => t.date === date)
     .map((t) => ({ kind: "task", id: t._id, title: t.title, note: `${t.priority} · due this day${t.assignee ? ` · ${t.assignee}` : ""}` })),
+  ...(calendar?.celebrations || [])
+    .filter((c) => c.date === date)
+    .map((c) => ({
+      kind: c.kind,
+      id: `${c.kind}-${c.employee._id}`,
+      title: c.employee.name,
+      note: c.kind === "birthday" ? `Birthday${c.hidden ? " (hidden from others)" : ""}` : `${yearsText(c.years)} at the company`,
+    })),
 ];
