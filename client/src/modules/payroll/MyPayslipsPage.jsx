@@ -5,7 +5,7 @@ import { Download, ReceiptText } from "lucide-react";
 
 import api from "../../api";
 import { downloads } from "./payrollApi";
-import { money } from "./payrollFormat";
+import { SIMPLE_MODE_NOTE, money } from "./payrollFormat";
 import { Card, Empty, Loading, Notice } from "./payrollUi";
 import { buttonClass, errorNotice, tableClass } from "./payrollStyles";
 import { useApi } from "./useApi";
@@ -67,6 +67,7 @@ export default function MyPayslipsPage() {
                     <td className={`${tableClass.td} font-semibold text-slate-800`}>
                       {slip.monthLabel}
                       {slip.company ? <p className="text-xs font-normal text-slate-500">{slip.company}</p> : null}
+                      {slip.simple ? <p className="text-xs font-normal text-slate-600">Salary slip: {SIMPLE_MODE_NOTE.charAt(0).toLowerCase() + SIMPLE_MODE_NOTE.slice(1)}</p> : null}
                     </td>
                     <td className={`${tableClass.td} text-right`}>{money(slip.gross)}</td>
                     <td className={`${tableClass.td} text-right`}>{money(slip.totalDeductions)}</td>

@@ -6,19 +6,20 @@ import { History, Pencil, Search, X } from "lucide-react";
 
 import { payrollApi } from "../payrollApi";
 import { useApi } from "../useApi";
-import { ASSIGNMENT_REASONS, dateTime, has, money, rupeesInput } from "../payrollFormat";
+import { ASSIGNMENT_REASONS, annualFromMonthly, dateTime, has, money, rupeesInput } from "../payrollFormat";
 import { Badge, Card, Empty, Field, Loading, Notice } from "../payrollUi";
 import { buttonClass, errorNotice, inputClass, tableClass } from "../payrollStyles";
 
 const today = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
 
-function Breakdown({ breakdown }) {
+function Breakdown({ breakdown, simple = false }) {
   if (!breakdown) return null;
+  const earnings = simple ? breakdown.earnings.filter((line) => line.amount !== 0) : breakdown.earnings;
   return (
     <div className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-2">
       <div>
         <p className="mb-1 text-xs font-bold uppercase text-slate-500">Monthly earnings</p>
-        {breakdown.earnings.map((line) => (
+        {earnings.map((line) => (
           <p key={line.code} className="flex justify-between">
             <span>{line.name}</span>
             <span>{money(line.amount)}</span>
@@ -60,11 +61,14 @@ function Breakdown({ breakdown }) {
   );
 }
 
-function AssignForm({ row, templates, onDone, onCancel }) {
+// simple: the company is on simple payroll, so a monthly salary is entered
+// and saved as 12 times that (annualFromMonthly).
+function AssignForm({ row, templates, simple = false, onDone, onCancel }) {
   const current = row.current;
   const [form, setForm] = useState({
     templateId: templates.find((t) => t.isDefault)?._id || templates[0]?._id || "",
     annualCtc: current ? rupeesInput(current.annualCtc) : "",
+    monthly: current ? rupeesInput(Math.round(current.annualCtc / 12)) : "",
     effectiveFrom: today(),
     reason: current ? "revision" : "joining",
     note: "",
@@ -72,7 +76,10 @@ function AssignForm({ row, templates, onDone, onCancel }) {
   const [preview, setPreview] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
-  const body = { ...form, employeeId: row.employee._id };
+  const { monthly, ...rest } = form;
+  const annual = simple ? annualFromMonthly(monthly) : null;
+  const body = { ...rest, ...(simple ? { annualCtc: annual === null ? monthly : String(annual) } : {}), employeeId: row.employee._id };
+  const amountGiven = simple ? Boolean(String(monthly).trim()) : Boolean(form.annualCtc);
 
   const doPreview = async () => {
     setBusy(true);
@@ -125,9 +132,15 @@ function AssignForm({ row, templates, onDone, onCancel }) {
             ))}
           </select>
         </Field>
-        <Field label="Annual CTC (₹)">
-          <input value={form.annualCtc} onChange={(e) => setForm({ ...form, annualCtc: e.target.value })} inputMode="decimal" required className={inputClass} />
-        </Field>
+        {simple ? (
+          <Field label="Monthly salary (₹)" hint={annual ? `Saved as ${money(Math.round(annual * 100))} a year.` : "The fixed amount paid each month."}>
+            <input value={form.monthly} onChange={(e) => { setForm({ ...form, monthly: e.target.value }); setPreview(null); }} inputMode="decimal" required className={inputClass} />
+          </Field>
+        ) : (
+          <Field label="Annual CTC (₹)">
+            <input value={form.annualCtc} onChange={(e) => setForm({ ...form, annualCtc: e.target.value })} inputMode="decimal" required className={inputClass} />
+          </Field>
+        )}
         <Field label="Effective from" hint={current ? `The current salary closes the day before.` : ""}>
           <input type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} required className={inputClass} />
         </Field>
@@ -144,9 +157,9 @@ function AssignForm({ row, templates, onDone, onCancel }) {
       <Field label="Note (optional)">
         <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} maxLength={500} className={inputClass} />
       </Field>
-      <Breakdown breakdown={preview} />
+      <Breakdown breakdown={preview} simple={simple} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy || !form.templateId || !form.annualCtc} onClick={doPreview} className={buttonClass.secondary}>
+        <button type="button" disabled={busy || !form.templateId || !amountGiven} onClick={doPreview} className={buttonClass.secondary}>
           Preview
         </button>
         <button type="submit" disabled={busy || !preview} title={preview ? "" : "Preview first"} className={buttonClass.primary}>
@@ -210,6 +223,8 @@ function Proposals({ companyId, canManage, onChanged }) {
   const proposals = data?.proposals || null;
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState("");
+  const [rejecting, setRejecting] = useState(null); // proposal id with the reject note open
+  const [rejectNote, setRejectNote] = useState("");
 
   const decide = async (id, call) => {
     setBusy(id);
@@ -243,7 +258,23 @@ function Proposals({ companyId, canManage, onChanged }) {
                 CTC {money(p.annualCtc)} from {p.effectiveFrom} · {p.template?.name || "default structure"} · {p.sourceNote || p.source.replace(/_/g, " ")}
               </p>
             </div>
-            {canManage && (
+            {canManage && rejecting === p._id && (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <label className="block text-xs">
+                  <span className="mb-1 block font-semibold text-slate-700">Why reject it? (optional)</span>
+                  <input value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} maxLength={500} className={inputClass} />
+                </label>
+                <div className="flex gap-2">
+                  <button type="button" disabled={Boolean(busy)} onClick={() => { setRejecting(null); decide(p._id, () => payrollApi.rejectProposal(p._id, { note: rejectNote })); }} className={buttonClass.small}>
+                    Reject proposal
+                  </button>
+                  <button type="button" disabled={Boolean(busy)} onClick={() => setRejecting(null)} className={buttonClass.small}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {canManage && rejecting !== p._id && (
               <div className="flex gap-2">
                 <button type="button" disabled={Boolean(busy)} onClick={() => decide(p._id, () => payrollApi.confirmProposal(p._id, {}))} className={buttonClass.small}>
                   Confirm
@@ -252,8 +283,8 @@ function Proposals({ companyId, canManage, onChanged }) {
                   type="button"
                   disabled={Boolean(busy)}
                   onClick={() => {
-                    const note = window.prompt("Why reject it? (optional)");
-                    if (note !== null) decide(p._id, () => payrollApi.rejectProposal(p._id, { note }));
+                    setRejectNote("");
+                    setRejecting(p._id);
                   }}
                   className={buttonClass.small}
                 >
@@ -271,7 +302,7 @@ function Proposals({ companyId, canManage, onChanged }) {
 export default function SalariesTab({ companyId, user }) {
   const { data, error, loading, reload: load } = useApi(
     useCallback(
-      () => Promise.all([payrollApi.roster(companyId), payrollApi.templates(companyId)]).then(([roster, list]) => ({ rows: roster.rows || [], templates: (list.templates || []).filter((t) => t.active) })),
+      () => Promise.all([payrollApi.roster(companyId), payrollApi.templates(companyId)]).then(([roster, list]) => ({ mode: roster.mode || "statutory", rows: roster.rows || [], templates: (list.templates || []).filter((t) => t.active) })),
       [companyId]
     )
   );
@@ -297,7 +328,7 @@ export default function SalariesTab({ companyId, user }) {
       <Proposals companyId={companyId} canManage={canManage} onChanged={load} />
       <Card
         title="Salaries"
-        subtitle={`Annual CTC is the single source: monthly gross and the estimated net are worked out from it.${withoutSalary ? ` ${withoutSalary} employee(s) have no salary yet.` : ""}`}
+        subtitle={`${data?.mode === "simple" ? "Simple payroll: enter each person's monthly salary; it is kept as 12 times that a year." : "Annual CTC is the single source: monthly gross and the estimated net are worked out from it."}${withoutSalary ? ` ${withoutSalary} employee(s) have no salary yet.` : ""}`}
         actions={
           <div className="relative">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -315,7 +346,7 @@ export default function SalariesTab({ companyId, user }) {
               <thead className={tableClass.head}>
                 <tr>
                   <th className={tableClass.th}>Employee</th>
-                  <th className={`${tableClass.th} text-right`}>Annual CTC</th>
+                  <th className={`${tableClass.th} text-right`}>{data?.mode === "simple" ? "Monthly salary" : "Annual CTC"}</th>
                   <th className={`${tableClass.th} text-right`}>Monthly gross</th>
                   <th className={`${tableClass.th} text-right`}>Est. net</th>
                   <th className={tableClass.th}>Since</th>
@@ -338,6 +369,7 @@ export default function SalariesTab({ companyId, user }) {
                           <AssignForm
                             row={row}
                             templates={templates}
+                            simple={data?.mode === "simple"}
                             onCancel={() => setEditing(null)}
                             onDone={(message) => {
                               setEditing(null);
@@ -350,7 +382,7 @@ export default function SalariesTab({ companyId, user }) {
                       </td>
                       {editing !== id && historyOf !== id && (
                         <>
-                          <td className={`${tableClass.td} text-right`}>{row.current ? money(row.current.annualCtc) : <span className="text-slate-400">None</span>}</td>
+                          <td className={`${tableClass.td} text-right`}>{row.current ? money(data?.mode === "simple" ? Math.round(row.current.annualCtc / 12) : row.current.annualCtc) : <span className="text-slate-400">None</span>}</td>
                           <td className={`${tableClass.td} text-right`}>{row.current ? money(row.current.gross) : "—"}</td>
                           <td className={`${tableClass.td} text-right`}>{row.current ? money(row.current.estimatedNet) : "—"}</td>
                           <td className={tableClass.td}>{row.current?.effectiveFrom || "—"}</td>

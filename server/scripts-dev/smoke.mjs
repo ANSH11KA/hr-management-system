@@ -31,6 +31,7 @@ import Policy from "../src/modules/policies/models/Policy.js";
 import Announcement from "../src/modules/announcements/models/Announcement.js";
 import Location from "../src/modules/organization/models/Location.js";
 import Holiday from "../src/modules/attendance/models/Holiday.js";
+import LeaveRequest from "../src/modules/leave/models/LeaveRequest.js";
 import CompanyBankAccount from "../src/modules/organization/models/CompanyBankAccount.js";
 import Permission from "../src/modules/users/models/Permission.js";
 import AccountAudit from "../src/modules/auth/models/AccountAudit.js";
@@ -2765,15 +2766,15 @@ const payLoc = await (async () => {
   return r.data?._id || r.data?.location?._id || r.data?.data?._id || null;
 })();
 await Location.updateOne({ _id: payLoc }, { $set: { "address.state": "Karnataka" } });
-const createIn = async (key) => {
+const createIn = async (key, { company = payCo, joiningDate = "2025-01-15" } = {}) => {
   const r = await call("POST", "/employees", hr, {
     email: `${key}.${RUN}@demo.com`,
     role: "employee",
     employeeId: `${key.toUpperCase()}${RUN}`,
     department: "Finance",
-    joiningDate: "2025-01-15",
+    joiningDate,
     personal: { firstName: "Smoke", lastName: key },
-    company: payCo,
+    company,
   });
   if (r.status !== 201) throw new Error(`create ${key}: ${msg(r)}`);
   const set = await call("POST", `/auth/invite/${r.data.invite?.token}`, null, { password: NEW_PASSWORD });
@@ -2792,12 +2793,13 @@ const grant = async (person, codes) => {
 };
 await grant(prep, ["payroll.manage", "payroll.approve", "salary.manage", "salary.read"]);
 await grant(appr, ["payroll.approve", "salary.read"]);
-// The payroll checks' amounts assume the default settings (calendar-day
-// proration, half-up to the rupee, pay day 1): set them explicitly.
-await check("Reset", "payroll settings of the test company at the defaults", async () => {
-  const r = await call("PUT", `/payroll/settings/${payCo}`, prep.token, { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
+// The payroll checks' amounts assume statutory mode with calendar-day
+// proration, half-up to the rupee, pay day 1, and absences deducted (B's
+// missed day, and the carry-over for it): set them explicitly.
+await check("Reset", "payroll settings of the test company: statutory, defaults, absences deducted", async () => {
+  const r = await call("PUT", `/payroll/settings/${payCo}`, prep.token, { mode: "statutory", deductAbsences: true, prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
   const s = r.data?.settings || {};
-  return { pass: r.status === 200 && s.prorationBasis === "calendar" && s.rounding?.mode === "half_up" && s.rounding?.step === 100 && s.paymentDay === 1, detail: `${msg(r)} ${JSON.stringify(s)}` };
+  return { pass: r.status === 200 && s.mode === "statutory" && s.deductAbsences === true && s.prorationBasis === "calendar" && s.rounding?.mode === "half_up" && s.rounding?.step === 100 && s.paymentDay === 1, detail: `${msg(r)} ${JSON.stringify(s)}` };
 });
 // Payees: the Karnataka site; A is in PF and has a bank account, B has neither.
 await Employee.updateMany({ _id: { $in: [payA.id, payB.id] } }, { $set: { locationId: payLoc } });
@@ -3031,6 +3033,117 @@ await check("Carry-over", "HR's manual entry for B's absent day in the locked mo
   return {
     pass: r.status === 201 && item?.month === PM && item?.preview?.amount === R(1334) && /^Arrears for/.test(item.preview.label) && b?.net === R(38466),
     detail: `${msg(r)} carry=${item?.preview?.amount} "${item?.preview?.label}" locked net=${b?.net}`.slice(0, 160),
+  };
+});
+
+// ---------- Simple payroll (docs/DEPLOY.md: simple pay) ----------
+// A second company on simple payroll, with no work location (no state):
+// C (marked PF, which simple mode ignores) has 1 day and a half day of
+// approved unpaid leave and 1 working day absent without leave; D joined
+// on the 16th. ₹30,000 a month each.
+const pmDays = PM_DAYS.length;
+const freeWeekdays = PM_DAYS.filter((d) => {
+  const weekday = new Date(`${d}T00:00:00Z`).getUTCDay();
+  return weekday >= 1 && weekday <= 5 && !holidayDates.has(d) && d < `${PM}-16`;
+});
+const [LOP_FULL, LOP_HALF, ABSENT_DAY] = freeWeekdays;
+let simpleCo;
+await check("Simple payroll", "a company switched to simple payroll; the switch is in the settings history with who made it", async () => {
+  const c = await call("POST", "/organization/companies", hr, { name: `Simple ${RUN} Pvt Ltd`, entityType: "private_limited", workingDays: [1, 2, 3, 4, 5, 6] });
+  simpleCo = c.data?.company?._id;
+  const bad = await call("PUT", `/payroll/settings/${simpleCo}`, prep.token, { mode: "easy" });
+  const r = await call("PUT", `/payroll/settings/${simpleCo}`, prep.token, { mode: "simple" });
+  const s = await call("GET", `/payroll/settings/${simpleCo}`, prep.token);
+  const last = (s.data?.history || []).at(-1);
+  return {
+    pass: c.status === 201 && bad.status === 400 && Boolean(bad.data?.fields?.mode) && r.status === 200 && s.data?.settings?.mode === "simple" && s.data.settings.deductAbsences === false && last?.changes?.some((x) => x.field === "mode" && x.from === "statutory" && x.to === "simple") && Boolean(last?.by),
+    detail: `${msg(c)} | bad ${bad.status} | ${msg(r)} | ${JSON.stringify(last?.changes)}`.slice(0, 160),
+  };
+});
+const payC = await createIn("payc", { company: simpleCo });
+const payD = await createIn("payd", { company: simpleCo, joiningDate: `${PM}-16` });
+await Employee.updateOne({ _id: payC.id }, { $set: { "statutory.pfApplicable": true } });
+await Attendance.insertMany([
+  ...PM_DAYS.filter((d) => d !== LOP_FULL && d !== ABSENT_DAY).map((d) => (d === LOP_HALF ? { ...present(payC.id, d), status: "Half Day", workingMinutes: 270, totalMinutes: 270 } : present(payC.id, d))),
+  ...PM_DAYS.filter((d) => d >= `${PM}-16`).map((d) => present(payD.id, d)),
+]);
+const leaveDay = (date) => new Date(`${date}T00:00:00+05:30`);
+await LeaveRequest.insertMany([
+  { employee: payC.id, leaveType: "LOP", startDate: leaveDay(LOP_FULL), endDate: leaveDay(LOP_FULL), dayType: "FullDay", reason: "Smoke: unpaid leave", status: "Approved", requestedDays: 1, paidDays: 0, unpaidDays: 1, allocationStatus: "Allocated" },
+  { employee: payC.id, leaveType: "LOP", startDate: leaveDay(LOP_HALF), endDate: leaveDay(LOP_HALF), dayType: "HalfDay", halfDaySession: "SecondHalf", reason: "Smoke: unpaid half day", status: "Approved", requestedDays: 0.5, paidDays: 0, unpaidDays: 0.5, allocationStatus: "Allocated" },
+]);
+let simpleTemplate;
+await check("Simple payroll", "salary preview: ₹3,60,000 a year is ₹30,000 a month, no PF / ESI / PT, even for C marked PF", async () => {
+  const t = await call("POST", `/payroll/templates/${simpleCo}`, prep.token, { name: `Simple ${RUN}`, lines: [{ code: "BASIC", calculation: "percent_of_gross", rate: "100" }, { code: "SPECIAL", calculation: "remainder" }] });
+  simpleTemplate = t.data?.template?._id;
+  const p = await call("POST", "/payroll/assignments/preview", prep.token, { employeeId: payC.id, templateId: simpleTemplate, annualCtc: "360000", effectiveFrom: "2025-04-01", reason: "joining" });
+  const b = p.data?.breakdown;
+  return { pass: t.status === 201 && p.status === 200 && b.gross === R(30000) && b.estimatedNet === R(30000) && b.deductions.length === 0 && b.employer.length === 0 && /No statutory deductions/.test(b.notes?.[0] || ""), detail: `${msg(t)} | ${msg(p)} gross=${b?.gross} net=${b?.estimatedNet}` };
+});
+await check("Simple payroll", "salaries set; the salary list and My Salary say simple", async () => {
+  const c = await call("POST", "/payroll/assignments", prep.token, { employeeId: payC.id, templateId: simpleTemplate, annualCtc: "360000", effectiveFrom: "2025-04-01", reason: "joining" });
+  const d = await call("POST", "/payroll/assignments", prep.token, { employeeId: payD.id, templateId: simpleTemplate, annualCtc: "360000", effectiveFrom: `${PM}-16`, reason: "joining" });
+  const roster = await call("GET", `/payroll/assignments?companyId=${simpleCo}`, prep.token);
+  const mine = await call("GET", "/payroll/me", payC.token);
+  return { pass: c.status === 201 && d.status === 201 && roster.data?.mode === "simple" && mine.data?.mode === "simple" && mine.data?.assignment?.gross === R(30000), detail: `${msg(c)} | ${msg(d)} | ${roster.data?.mode} ${mine.data?.mode}` };
+});
+let simpleRun;
+const simpleView = async (token = prep.token) => (await call("GET", `/payroll/runs/${simpleRun}`, token)).data;
+const lopOf = (days) => R(30000) - Math.round((R(30000) * (pmDays - days)) / pmDays / 100) * 100;
+await check("Simple payroll", `run ${PM}: C loses 1.5 days of unpaid leave only (absence listed, not deducted), no PF, no state block; D paid from the 16th; no statutory rules used`, async () => {
+  const r = await call("POST", "/payroll/runs", prep.token, { companyId: simpleCo, month: PM });
+  simpleRun = r.data?.run?._id;
+  const calc = await call("POST", `/payroll/runs/${simpleRun}/calculate`, prep.token);
+  const view = await simpleView();
+  const [c, d] = [entryFor(view, payC), entryFor(view, payD)];
+  const dGross = Math.round((R(30000) * (pmDays - 15)) / pmDays / 100) * 100;
+  return {
+    pass:
+      r.status === 201 &&
+      calc.status === 200 &&
+      view.run.snapshot.settings.mode === "simple" &&
+      view.run.snapshot.settings.prorationBasis === "calendar" &&
+      view.run.snapshot.rules.length === 0 &&
+      view.unverifiedRules.length === 0 &&
+      view.run.totals.blocking === 0 &&
+      c?.days?.lop === 1.5 &&
+      c?.notDeductedDays === 1 &&
+      c?.gross === R(30000) &&
+      c?.net === R(30000) - lopOf(1.5) &&
+      c?.net % 100 === 0 &&
+      c.flags.some((f) => f.code === "simple_mode_statutory") &&
+      !c.flags.some((f) => f.code === "no_state") &&
+      d?.gross === dGross &&
+      d?.net === dGross,
+    detail: `${msg(calc)} C lop=${c?.days?.lop} absent=${c?.notDeductedDays} net=${c?.net} want ${R(30000) - lopOf(1.5)} D=${d?.gross}/${dGross} rules=${view?.run?.snapshot?.rules?.length}`.slice(0, 160),
+  };
+});
+await check("Simple payroll", "a manual deduction with a note; TDS is ignored in simple mode", async () => {
+  const c = entryFor(await simpleView(), payC);
+  const line = await call("POST", `/payroll/runs/${simpleRun}/entries/${c?._id}/one-offs`, prep.token, { kind: "other_deduction", amount: "300", reason: "Canteen" });
+  const tds = await call("PUT", `/payroll/tds/${payC.id}`, prep.token, { companyId: simpleCo, month: PM, amount: "500" });
+  const after = entryFor(await simpleView(), payC);
+  return { pass: line.status === 201 && after?.net === R(30000) - lopOf(1.5) - R(300), detail: `${msg(line)} tds=${tds.status} net=${after?.net}` };
+});
+await check("Simple payroll", "approval refused if 'deduct absences' changed after the calculation; approved once it's back; no rules to verify", async () => {
+  const sub = await call("POST", `/payroll/runs/${simpleRun}/submit`, prep.token);
+  const on = await call("PUT", `/payroll/settings/${simpleCo}`, prep.token, { deductAbsences: true });
+  const refused = await call("POST", `/payroll/runs/${simpleRun}/approve`, appr.token);
+  const off = await call("PUT", `/payroll/settings/${simpleCo}`, prep.token, { deductAbsences: false });
+  const ok = await call("POST", `/payroll/runs/${simpleRun}/approve`, appr.token);
+  return {
+    pass: sub.status === 200 && on.status === 200 && refused.status === 409 && /Recalculate first/.test(refused.data?.message || "") && off.status === 200 && ok.status === 200 && (ok.data?.unverified || []).length === 0,
+    detail: `${msg(sub)} | refused ${msg(refused)} | ${msg(ok)}`.slice(0, 160),
+  };
+});
+await check("Simple payroll", "locked: C's salary slip is marked simple, the PDF downloads, the net is as calculated", async () => {
+  const lock = await call("POST", `/payroll/runs/${simpleRun}/lock`, appr.token);
+  const mine = await call("GET", "/payslips/me", payC.token);
+  const slip = mine.data?.payslips?.[0];
+  const pdf = await rawGet(`/payslips/me/${slip?._id}/pdf`, payC.token);
+  return {
+    pass: lock.status === 200 && slip?.simple === true && slip.net === R(30000) - lopOf(1.5) - R(300) && pdf.status === 200 && pdf.text.startsWith("%PDF-"),
+    detail: `${msg(lock)} simple=${slip?.simple} net=${slip?.net} pdf=${pdf.status}`,
   };
 });
 

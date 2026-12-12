@@ -153,7 +153,7 @@ describe("access", () => {
     mock.method(PayrollRun, "find", () => chain([run]));
     const out = await payslips.myPayslips(me);
     assert.deepEqual(filter, { employee: me._id, published: true });
-    assert.deepEqual(out.payslips[0], { _id: entry._id, month: "2026-11", monthLabel: "Nov 2026", final: true, company: "Acme", paymentDate: "2026-12-01", gross: R(33740), totalDeductions: R(4050), net: R(29690) });
+    assert.deepEqual(out.payslips[0], { _id: entry._id, month: "2026-11", monthLabel: "Nov 2026", final: true, company: "Acme", paymentDate: "2026-12-01", gross: R(33740), totalDeductions: R(4050), net: R(29690), simple: false });
   });
 
   test("routes: own with payslip.own.read; any with a payroll permission", () => {

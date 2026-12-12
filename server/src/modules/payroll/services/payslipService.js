@@ -29,10 +29,12 @@ const listView = (entry, run) => ({
   gross: entry.result?.gross ?? 0,
   totalDeductions: entry.result?.totalDeductions ?? 0,
   net: entry.result?.net ?? 0,
+  // Simple payroll: a salary slip with no statutory deductions.
+  simple: (run?.snapshot?.settings?.mode || entry.result?.mode) === "simple",
 });
 
 const withRuns = async (entries) => {
-  const runs = new Map((await PayrollRun.find({ _id: { $in: entries.map((e) => e.run) } }).select("snapshot.company paymentDate month").lean()).map((r) => [String(r._id), r]));
+  const runs = new Map((await PayrollRun.find({ _id: { $in: entries.map((e) => e.run) } }).select("snapshot.company snapshot.settings.mode paymentDate month").lean()).map((r) => [String(r._id), r]));
   return entries.map((entry) => listView(entry, runs.get(String(entry.run))));
 };
 
@@ -61,7 +63,7 @@ export const payslipPdf = async (entryId, { employee = null, permissions = [], o
   } else if (!canSeeAnyPayslip(permissions)) {
     throw fail(403, "You can only download your own payslips.");
   }
-  const run = await PayrollRun.findById(entry.run).select("month paymentDate snapshot.company status").lean();
+  const run = await PayrollRun.findById(entry.run).select("month paymentDate snapshot.company snapshot.settings.mode status").lean();
   if (!run) throw fail(404, "Payslip not found.");
   const buffer = await renderPayslipPdf(payslipView(run, entry));
   return { buffer, fileName: payslipFileName(run, entry) };

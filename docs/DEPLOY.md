@@ -225,6 +225,46 @@ npm run prod -- src/scripts/grantPermission.js --list <permission>
 
 Good result: the grant is listed and recorded in the access audit.
 
+### 10a. Simple payroll (HR, when payroll starts)
+
+Payroll has two modes per company (Payroll, Settings). Every company
+starts in **statutory** mode; nothing changes until someone with
+`payroll.manage` switches.
+
+- **Simple payroll**: a fixed monthly salary, less approved unpaid leave
+  (a half day counts half), calendar days of the month, whole rupees. No
+  PF, ESI, professional tax, LWF or TDS, and no statutory rules to verify,
+  so a run can be approved without them. Salaries are entered as a monthly
+  amount (kept as 12 times that a year). Payslips are titled "Salary slip"
+  and say "No statutory deductions (PF, ESI, professional tax, TDS) are
+  applied."
+- **Deduct absences without leave**: a separate switch, **off** for every
+  company, in either mode. Off: only approved unpaid leave is deducted;
+  working days with no attendance and no leave are listed in the run as
+  "not deducted" (HR can add a deduction line). **Change from before:**
+  statutory runs used to deduct absences automatically; turn this on for
+  a company that wants that.
+- Each run keeps the mode it was calculated in. Approval is refused if
+  the mode or the absences switch changed after the calculation
+  ("Recalculate first"). A run calculated before this release and not yet
+  approved must be recalculated once.
+- Smallest setup: person A with `payroll.manage`, `salary.manage`,
+  `salary.read`; person B with `payroll.approve`, `salary.read` and
+  `salary.manage` (B sets A's salary: nobody sets their own). Grants as
+  in step 10.
+
+Check after switching: Payroll, Settings shows "Payroll mode: Simple
+payroll" and the change with your name in the history; a run's page shows
+the plain note; an employee's My Salary shows the monthly salary and the
+note.
+
+Later move to statutory payroll, at a month boundary after the last
+locked simple month: verify the PF, ESI, PT and LWF rules (Statutory
+rules), set each employee's PF / ESI status, UAN and work location with a
+state, add salary revisions from the switch month (the annual CTC then
+includes employer PF), start entering TDS, then switch the mode. Locked
+salary slips keep their simple mode.
+
 ### 11. Email (SMTP) (you)
 
 Create the free email-service account yourself and enter on Render:

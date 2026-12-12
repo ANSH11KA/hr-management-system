@@ -18,6 +18,11 @@
 // the PF / ESI / PT wages use what was actually earned.
 // Every amount is rounded once, with the company's rounding.
 //
+// Simple mode (settings.mode "simple"): no PF, ESI, PT, LWF or TDS and no
+// work-state check; an employee marked PF- or ESI-applicable gets a
+// warning, never a deduction. Fixed structure deductions and one-off lines
+// still apply.
+//
 // Statutory deductions use only the rule parameters passed in. Flags:
 //   blocking  the run can't be approved until it is fixed (no work state,
 //             a missing PF / ESI rule, deductions above earnings)
@@ -109,8 +114,12 @@ export const calculatePayslip = ({
   if (lopAmount > 0) deductions.unshift({ code: "LOP", name: `Loss of Pay (${lopDays} day${lopDays === 1 ? "" : "s"})`, amount: lopAmount, kind: "lop" });
 
   // Statutory.
+  const simple = settings.mode === "simple";
   const statutory = { pf: null, esi: null, pt: null, lwf: null };
-  if (employee.pfApplicable) {
+  if (simple) {
+    const marked = [employee.pfApplicable && "PF", employee.esiApplicable && "ESI"].filter(Boolean);
+    if (marked.length) flags.push(flag("warning", "simple_mode_statutory", `Marked ${marked.join(" and ")}-applicable, but simple mode applies no statutory deductions.`));
+  } else if (employee.pfApplicable) {
     if (!rules.PF) flags.push(flag("blocking", "no_pf_rule", "No PF rule in force for this month."));
     else {
       statutory.pf = pfFor(earnedOf("pfWage"), rules.PF);
@@ -119,7 +128,9 @@ export const calculatePayslip = ({
     }
   }
   const esiRateWage = rateOf("esiWage");
-  if (employee.esiApplicable) {
+  if (simple) {
+    // nothing
+  } else if (employee.esiApplicable) {
     if (!rules.ESI) flags.push(flag("blocking", "no_esi_rule", "No ESI rule in force for this month."));
     else {
       statutory.esi = esiFor(esiRateWage, earnedOf("esiWage"), rules.ESI);
@@ -133,7 +144,9 @@ export const calculatePayslip = ({
   }
 
   const wage = sum(lines.map((l) => l.earned)) + extraWage;
-  if (!employee.workState) {
+  if (simple) {
+    // no professional tax or LWF
+  } else if (!employee.workState) {
     flags.push(flag("blocking", "no_state", "The work location has no state, so professional tax and LWF can't be worked out. Set the location's state and recalculate."));
   } else {
     if (rules.PT) {
@@ -151,7 +164,7 @@ export const calculatePayslip = ({
     }
   }
 
-  if (tds > 0) deductions.push({ code: "TDS", name: "TDS", amount: tds, kind: "tds" });
+  if (tds > 0 && !simple) deductions.push({ code: "TDS", name: "TDS", amount: tds, kind: "tds" });
   for (const line of (assignment.lines || []).filter((l) => l.type === "deduction" && l.amount > 0)) {
     deductions.push({ code: line.code, name: line.name, amount: line.amount, kind: "structure" });
   }
@@ -182,6 +195,7 @@ export const calculatePayslip = ({
     net,
     employerTotal: sum(employer.map((e) => e.amount)),
     statutory,
+    mode: simple ? "simple" : "statutory",
     flags,
   };
 };

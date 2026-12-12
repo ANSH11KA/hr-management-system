@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Employee from "../../../modules/employees/models/Employee.js";
+import { settingsForCompany } from "../services/payrollSettingsService.js";
 import SalaryStructure from "../../../modules/payroll/models/SalaryStructure.js";
 import { salaryHistory } from "../services/assignmentService.js";
 
@@ -123,7 +124,11 @@ export const getMySalary = async (req, res, next) => {
     const { current, upcoming, assignments } = await salaryHistory(req.employee._id);
     const strip = (a) => (a ? { ...a, history: undefined, createdBy: undefined, basis: undefined, lines: undefined } : a);
 
+    // The company's payroll mode decides how My Salary describes the pay.
+    const mode = req.employee.company ? (await settingsForCompany(req.employee.company)).mode : "statutory";
+
     return res.status(200).json({
+      mode,
       assignment: strip(current),
       upcoming: upcoming.map(strip),
       assignments: assignments.map(strip),
