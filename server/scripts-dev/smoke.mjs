@@ -606,6 +606,114 @@ await check("Drafts", "creating the employee deletes the draft", async () => {
   return { pass: r.status === 201 && gone.status === 404, detail: `create ${r.status}, draft ${gone.status}` };
 });
 
+// ---------- Education, emergency contacts, experience (HR and the employee only) ----------
+{
+  const BG_DOB = "1995-06-15";
+  const bg = (extra = {}) => ({
+    education: [{ level: "Graduate", course: "B.Com", specialization: "Accounts", institution: "Example College", boardOrUniversity: "Example University", passingYear: "2016", marksType: "percentage", marks: "72.5", rollNumber: "EC/2013/77" }],
+    emergencyContacts: [
+      { name: "Lata Rao", relation: "Mother", phone: "9123456780", email: "", address: "12 Lake Road, Pune" },
+      { name: "Vinod Rao", relation: "Father", phone: "9123456781", email: "vinod@example.com", address: "12 Lake Road, Pune" },
+    ],
+    isFresher: false,
+    employmentHistory: [{ company: "Acme Pvt Ltd", designation: "Accountant", fromDate: "2017-01-02", toDate: "2022-03-31", reasonForLeaving: "Moved city" }],
+    references: [{ name: "Ravi Menon", company: "Acme Pvt Ltd", designation: "Finance Manager", phone: "9988776655", email: "ravi@example.com" }],
+    ...extra,
+  });
+  const withBg = (key, background) => basic(key, { phone: "9876501234", personal: { firstName: "Smoke", lastName: key, dateOfBirth: BG_DOB }, background });
+  let bgEmp;
+
+  await check("Background", "create with education, two contacts, an employer and a reference; stored encrypted", async () => {
+    const r = await call("POST", "/employees", hr, withBg("bga", bg()));
+    bgEmp = r.data?.employee?._id;
+    const saved = await Employee.findById(bgEmp).select("+backgroundData education emergencyContact").lean();
+    return {
+      pass: r.status === 201 && saved?.education?.[0]?.level === "Graduate" && saved.education[0].qualification === "B.Com" && saved.education[0].rollNumber === "EC/2013/77" && /^[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/.test(saved.backgroundData || "") && !/Lata|9123456780|Ravi/.test(saved.backgroundData) && !saved.emergencyContact?.name,
+      detail: `${msg(r)} level=${saved?.education?.[0]?.level}`,
+    };
+  });
+  await check("Background", "create refuses same contact phones, a future year of passing and 'to' before 'from', keyed by field", async () => {
+    const bad = bg({
+      education: [{ ...bg().education[0], passingYear: String(Number(TODAY.slice(0, 4)) + 1) }],
+      emergencyContacts: [bg().emergencyContacts[0], { ...bg().emergencyContacts[1], phone: "+91 91234 56780" }],
+      employmentHistory: [{ ...bg().employmentHistory[0], fromDate: "2022-04-01" }],
+    });
+    const r = await call("POST", "/employees", hr, withBg("bgb", bad));
+    const e = r.data?.errors || {};
+    return { pass: r.status === 400 && /same phone/.test(e["background.emergencyContacts.1.phone"] || "") && /future/.test(e["background.education.0.passingYear"] || "") && /before the from date/.test(e["background.employmentHistory.0.toDate"] || ""), detail: msg(r) };
+  });
+  await check("Background", "not a fresher: an employer and the first reference are required; a fresher needs neither", async () => {
+    const missing = await call("POST", "/employees", hr, withBg("bgc", bg({ employmentHistory: [], references: [] })));
+    const fresher = await call("POST", "/employees", hr, withBg("bgd", bg({ isFresher: true, employmentHistory: [], references: [] })));
+    return { pass: missing.status === 400 && Boolean(missing.data?.errors?.["background.employmentHistory"]) && Boolean(missing.data?.errors?.["background.references.0.name"]) && fresher.status === 201, detail: `${msg(missing)} / ${fresher.status}` };
+  });
+  await check("Background", "a certificate uploaded on create is linked to its qualification", async () => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(withBg("bge", bg()))) form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+    form.append("documents", new Blob(["%PDF-1.4\n%smoke resume\n"], { type: "application/pdf" }), "resume.pdf");
+    form.append("documents", new Blob(["%PDF-1.4\n%smoke certificate\n"], { type: "application/pdf" }), "degree.pdf");
+    form.append("documentTypes", JSON.stringify(["Resume", "Qualification Certificate"]));
+    form.append("documentLinks", JSON.stringify(["", "education.0.certificate"]));
+    const res = await fetch(API + "/employees", { method: "POST", headers: { Authorization: `Bearer ${hr}` }, body: form });
+    const data = await res.json().catch(() => ({}));
+    const saved = await Employee.findById(data?.employee?._id).lean();
+    const cert = saved?.documents?.find((d) => String(d._id) === String(saved?.education?.[0]?.certificate));
+    return { pass: res.status === 201 && cert?.documentType === "Qualification Certificate" && cert.originalName === "degree.pdf", detail: `${res.status} ${data?.message || ""} cert=${cert?.originalName}` };
+  });
+  await check("Background", "HR reads them", async () =>
+    expect(await call("GET", `/employees/${bgEmp}/background`, hr), 200, (d) => d.background?.emergencyContacts?.length === 2 && d.background.references[0].name === "Ravi Menon" && d.canEdit === true));
+  await check("Background", "a manager can't: 403 on the background, and the report's record and the team list leave them out", async () => {
+    await call("PUT", `/employees/${emp2.id}/background`, hr, { background: bg() });
+    const direct = await call("GET", `/employees/${emp2.id}/background`, mgr.token);
+    const record = await call("GET", `/employees/${emp2.id}`, mgr.token);
+    const list = await call("GET", "/employees?limit=100", mgr.token);
+    const row = (list.data?.items || []).find((e) => String(e._id) === String(emp2.id));
+    const leaked = (o) => o && ["education", "emergencyContact", "previousEmployment", "backgroundData"].some((k) => k in o);
+    return { pass: direct.status === 403 && record.status === 200 && !leaked(record.data) && Boolean(row) && !leaked(row), detail: `${direct.status} record=${record.status} leaked=${leaked(record.data)}/${leaked(row)}` };
+  });
+  await check("Background", "the employee reads their own, and can't change the rest", async () => {
+    const mine = await call("GET", "/employees/me/background", emp2.token);
+    const put = await call("PUT", `/employees/${emp2.id}/background`, emp2.token, { background: bg({ isFresher: true }) });
+    return { pass: mine.status === 200 && mine.data.background.education[0].course === "B.Com" && mine.data.canEdit === false && mine.data.canEditContacts === true && put.status === 403, detail: `${mine.status} / ${put.status}` };
+  });
+  await check("Background", "the employee updates their emergency contacts; checked; HR is told without the details", async () => {
+    const bad = await call("PUT", "/employees/me/emergency-contacts", emp2.token, { emergencyContacts: [{ name: "Arjun Rao", relation: "Brother", phone: "12345", address: "4 Hill Street, Pune" }] });
+    const ok = await call("PUT", "/employees/me/emergency-contacts", emp2.token, { emergencyContacts: [{ name: "Arjun Rao", relation: "Other", relationOther: "Cousin", phone: "9000012345", address: "4 Hill Street, Pune" }] });
+    const after = await call("GET", `/employees/${emp2.id}/background`, hr);
+    let told = [];
+    for (let i = 0; i < 10 && !told.length; i += 1) {
+      told = ((await call("GET", "/notifications", hr)).data?.notifications || []).filter((n) => n.type === "EMPLOYEE_CONTACTS_UPDATED" && n.message.includes(`EMP${RUN}`));
+      if (!told.length) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    return {
+      pass: bad.status === 400 && Boolean(bad.data?.fields?.["background.emergencyContacts.0.phone"]) && ok.status === 200 && after.data?.background?.emergencyContacts?.[0]?.relationOther === "Cousin" && after.data.background.employmentHistory[0].company === "Acme Pvt Ltd" && told.length === 1 && !/Arjun|9000012345/.test(told[0].message),
+      detail: `${bad.status} / ${ok.status} rel=${after.data?.background?.emergencyContacts?.[0]?.relationOther} co=${after.data?.background?.employmentHistory?.[0]?.company} told=${told.length} ${told[0]?.message || ""}`,
+    };
+  });
+  await check("Background", "HR uploads an experience letter and links it; marking fresher clears employers and references", async () => {
+    const form = new FormData();
+    form.append("documents", new Blob(["%PDF-1.4\n%letter\n"], { type: "application/pdf" }), "letter.pdf");
+    form.append("kind", "experienceLetter");
+    const up = await fetch(API + `/employees/${bgEmp}/background/documents`, { method: "POST", headers: { Authorization: `Bearer ${hr}` }, body: form });
+    const doc = (await up.json().catch(() => ({})))?.document;
+    const linked = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: bg({ employmentHistory: [{ ...bg().employmentHistory[0], experienceLetter: doc?._id }] }) });
+    const fresher = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: bg({ isFresher: true }) });
+    return {
+      pass: up.status === 201 && doc?.documentType === "Experience Letter" && linked.status === 200 && String(linked.data.background.employmentHistory[0].experienceLetter) === String(doc._id) && fresher.status === 200 && fresher.data.background.employmentHistory.length === 0 && fresher.data.background.references.length === 0,
+      detail: `${up.status} / ${linked.status} / ${fresher.status}`,
+    };
+  });
+  await check("Background", "the record's own save can't overwrite them (old fields ignored)", async () => {
+    const before = (await Employee.findById(bgEmp).lean()).education.length;
+    const form = new FormData();
+    form.append("education", JSON.stringify([]));
+    form.append("emergencyContact", JSON.stringify({ name: "Overwrite", phone: "9999999999" }));
+    const res = await fetch(API + `/employees/${bgEmp}`, { method: "PUT", headers: { Authorization: `Bearer ${hr}` }, body: form });
+    const after = await Employee.findById(bgEmp).lean();
+    return { pass: res.status === 200 && before === 1 && after.education.length === 1 && after.emergencyContact?.name !== "Overwrite", detail: `${res.status} education ${before} -> ${after.education.length}` };
+  });
+}
+
 // ---------- Monthly EL job ----------
 await check("EL job", "credits new joiners from the policy start", async () => {
   const out = await runMonthlyCreditJob({});
