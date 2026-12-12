@@ -108,7 +108,7 @@ describe("payroll settings", () => {
     assert.deepEqual(Object.keys(bad.errors).sort(), ["paymentDay", "prorationBasis", "rounding"]);
     const ok = normalisePayrollSettings({ prorationBasis: "26", rounding: { mode: "up", step: "100" }, paymentDay: 7 });
     assert.deepEqual(ok, { errors: {}, values: { prorationBasis: "26", rounding: { mode: "up", step: 100 }, paymentDay: 7 } });
-    assert.deepEqual(effectiveSettings(null), { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
+    assert.deepEqual(effectiveSettings(null), { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1, mode: "statutory", deductAbsences: false });
     assert.deepEqual(settingsChanges(effectiveSettings(null), { ...effectiveSettings(null), paymentDay: 7 }), [{ field: "paymentDay", from: 1, to: 7 }]);
   });
 

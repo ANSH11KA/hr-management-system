@@ -2,7 +2,7 @@
 // entry (its inputs and result): nothing is read from the live employee or
 // company records, so a payslip never changes. Pure.
 import { formatInr } from "./money.js";
-import { monthLabel } from "./payrollSettingsRules.js";
+import { SIMPLE_MODE_NOTE, monthLabel } from "./payrollSettingsRules.js";
 
 const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
 const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
@@ -36,27 +36,57 @@ export const amountInWords = (paise) => {
 
 const dash = (value) => (value === null || value === undefined || value === "" ? "-" : String(value));
 
+// Simple mode (the run's snapshot): a "Salary slip" that says plainly no
+// statutory deductions are applied, with no UAN or ESIC rows, the days
+// that decide the pay, and no ₹0 structure lines.
 export const payslipView = (run, entry) => {
   const snap = entry.employeeSnapshot || {};
   const result = entry.result || {};
   const days = result.days || {};
   const company = run.snapshot?.company || {};
+  const simple = (run.snapshot?.settings?.mode || result.mode) === "simple";
+  const employee = [
+    ["Employee name", dash(snap.name)],
+    ["Employee ID", dash(snap.employeeId)],
+    ["Designation", dash(snap.designation)],
+    ["Department", dash(snap.department)],
+    ["Location", dash([snap.location, snap.state].filter(Boolean).join(", "))],
+    ["Date of joining", dash(snap.joiningDate)],
+    ...(simple ? [] : [["UAN", dash(snap.uan)], ["ESIC number", dash(snap.esiApplicable ? snap.esicNumber : "")]]),
+    ["Bank", dash([snap.bank?.bankName, snap.bank?.accountLast4 ? `A/c ending ${snap.bank.accountLast4}` : ""].filter(Boolean).join(", "))],
+  ];
+  if (simple) {
+    return {
+      final: Boolean(entry.published),
+      simple: true,
+      title: `Salary slip for ${monthLabel(run.month)}`,
+      note: `${SIMPLE_MODE_NOTE}.`,
+      month: run.month,
+      company: { name: company.legalName || company.name || "", address: company.address || "" },
+      employee,
+      days: [
+        ["Days in month", dash(days.monthDays)],
+        ["Days employed", dash(days.employed)],
+        ["Unpaid leave days", dash(days.lop)],
+        ["Days paid", dash(days.paid)],
+      ],
+      earnings: (result.earnings || []).filter((e) => !(e.kind === "structure" && e.amount === 0)).map((e) => [e.name, formatInr(e.amount)]),
+      deductions: (result.deductions || []).map((d) => [d.name, formatInr(d.amount)]),
+      gross: formatInr(result.gross ?? 0),
+      totalDeductions: formatInr(result.totalDeductions ?? 0),
+      net: formatInr(result.net ?? 0),
+      netInWords: amountInWords(result.net ?? 0),
+      paymentDate: dash(run.paymentDate),
+      footer: entry.published ? "This is a computer-generated salary slip and needs no signature." : "NOT FINAL: this payroll run is not locked yet. Amounts may change.",
+    };
+  }
   return {
     final: Boolean(entry.published),
+    simple: false,
     title: `Payslip for ${monthLabel(run.month)}`,
     month: run.month,
     company: { name: company.legalName || company.name || "", address: company.address || "" },
-    employee: [
-      ["Employee name", dash(snap.name)],
-      ["Employee ID", dash(snap.employeeId)],
-      ["Designation", dash(snap.designation)],
-      ["Department", dash(snap.department)],
-      ["Location", dash([snap.location, snap.state].filter(Boolean).join(", "))],
-      ["Date of joining", dash(snap.joiningDate)],
-      ["UAN", dash(snap.uan)],
-      ["ESIC number", dash(snap.esiApplicable ? snap.esicNumber : "")],
-      ["Bank", dash([snap.bank?.bankName, snap.bank?.accountLast4 ? `A/c ending ${snap.bank.accountLast4}` : ""].filter(Boolean).join(", "))],
-    ],
+    employee,
     days: [
       ["Working days", dash(days.working)],
       ["Paid days", dash(days.paid)],

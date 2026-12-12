@@ -182,7 +182,7 @@ describe("calculating", () => {
     const { user, writes } = setup("under_review");
     await runs.calculateRun(String(oid()), user);
     const snap = writes.run.$set.snapshot;
-    assert.deepEqual(snap.settings, { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1 });
+    assert.deepEqual(snap.settings, { prorationBasis: "calendar", rounding: { mode: "half_up", step: 100 }, paymentDay: 1, mode: "statutory", deductAbsences: false });
     assert.deepEqual(snap.company, { name: "Acme", legalName: "Acme Pvt Ltd", address: "1 MG Road, Bengaluru, Karnataka 560001", pan: "" });
     assert.deepEqual(snap.rules.map((r) => `${r.kind}${r.state ? ` ${r.state}` : ""} v${r.version} ${r.status}`).sort(), ["ESI v1 not_verified", "LWF Karnataka v1 not_verified", "PF v1 not_verified", "PT Karnataka v1 not_verified"]);
     assert.equal(String(snap.rules.find((r) => r.kind === "PT").rule), String(ruleIds.PTkarnataka));
@@ -249,10 +249,11 @@ describe("one-off lines", () => {
 
 describe("approval and locking", () => {
   const ruleId = oid();
-  const baseRun = () => ({ _id: oid(), status: "under_review", month: "2026-11", createdBy: oid(), preparers: [], totals: { blocking: 0 }, calculatingSince: null, snapshot: { rules: [{ rule: ruleId, kind: "PF", version: 1, state: "" }] } });
+  const baseRun = () => ({ _id: oid(), status: "under_review", month: "2026-11", createdBy: oid(), preparers: [], totals: { blocking: 0 }, calculatingSince: null, snapshot: { settings: { mode: "statutory", deductAbsences: false }, rules: [{ rule: ruleId, kind: "PF", version: 1, state: "" }] } });
 
   test("refused while a rule used is not verified; allowed on a dev database with the flag, and recorded", async () => {
     const run = baseRun();
+    mock.method(PayrollSettings, "findOne", () => chain(null));
     mock.method(PayrollRun, "findById", () => chain(run));
     mock.method(StatutoryRule, "find", () => chain([{ _id: ruleId, version: 1, status: "not_verified" }]));
     delete process.env.PAYROLL_ALLOW_UNVERIFIED_RULES;
@@ -275,6 +276,7 @@ describe("approval and locking", () => {
 
   test("the preparer can't approve", async () => {
     const run = baseRun();
+    mock.method(PayrollSettings, "findOne", () => chain(null));
     mock.method(PayrollRun, "findById", () => chain(run));
     mock.method(StatutoryRule, "find", () => chain([{ _id: ruleId, version: 1, status: "verified" }]));
     await assert.rejects(runs.approveRun(String(run._id), { _id: run.createdBy }), (e) => e.statusCode === 403);

@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { PRORATION_BASES, ROUNDING_STEPS } from "../services/payrollSettingsRules.js";
+import { PAYROLL_MODES, PRORATION_BASES, ROUNDING_STEPS } from "../services/payrollSettingsRules.js";
 import { ROUNDING_MODES } from "../services/money.js";
 
 // A company's payroll settings (services/payrollSettingsRules.js), with a
@@ -13,6 +13,8 @@ const payrollSettingsSchema = new mongoose.Schema(
       step: { type: Number, enum: ROUNDING_STEPS, default: 100 },
     },
     paymentDay: { type: Number, min: 1, max: 28, default: 1 },
+    mode: { type: String, enum: PAYROLL_MODES, default: "statutory" },
+    deductAbsences: { type: Boolean, default: false },
     history: {
       type: [
         {
