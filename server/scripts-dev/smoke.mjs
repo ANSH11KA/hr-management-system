@@ -40,10 +40,9 @@ import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
 import Award from "../src/modules/celebrations/models/Award.js";
-import { PRIVATE_UPLOAD_DIR } from "../src/modules/employees/utils/employeeFileUtils.js";
-import fsSync from "node:fs";
+import { EMPLOYEE_AREA, getFileStore } from "../src/shared/storage/fileStore.js";
+import { Readable } from "node:stream";
 import mongoose from "mongoose";
-import pathMod from "node:path";
 import { addDays as plusDays } from "../src/modules/celebrations/services/celebrationRules.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
@@ -1485,8 +1484,8 @@ await check("Celebrations", "shown again when the owner turns it back on", async
 // in two days) and mgr (nothing to celebrate); removed at the end.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
 const photoFile = `smoke-photo-${RUN}.png`;
-fsSync.mkdirSync(PRIVATE_UPLOAD_DIR, { recursive: true });
-fsSync.writeFileSync(pathMod.join(PRIVATE_UPLOAD_DIR, photoFile), PNG);
+// Into the same file store the API uses (FILE_STORAGE; GridFS for smoke:local).
+await getFileStore().save(EMPLOYEE_AREA, photoFile, Readable.from([PNG]), { contentType: "image/png" });
 await Employee.updateMany({ _id: { $in: [emp2.id, mgr.id] } }, { $set: { profilePicture: { filename: photoFile, originalName: "me.png", mimeType: "image/png" } } });
 const photoAs = async (token, id) => {
   const res = await fetch(`${API}/celebrations/photo/${id}`, { headers: { Authorization: `Bearer ${token}` } });
@@ -1588,7 +1587,7 @@ await check("Awards", "the Awards page list and the winner list need award.manag
 });
 
 // The photo fixture goes; the records pointing at it go with the run.
-fsSync.rmSync(pathMod.join(PRIVATE_UPLOAD_DIR, photoFile), { force: true });
+await getFileStore().remove(EMPLOYEE_AREA, photoFile);
 await Employee.updateMany({ _id: { $in: [emp2.id, mgr.id] } }, { $set: { profilePicture: { filename: "", originalName: "", mimeType: "" } } });
 
 // ---------- Tasks ----------
