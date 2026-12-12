@@ -19,6 +19,11 @@ anything on production.
 > First job after go-live (docs/DAY7_PLAN.md, "Deferred to after
 > go-live"). Until then, tell HR to keep their own copy of anything they
 > upload.
+>
+> **Fix built (branch `file-storage`, 2026-12-12):** files are kept in the
+> database itself (GridFS), within a storage budget. See "File storage in
+> the database" at the end of this document; until it is deployed, the
+> gap above stands.
 
 **Every production script**: run from `C:\NestBestCompProj\hrms-join\server`
 (or wherever `integration` is checked out, with `.env.production.local`)
@@ -59,6 +64,8 @@ npm run prod -- src/scripts/backupDatabase.js
 | `EMAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | step 11 |
 | `LOG_LEVEL` | optional, default `info` |
 | `IFSC_LOOKUP_URL` | optional; unset = Razorpay's public IFSC directory, `off` = no look-up |
+| `FILE_STORAGE` | `database` (branch `file-storage` and later; the production default, set it anyway). `local` would put files back on Render's wiped disk |
+| `FILE_STORAGE_BUDGET_MB` | branch `file-storage` and later: the most all uploaded files may take, in MB (default 250; see "File storage in the database") |
 
 **The three data keys.** Until now Render had none of them (only
 `MONGO_URI`, `JWT_SECRET` and `CLIENT_URL`), which is why saving a PAN,
@@ -284,3 +291,66 @@ drill.
    mongorestore --uri "<connection string>" --nsInclude "hrms.*" --drop C:\hrms-backups\hrms-<yyyy-mm-dd-hhmm>
    ```
 3. Sign in on the live site and check the main lists.
+
+## File storage in the database (branch `file-storage`, 2026-12-12)
+
+Fixes the High gap at the top. Every upload (employee photos and
+documents, company documents, policy PDFs, daily report and task
+attachments) is kept in the app's own MongoDB with GridFS: two
+collections, `uploads.files` and `uploads.chunks`, created on the first
+upload. Files survive deploys, restarts and spin-downs, and every database
+backup holds them. No new account or card is needed.
+
+**The guard: a storage budget.** All files together may take at most
+`FILE_STORAGE_BUDGET_MB` (default 250 MB). HR sees the space used on
+User access ("File storage"); from 70% a strip above every page tells HR;
+a file that would go past the budget is refused with a plain message and
+nothing of it is kept, so files can never fill the database and stop the
+rest of the app. Choose the value from the Atlas plan: the free M0 plan
+holds 512 MB for everything, so check the data's own size first (Atlas,
+the cluster, Collections, or step 1's backup) and keep data plus budget
+well under the plan, with room to grow. The default 250 MB suits data
+under about 150 MB. JPEG and PDF files hardly compress: count them at full
+size.
+
+**What fits in 250 MB** (rough): profile photos are made smaller in the
+browser (512 px, JPEG) and take 30 to 120 KB each (a 4000x3000 test photo
+became 38 KB), so 1,000 photos take about 60 MB. A scanned PDF or phone
+photo of a document is typically 0.3 to 1 MB: about 200 to 600 documents
+in the rest. Each file may still be up to 5 MB, so at worst about 50 such
+files fill it.
+
+1. **Backup** (step 1). From this release on, backups hold the files too:
+   a backup grows by the size of the stored files (tested: 3.0 MB of
+   files added 3.0 MB to the backup folder; mongodump does not compress).
+   Keep enough room under `C:\hrms-backups`.
+2. **Environment** (Render): `FILE_STORAGE` = `database`,
+   `FILE_STORAGE_BUDGET_MB` = your chosen number. A wrong value stops the
+   API from starting (it says which).
+3. **Merge** `file-storage` (step 4); Render and Vercel deploy. No new
+   permission, no migration.
+4. **Files from before** were on Render's disk and are already gone or go
+   at the next restart. Count them (you; reads only; counts, never names):
+   ```powershell
+   npm run prod -- src/scripts/countMissingFiles.js
+   ```
+   Each row shows records with files and how many files are missing. The
+   records stay; where such a file would open the app says "File
+   missing, please upload again." Tell HR to upload those from their own
+   copies.
+5. **Checks** (you, then HR):
+   - [ ] User access shows "File storage", "Kept in the app's database".
+   - [ ] Upload a document (a task file is quickest), open it.
+   - [ ] Render, the API service, Manual Deploy, Restart service; open
+         the same file again: it is still there (this is the fix).
+   - [ ] Employees, Edit, Documents: choose a photo; after Save the photo
+         shows and the File storage numbers went up by well under 1 MB.
+
+**Rollback**: code only, as in step 14. The older code looks for files on
+Render's disk, so files uploaded after this deploy show as missing until
+the new code is back; nothing is deleted from the database.
+
+**Moving later** to an S3-style service or a mounted disk: one new adapter
+in `server/src/shared/storage/` and a copy with
+`src/scripts/copyStoredFiles.js --from database --to <new> --dry-run`
+(then without `--dry-run`); the records don't change.
