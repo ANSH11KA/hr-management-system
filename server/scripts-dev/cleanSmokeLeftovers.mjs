@@ -142,6 +142,7 @@ const rules = [
   ["salarytemplates", { company: $in(C) }],
   ["salarycomponents", { company: $in(C) }],
   ["employeedrafts", { createdBy: $in(U) }],
+  ["celebrationwishes", orFilter({ to: $in(E) }, { from: $in(U) })],
   ["awardaudits", { award: $in(AW) }],
   ["awards", { _id: $in(AW) }],
   ["employees", { _id: $in(E) }],

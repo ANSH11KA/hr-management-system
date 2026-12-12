@@ -39,6 +39,10 @@ import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
 import Award from "../src/modules/celebrations/models/Award.js";
+import { PRIVATE_UPLOAD_DIR } from "../src/modules/employees/utils/employeeFileUtils.js";
+import fsSync from "node:fs";
+import mongoose from "mongoose";
+import pathMod from "node:path";
 import { addDays as plusDays } from "../src/modules/celebrations/services/celebrationRules.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
@@ -1368,6 +1372,70 @@ await check("Celebrations", "shown again when the owner turns it back on", async
   return { pass: on.status === 200 && Boolean(birthdayOf(await celebrationsAs(outsider.token), emp2.id)) };
 });
 
+// Photos: a 1x1 PNG fixture in the private uploads folder for emp2 (birthday
+// in two days) and mgr (nothing to celebrate); removed at the end.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==", "base64");
+const photoFile = `smoke-photo-${RUN}.png`;
+fsSync.mkdirSync(PRIVATE_UPLOAD_DIR, { recursive: true });
+fsSync.writeFileSync(pathMod.join(PRIVATE_UPLOAD_DIR, photoFile), PNG);
+await Employee.updateMany({ _id: { $in: [emp2.id, mgr.id] } }, { $set: { profilePicture: { filename: photoFile, originalName: "me.png", mimeType: "image/png" } } });
+const photoAs = async (token, id) => {
+  const res = await fetch(`${API}/celebrations/photo/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+  const body = Buffer.from(await res.arrayBuffer());
+  return { status: res.status, type: res.headers.get("content-type") || "", body, headers: JSON.stringify([...res.headers]) };
+};
+await check("Celebrations", "a colleague sees the photo of someone celebrating soon; the list says only hasPhoto", async () => {
+  const p = await photoAs(outsider.token, emp2.id);
+  const data = await celebrationsAs(outsider.token);
+  const json = JSON.stringify(data);
+  return {
+    pass: p.status === 200 && p.type.startsWith("image/png") && p.body.equals(PNG) && !p.headers.includes(photoFile) && birthdayOf(data, emp2.id)?.employee.hasPhoto === true && !json.includes(photoFile) && !/filename|private_uploads/.test(json),
+    detail: `${p.status} ${p.type}`,
+  };
+});
+await check("Celebrations", "no photo of someone not shown (404, same as none); a hidden birthday hides the photo from others, not from its owner", async () => {
+  const notShown = await photoAs(outsider.token, mgr.id);
+  await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: true });
+  const hidden = await photoAs(outsider.token, emp2.id);
+  const own = await photoAs(emp2.token, emp2.id);
+  await call("PUT", "/celebrations/me", emp2.token, { hideBirthday: false });
+  const bad = await photoAs(outsider.token, "not-an-id");
+  return { pass: notShown.status === 404 && hidden.status === 404 && own.status === 200 && bad.status === 400, detail: `${notShown.status} ${hidden.status} ${own.status} ${bad.status}` };
+});
+
+// Wishes: the outsider has a birthday today.
+await Employee.updateOne({ _id: outsider.id }, { $set: { "personal.dateOfBirth": new Date(`1991-${TODAY.slice(5)}T00:00:00Z`) } });
+await check("Celebrations", "Send wishes: a bell notification naming the sender; once a day; marked as sent", async () => {
+  const first = await call("POST", "/celebrations/wishes", emp2.token, { employeeId: outsider.id, kind: "birthday" });
+  const again = await call("POST", "/celebrations/wishes", emp2.token, { employeeId: outsider.id, kind: "birthday" });
+  const inbox = (await call("GET", "/notifications", outsider.token)).data?.notifications || [];
+  const wish = inbox.find((n) => n.type === "CELEBRATION_WISH");
+  const sender = (await User.findOne({ email: `emp.${RUN}@demo.com` }).select("name").lean())?.name;
+  const mine = (await celebrationsAs(emp2.token)).items.find((i) => i.kind === "birthday" && i.employee._id === String(outsider.id) && i.date === TODAY);
+  return {
+    pass: first.status === 201 && again.status === 409 && Boolean(wish) && Boolean(sender) && wish.title.includes(sender) && mine?.wished === true,
+    detail: `${first.status} ${again.status} ${wish?.title || "no notification"}`,
+  };
+});
+await check("Celebrations", "wishes: not to yourself, not without a celebration today, no free text, input checks", async () => {
+  const self = await call("POST", "/celebrations/wishes", outsider.token, { employeeId: outsider.id, kind: "birthday" });
+  const notToday = await call("POST", "/celebrations/wishes", outsider.token, { employeeId: emp2.id, kind: "birthday" });
+  const wrongKind = await call("POST", "/celebrations/wishes", hr, { employeeId: outsider.id, kind: "anniversary" });
+  const badKind = await call("POST", "/celebrations/wishes", hr, { employeeId: outsider.id, kind: "party" });
+  const fromHr = await call("POST", "/celebrations/wishes", hr, { employeeId: outsider.id, kind: "birthday", message: "free text is ignored" });
+  const stored = await mongoose.connection.collection("celebrationwishes").findOne({ to: new mongoose.Types.ObjectId(outsider.id), kind: "birthday" }, { sort: { _id: -1 } });
+  return {
+    pass: self.status === 400 && notToday.status === 409 && wrongKind.status === 409 && badKind.status === 400 && fromHr.status === 201 && stored && !("message" in stored),
+    detail: `${self.status} ${notToday.status} ${wrongKind.status} ${badKind.status} ${fromHr.status}`,
+  };
+});
+await check("Celebrations", "past awards are open to everyone signed in; limit checked", async () => {
+  const a = await call("GET", "/awards/past", outsider.token);
+  const b = await call("GET", "/awards/past?limit=0", outsider.token);
+  const c = await call("GET", "/awards/past");
+  return { pass: a.status === 200 && Array.isArray(a.data.awards) && typeof a.data.total === "number" && b.status === 400 && c.status === 401, detail: `${a.status} ${b.status} ${c.status}` };
+});
+
 let award;
 await check("Awards", "an employee can't give an award (403)", async () =>
   expect(await call("POST", "/awards", emp2.token, { employee: emp2.id, type: "week", date: TODAY, reason: "Self nomination" }), 403));
@@ -1409,6 +1477,10 @@ await check("Awards", "the Awards page list and the winner list need award.manag
   const c = await call("GET", "/awards", hr);
   return { pass: a.status === 403 && b.status === 403 && c.status === 200 && (c.data.awards || []).some((x) => x._id === award && x.status === "withdrawn"), detail: `${a.status} ${b.status} ${c.status}` };
 });
+
+// The photo fixture goes; the records pointing at it go with the run.
+fsSync.rmSync(pathMod.join(PRIVATE_UPLOAD_DIR, photoFile), { force: true });
+await Employee.updateMany({ _id: { $in: [emp2.id, mgr.id] } }, { $set: { profilePicture: { filename: "", originalName: "", mimeType: "" } } });
 
 // ---------- Tasks ----------
 let selfTask;
