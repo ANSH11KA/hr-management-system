@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Cake, PartyPopper } from "lucide-react";
 
 import { errMsg } from "../../api";
 import HomeCard from "../home/HomeCard";
 import { TAGS } from "../home/calendarUtils";
-import { celebrationsApi, dayLabel, initials, yearsText } from "./celebrationUtils";
+import { celebrationsApi, dayLabel, yearsText } from "./celebrationUtils";
+import Photo from "./Photo";
 
 // Home dashboard, for everyone: birthdays (day and month only) and work
 // anniversaries of active employees, today and the next 7 days. Hidden
@@ -31,6 +33,11 @@ export default function CelebrationsCard() {
     <HomeCard
       title="Celebrations"
       subtitle="Birthdays and work anniversaries, today and the next 7 days"
+      right={
+        <Link to="/celebrations" className="text-label font-medium text-accent hover:underline">
+          See all
+        </Link>
+      }
       loading={state.loading}
       error={state.error}
       onRetry={() => {
@@ -49,9 +56,7 @@ export default function CelebrationsCard() {
               key={`${item.kind}-${item.employee._id}-${item.date}`}
               className={`flex items-center gap-2.5 border-b border-divider-row px-3 py-2 last:border-b-0 ${isToday ? "bg-accent-soft" : ""}`}
             >
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface-subtle text-label font-semibold text-ink" aria-hidden="true">
-                {initials(item.employee.name)}
-              </span>
+              <Photo employee={item.employee} size={32} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-ui font-medium text-ink" title={item.employee.name}>
                   {item.employee.name}

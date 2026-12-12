@@ -33,10 +33,10 @@ function PeriodInput({ type, value, onChange }) {
 const PERIOD_HINT = { week: "Any day in the week: the award covers Monday to Sunday.", month: "The month the award is for.", year: "The year the award is for." };
 
 // Give an award, or change one (award given: edit mode).
-export function AwardFormDialog({ award, onClose, onSaved }) {
+export function AwardFormDialog({ award, initialType, onClose, onSaved }) {
   const editing = Boolean(award);
   const [form, setForm] = useState({
-    type: award?.type || "month",
+    type: award?.type || initialType || "month",
     date: award?.periodStart || todayIST(),
     employee: award?.employee?._id || "",
     reason: award?.reason || "",

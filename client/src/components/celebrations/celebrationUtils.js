@@ -3,6 +3,9 @@ import api from "../../api";
 
 export const celebrationsApi = {
   upcoming: () => api.get("/celebrations").then((r) => r.data),
+  wish: (employeeId, kind) => api.post("/celebrations/wishes", { employeeId, kind }).then((r) => r.data),
+  pastAwards: (limit) => api.get("/awards/past", { params: { limit } }).then((r) => r.data),
+  photo: (employeeId) => api.get(`/celebrations/photo/${employeeId}`, { responseType: "blob" }).then((r) => r.data),
   setHideBirthday: (hideBirthday) => api.put("/celebrations/me", { hideBirthday }).then((r) => r.data),
   currentAwards: () => api.get("/awards/current").then((r) => r.data),
   employeeAwards: (employeeId) => api.get(`/awards/employee/${employeeId}`).then((r) => r.data),

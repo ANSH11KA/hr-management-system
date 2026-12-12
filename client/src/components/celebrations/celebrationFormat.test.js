@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { awardTypeLabel, dayLabel, initials, yearsText } from "./celebrationFormat.js";
+import { AVATAR_TINTS, awardTypeLabel, dayLabel, dayMonth, givenOn, inDaysLabel, initials, roleLine, tintFor, weekdayDate, yearsText } from "./celebrationFormat.js";
 import { TAGS, dayItems, kindsByDay, withCelebrations } from "../home/calendarUtils.js";
 
 describe("celebration labels", () => {
@@ -23,6 +23,27 @@ describe("celebration labels", () => {
     assert.equal(initials("Asha  Rao Kumar"), "AR");
     assert.equal(initials(""), "?");
     assert.equal(awardTypeLabel("month"), "Employee of the Month");
+  });
+});
+
+describe("Celebrations page labels", () => {
+  test("day and month only for a birthday; weekday and date; in N days", () => {
+    assert.equal(dayMonth("2026-12-15"), "15 Dec");
+    assert.doesNotMatch(dayMonth("2026-12-15"), /2026/);
+    assert.match(weekdayDate("2026-12-15"), /Tue/);
+    assert.doesNotMatch(weekdayDate("2026-12-15"), /2026/);
+    assert.equal(inDaysLabel("2026-12-13", "2026-12-12"), "Tomorrow");
+    assert.equal(inDaysLabel("2026-12-15", "2026-12-12"), "In 3 days");
+    assert.equal(inDaysLabel("2027-01-02", "2026-12-30"), "In 3 days");
+  });
+
+  test("role line, award date, a steady tint per name", () => {
+    assert.equal(roleLine({ designation: "Lead", department: "Ops" }), "Lead · Ops");
+    assert.equal(roleLine({ department: "Ops" }), "Ops");
+    assert.equal(roleLine({}), "");
+    assert.match(givenOn("2026-12-12T06:00:00Z"), /12 Dec 2026/);
+    assert.equal(tintFor("Asha Rao"), tintFor("Asha Rao"));
+    assert.ok(AVATAR_TINTS.includes(tintFor("")));
   });
 });
 
@@ -65,10 +86,37 @@ describe("calendar tags for celebrations", () => {
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    for (const kind of Object.keys(TAGS)) {
-      const [bg, fg] = [luminance(colour(`tag-${kind}-bg`)), luminance(colour(`tag-${kind}-fg`))];
-      const ratio = (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+    const contrast = (a, b) => {
+      const [x, y] = [luminance(a), luminance(b)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    // The award tag (Celebrations page and cards) as well as the calendar tags.
+    for (const kind of [...Object.keys(TAGS), "award"]) {
+      const ratio = contrast(colour(`tag-${kind}-bg`), colour(`tag-${kind}-fg`));
       assert.ok(ratio >= 4.5, `${kind}: ${ratio.toFixed(2)}`);
     }
+    // The design's colours, exactly.
+    assert.deepEqual(["birthday-bg", "birthday-fg", "anniversary-bg", "anniversary-fg", "award-bg", "award-fg"].map((k) => colour(`tag-${k}`).toLowerCase()), ["#fce4ec", "#8a1c4a", "#eae6fb", "#4a2fa3", "#fff3dc", "#8a4b00"]);
+    // Initials (ink) on every avatar tint; muted text on white.
+    for (const tint of AVATAR_TINTS) assert.ok(contrast(tint, colour("ink")) >= 4.5, tint);
+    assert.ok(contrast("#ffffff", colour("ink-muted")) >= 4.5);
+  });
+});
+
+// The page and its parts: no year of birth or age is ever formatted, and
+// photos come only through the protected route (no file path or name).
+describe("page code", () => {
+  const read = (file) => fs.readFileSync(new URL(file, import.meta.url), "utf8");
+  const files = ["../../pages/Celebrations.jsx", "./Photo.jsx", "./CelebrationsCard.jsx", "./RecognitionCard.jsx"];
+  test("no date of birth, age or file path", () => {
+    for (const file of files) {
+      const source = read(file);
+      assert.doesNotMatch(source, /dateOfBirth|\.age\b|getFullYear|profilePicture|filename|private_uploads/i, file);
+    }
+  });
+  test("photos through /celebrations/photo with the name as alt text", () => {
+    assert.match(read("./celebrationUtils.js"), /\/celebrations\/photo\/\$\{employeeId\}/);
+    assert.match(read("./Photo.jsx"), /alt=\{name\}/);
+    assert.match(read("./Photo.jsx"), /aria-label=\{name\}/);
   });
 });

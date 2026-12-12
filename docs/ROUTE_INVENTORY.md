@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 327 | 6 | 9 | 312 | 274 |
+| 330 | 6 | 12 | 312 | 277 |
 
 Client calls with no matching route: 0.
 
@@ -83,6 +83,7 @@ Client calls with no matching route: 0.
 |---|---|---|---|---|
 | GET | `/awards/current` | Any signed-in user |  | yes |
 | GET | `/awards/employee/:employeeId` | Any signed-in user |  | yes |
+| GET | `/awards/past` | Any signed-in user |  | yes |
 | GET | `/awards` | `award.manage` |  | yes |
 | GET | `/awards/employees` | `award.manage` |  | yes |
 | POST | `/awards` | `award.manage` |  | yes |
@@ -96,6 +97,8 @@ Client calls with no matching route: 0.
 |---|---|---|---|---|
 | GET | `/celebrations` | Any signed-in user |  | yes |
 | PUT | `/celebrations/me` | Any signed-in user | employee profile | yes |
+| GET | `/celebrations/photo/:employeeId` | Any signed-in user |  | yes |
+| POST | `/celebrations/wishes` | Any signed-in user |  | yes |
 
 ## /dashboard
 

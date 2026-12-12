@@ -53,8 +53,8 @@ reaching only the public routes.
 | /announcements | 10 | 10 | 10 | 3 | 3 | 3 | 0 |
 | /attendance | 13 | 13 | 5 | 12 | 8 | 8 | 0 |
 | /auth | 8 | 8 | 8 | 8 | 8 | 8 | 6 |
-| /awards | 8 | 8 | 8 | 2 | 2 | 2 | 0 |
-| /celebrations | 2 | 2 | 1 | 2 | 2 | 2 | 0 |
+| /awards | 9 | 9 | 9 | 3 | 3 | 3 | 0 |
+| /celebrations | 4 | 4 | 3 | 4 | 4 | 4 | 0 |
 | /dashboard | 5 | 5 | 4 | 5 | 5 | 5 | 0 |
 | /dscs | 4 | 4 | 0 | 4 | 4 | 4 | 0 |
 | /employee-drafts | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
@@ -190,6 +190,7 @@ for team views, a profile or `leave.org.read`.
 |---|---|---|---|---|---|---|---|
 | GET | `/awards/current` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | GET | `/awards/employee/:employeeId` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/awards/past` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | GET | `/awards` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/awards/employees` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | POST | `/awards` | ✓ | ✓ | 403 | 403 | 403 | 401 |
@@ -203,6 +204,8 @@ for team views, a profile or `leave.org.read`.
 |---|---|---|---|---|---|---|---|
 | GET | `/celebrations` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | PUT | `/celebrations/me` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| GET | `/celebrations/photo/:employeeId` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| POST | `/celebrations/wishes` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 
 ## /dashboard
 

@@ -118,10 +118,12 @@
   --color-tag-announcement-fg: #00574a;
   --color-tag-task-bg: #fde3d5;
   --color-tag-task-fg: #7a2e0a;
-  --color-tag-birthday-bg: #fce1ef;
-  --color-tag-birthday-fg: #7a1f4d;
-  --color-tag-anniversary-bg: #e7e1fb;
-  --color-tag-anniversary-fg: #3d2a85;
+  --color-tag-birthday-bg: #fce4ec;
+  --color-tag-birthday-fg: #8a1c4a;
+  --color-tag-anniversary-bg: #eae6fb;
+  --color-tag-anniversary-fg: #4a2fa3;
+  --color-tag-award-bg: #fff3dc;
+  --color-tag-award-fg: #8a4b00;
 }
 
 @layer base {

@@ -33,6 +33,7 @@ import AccessAuditPage from "./modules/access/AccessAuditPage";
 import Announcements from "./pages/Announcements";
 import MyAnnouncements from "./pages/MyAnnouncements";
 import Awards from "./pages/Awards";
+import Celebrations from "./pages/Celebrations";
 import Policies from "./pages/Policies";
 import ManagerPerformance from "./pages/ManagerPerformance";
 import EmployeePerformance from "./pages/EmployeePerformance";
@@ -84,6 +85,8 @@ export default function App() {
               <Route path="/holidays" element={<Holidays />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/profile" element={<Profile />} />
+              {/* Celebrations: everyone signed in */}
+              <Route path="/celebrations" element={<Celebrations />} />
               <Route path="/change-password" element={<ChangePassword />} />
               <Route element={<ProtectedRoute permission="dsc.own.manage" />}>
                 <Route path="/my-dscs" element={<MyDscs />} />

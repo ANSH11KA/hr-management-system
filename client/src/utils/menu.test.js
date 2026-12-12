@@ -31,7 +31,10 @@ const adminLinks = [
   ["/payroll", "Payroll", ["payroll.manage", "payroll.approve", "salary.read", "salary.manage"], "pay"],
   ["/announcements", "Announcements", ["announcement.manage"], "updates"],
   ["/policies", "Company Policies", ["policy.manage"], "updates"],
-  // Added with celebrations and awards (2026-12-12): award.manage, HR by default.
+  // Added with celebrations (2026-12-12): Celebrations for everyone signed
+  // in (dashboard.read stands for "signed in": every built-in role has it),
+  // Awards for award.manage, HR by default.
+  ["/celebrations", "Celebrations", ["dashboard.read"], "updates"],
   ["/awards", "Awards", ["award.manage"], "updates"],
   ["/performance", "Performance Reviews", ["performance.hr.manage", "performance.review.finalise"], "performance"],
   ["/hr-performance", "Monthly Ratings", ["performance.hr.manage"], "performance"],
@@ -53,6 +56,7 @@ const managerLinks = [
   ["/my-payslips", "My Payslips", ["payslip.own.read"], "pay"],
   ["/my-announcements", "Announcements", ["announcement.read"], "updates"],
   ["/company-policies", "Company Policies", ["policy.read"], "updates"],
+  ["/celebrations", "Celebrations", ["dashboard.read"], "updates"],
   ["/performance", "Performance Reviews", ["performance.team.read", "performance.own.read", "performance.review.finalise"], "performance"],
   ["/manager-performance", "Earlier Daily Ratings", ["performance.team.read"], "performance"],
   ["/my-dscs", "My DSCs", ["dsc.own.manage"], "me"],
@@ -71,6 +75,7 @@ const empLinks = [
   ["/profile", "Profile", ["employee.profile.read"], "me"],
   ["/my-announcements", "Announcements", ["announcement.read"], "updates"],
   ["/company-policies", "Company Policies", ["policy.read"], "updates"],
+  ["/celebrations", "Celebrations", ["dashboard.read"], "updates"],
   ["/performance", "My Performance", ["performance.own.read", "performance.review.finalise"], "performance"],
   ["/my-performance", "Earlier Ratings", ["performance.own.read"], "performance"],
   ["/my-dscs", "My DSCs", ["dsc.own.manage"], "me"],

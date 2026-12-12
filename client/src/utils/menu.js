@@ -60,6 +60,8 @@ export const MENU = Object.freeze([
   ["/policies", "updates", when(any("policy.manage"), "Company Policies")],
   ["/my-announcements", "updates", when(all(any("announcement.read"), not(any("announcement.manage"))), "Announcements")],
   ["/company-policies", "updates", when(all(any("policy.read"), not(any("policy.manage"))), "Company Policies")],
+  // Everyone signed in (the page has no permission of its own).
+  ["/celebrations", "updates", "Celebrations"],
   ["/awards", "updates", when(any("award.manage"), "Awards")],
   [
     "/performance",

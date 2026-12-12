@@ -117,7 +117,7 @@ export default function Awards() {
             <li key={award._id} className={`card flex min-w-0 flex-col gap-2 p-3 ${award.status === "withdrawn" ? "opacity-75" : ""}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-label font-semibold uppercase tracking-wide text-tag-task-fg">{award.typeLabel}</p>
+                  <p className="text-label font-semibold uppercase tracking-wide text-tag-award-fg">{award.typeLabel}</p>
                   <p className="text-label text-ink-muted">{award.periodLabel}</p>
                 </div>
                 <span className={`badge ${award.status === "active" ? "badge-ok" : "badge-neutral"}`}>{award.status === "active" ? "Active" : "Withdrawn"}</span>

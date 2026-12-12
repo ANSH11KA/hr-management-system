@@ -92,7 +92,7 @@ export default function ProfileCelebrations({ employeeId }) {
           <ul className="space-y-2">
             {awards.map((award) => (
               <li key={award._id} className="flex items-start gap-3 rounded-md border border-divider p-2.5">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-tag-task-bg text-tag-task-fg" aria-hidden="true">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-tag-award-bg text-tag-award-fg" aria-hidden="true">
                   <Trophy size={15} />
                 </span>
                 <span className="min-w-0 flex-1">
