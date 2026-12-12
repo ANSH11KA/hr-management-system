@@ -12,7 +12,7 @@
 // but don't block on their own.
 
 import { RULES } from "../../../shared/fieldRules.js";
-import { checkBackground, emptyBackground, emptyContact, emptyQualification, emptyReference } from "../../../shared/employeeBackground.js";
+import { checkBackground, emptyBackground, emptyCertification, emptyContact, emptyQualification, emptyReference, fieldsForLevel, levelLabel } from "../../../shared/employeeBackground.js";
 
 export const SECTIONS = Object.freeze([
   { key: "identity", tab: "Identity", title: "Identity documents", required: true },
@@ -43,8 +43,8 @@ export const CONSENT_METHODS = [
   { value: "signed_form", label: "Signed consent form" },
   { value: "digital", label: "Digital consent (e-sign / portal)" },
 ];
+// The resume has its own tab (Education, Resume).
 export const DOCUMENT_TYPES = [
-  "Resume",
   "Offer Letter",
   "Joining Letter",
   "Employment Agreement",
@@ -145,7 +145,9 @@ const backgroundFromDraft = (data) => {
   const pad = (items, empty) => [...items, empty(), empty()].slice(0, 2);
   if (bg) {
     return {
+      educationNotApplicable: bg.educationNotApplicable === true,
       education: list(bg.education).map((q) => withUid({ ...emptyQualification(), ...q, certificate: null })),
+      certifications: list(bg.certifications).map((c) => withUid({ ...emptyCertification(), ...c, file: null })),
       emergencyContacts: pad(list(bg.emergencyContacts).map((c) => ({ ...emptyContact(), ...c })), emptyContact),
       isFresher: bg.isFresher === true,
       employmentHistory: list(bg.employmentHistory).map((e) => withUid({ company: "", designation: "", fromDate: "", toDate: "", reasonForLeaving: "", ...e, experienceLetter: null })),
@@ -287,6 +289,13 @@ export const fieldsFor = (form) => {
 
 const BACKGROUND_LABELS = {
   level: "level",
+  stream: "stream",
+  fromYear: "from year",
+  issuedBy: "issued by",
+  issueDate: "issue date",
+  validUntil: "valid until",
+  number: "number",
+  file: "file",
   course: "course or degree",
   specialization: "specialisation",
   institution: "institution",
@@ -307,22 +316,34 @@ const BACKGROUND_LABELS = {
   toDate: "to date",
   reasonForLeaving: "reason for leaving",
 };
-const LIST_LABELS = { education: "Qualification", emergencyContacts: "Emergency contact", employmentHistory: "Employer", references: "Reference" };
+const LIST_LABELS = { education: "Qualification", certifications: "Certification", emergencyContacts: "Emergency contact", employmentHistory: "Employer", references: "Reference" };
 
-// "education.0.passingYear" -> "Qualification 1: year of passing"
-export const backgroundLabel = (path) => {
+// "education.0.passingYear" -> "Qualification 1: year of passing"; with
+// the background, education entries are named by their tab: "Graduate 2:
+// year of passing" (the second Graduate entry).
+export const backgroundLabel = (path, background = null) => {
   const [list, n, key] = path.split(".");
-  if (n === undefined) return { education: "Education", emergencyContacts: "Emergency contacts", employmentHistory: "Previous employment", references: "References" }[list] || list;
-  return `${LIST_LABELS[list] || list} ${Number(n) + 1}: ${BACKGROUND_LABELS[key] || key}`;
+  if (n === undefined) return { education: "Education", certifications: "Certifications", emergencyContacts: "Emergency contacts", employmentHistory: "Previous employment", references: "References" }[list] || list;
+  const keyLabel = BACKGROUND_LABELS[key] || key;
+  if (list === "education" && background) {
+    const level = background.education?.[Number(n)]?.level;
+    const label = levelLabel(level);
+    if (label && level) {
+      const position = background.education.slice(0, Number(n) + 1).filter((q) => q?.level === level).length;
+      const field = fieldsForLevel(level).find(([k]) => k === key)?.[1];
+      return `${label} ${position}: ${field ? field.toLowerCase() : keyLabel}`;
+    }
+  }
+  return `${LIST_LABELS[list] || list} ${Number(n) + 1}: ${keyLabel}`;
 };
-export const backgroundSection = (path) => (path.startsWith("education") ? "education" : path.startsWith("emergencyContacts") ? "contact" : "experience");
+export const backgroundSection = (path) => (path.startsWith("education") || path.startsWith("certifications") ? "education" : path.startsWith("emergencyContacts") ? "contact" : "experience");
 
 // [{ section, path: "background.<path>", label, message, kind }]
 export const backgroundProblems = (form, ctx = {}) =>
   Object.entries(checkBackground(form.background, { today: ctx.today || "", dob: text(form.personal.dateOfBirth), ownPhone: text(form.contact.phone) })).map(([path, message]) => ({
     section: backgroundSection(path),
     path: `background.${path}`,
-    label: backgroundLabel(path),
+    label: backgroundLabel(path, form.background),
     message,
     kind: /is required\.$|^Add the previous employer|^Choose the (level|relation)\.$/.test(message) ? "missing" : "error",
   }));
@@ -331,9 +352,11 @@ export const backgroundProblems = (form, ctx = {}) =>
 // (the server checks and normalises them; files are linked by index),
 // without the page's uids and file placeholders.
 export const backgroundPayload = (background) => {
-  const strip = ({ uid, certificate, experienceLetter, ...rest }) => rest; // eslint-disable-line no-unused-vars
+  const strip = ({ uid, certificate, experienceLetter, file, ...rest }) => rest; // eslint-disable-line no-unused-vars
   return {
-    education: background.education.map(strip),
+    educationNotApplicable: background.educationNotApplicable === true,
+    education: background.educationNotApplicable ? [] : background.education.map(strip),
+    certifications: (background.certifications || []).map(strip),
     emergencyContacts: background.emergencyContacts.map(strip),
     isFresher: background.isFresher === true,
     employmentHistory: background.isFresher ? [] : background.employmentHistory.map(strip),
@@ -341,10 +364,14 @@ export const backgroundPayload = (background) => {
   };
 };
 
-// The certificate and letter files chosen on the page, as uploads with the
-// entry each belongs to. files: { [uid]: File }
+// The certificate, certification and letter files chosen on the page, as
+// uploads with the entry each belongs to, and the resume (files.resume;
+// a document of its own). files: { [uid | "resume"]: File }
+export const RESUME_FILE_KEY = "resume";
 export const backgroundUploads = (background, files = {}) => [
-  ...background.education.map((q, i) => (files[q.uid] ? { file: files[q.uid], type: "Qualification Certificate", link: `education.${i}.certificate` } : null)),
+  ...(background.educationNotApplicable ? [] : background.education.map((q, i) => (files[q.uid] ? { file: files[q.uid], type: "Qualification Certificate", link: `education.${i}.certificate` } : null))),
+  ...(background.certifications || []).map((c, i) => (files[c.uid] ? { file: files[c.uid], type: "Certification", link: `certifications.${i}.file` } : null)),
+  files[RESUME_FILE_KEY] ? { file: files[RESUME_FILE_KEY], type: "Resume" } : null,
   ...(background.isFresher ? [] : background.employmentHistory.map((e, i) => (files[e.uid] ? { file: files[e.uid], type: "Experience Letter", link: `employmentHistory.${i}.experienceLetter` } : null))),
 ].filter(Boolean);
 
@@ -395,7 +422,7 @@ export const problems = (form, ctx = {}) => {
 const touchedSection = (form, key, ctx) => {
   if (key === "documents") return (ctx.files || []).length > 0;
   const bg = form.background;
-  if (key === "education") return bg.education.length > 0;
+  if (key === "education") return bg.educationNotApplicable === true || bg.education.length > 0 || (bg.certifications || []).length > 0;
   if (key === "experience") return bg.isFresher || bg.employmentHistory.length > 0 || bg.references.some((r) => Object.entries(r).some(([k, v]) => k !== "uid" && has(v)));
   if (key === "contact" && bg.emergencyContacts.some((c) => Object.values(c).some(has))) return true;
   if (key === "login" && form.attendance.mode !== "web") return true;

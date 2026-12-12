@@ -3,12 +3,12 @@ import { Plus, Trash2 } from "lucide-react";
 import FileDrop from "../form/FileDrop";
 import FormField, { FieldGrid } from "../form/FormField";
 import { RULES } from "../../shared/fieldRules.js";
-import { LIMITS, MARKS_TYPES, QUALIFICATION_LEVELS, RELATIONS, emptyQualification } from "../../shared/employeeBackground.js";
-import CertificateReader from "./CertificateReader";
+import { LIMITS, RELATIONS } from "../../shared/employeeBackground.js";
+import { newUid } from "./educationTabsModel";
 
-// Education, emergency contacts and previous employment / references
-// editors, shared by Create employee, HR's edit and the employee's
-// Profile (contacts only).
+// Emergency contacts and previous employment / references editors, and
+// the field helpers the education tabs use (EducationTabs.jsx); shared by
+// Create employee, HR's edit and the employee's Profile (contacts only).
 //
 // bind(path) -> { id, value, error, onBlur, onChange(value) } for a path
 //   inside the background ("education.0.course"); the page decides when
@@ -30,7 +30,7 @@ const CLEAN = {
   plain: (value) => value,
 };
 
-function BgField({ bind, path, label, cleanAs = "plain", required = false, ...extra }) {
+export function BgField({ bind, path, label, cleanAs = "plain", required = false, ...extra }) {
   const b = bind(path);
   return (
     <FormField
@@ -44,7 +44,7 @@ function BgField({ bind, path, label, cleanAs = "plain", required = false, ...ex
   );
 }
 
-function ListError({ bind, path }) {
+export function ListError({ bind, path }) {
   const { error, id } = bind(path);
   return error ? (
     <p id={id} role="alert" className="text-sm text-red-700">
@@ -53,7 +53,7 @@ function ListError({ bind, path }) {
   ) : null;
 }
 
-function EntryHeader({ title, onRemove, removeLabel }) {
+export function EntryHeader({ title, onRemove, removeLabel }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
       <p className="text-sm font-medium text-slate-700">{title}</p>
@@ -66,65 +66,6 @@ function EntryHeader({ title, onRemove, removeLabel }) {
   );
 }
 
-const newUid = () => `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-
-// --------------------------------------------------
-// Education
-// --------------------------------------------------
-
-export function EducationEditor({ background, bind, set, files = {}, setFile, stored = {}, employeeName = "" }) {
-  const items = background.education;
-  const add = () => set("education", [...items, { ...emptyQualification(), uid: newUid() }]);
-  const remove = (index) => {
-    const uid = items[index]?.uid;
-    if (uid && files[uid]) setFile(uid, null);
-    set("education", items.filter((_, i) => i !== index));
-  };
-  const fill = (index, values) => set("education", items.map((item, i) => (i === index ? { ...item, ...values } : item)));
-
-  return (
-    <div className="space-y-3">
-      {items.length === 0 && <p className="text-sm text-slate-500">No qualifications added.</p>}
-      {items.map((item, index) => {
-        const p = `education.${index}`;
-        const marksLabel = item.marksType === "cgpa" ? "CGPA (0 to 10)" : "Percentage (0 to 100)";
-        return (
-          <div key={item.uid || item._id || index} className="rounded-lg border border-slate-200 p-4" data-testid="education-entry">
-            <EntryHeader title={`Qualification ${index + 1}`} onRemove={() => remove(index)} removeLabel={`Remove qualification ${index + 1}`} />
-            <div className="space-y-4">
-              <CertificateReader
-                id={`f-background-${p.replace(/\./g, "-")}-certificate`}
-                file={files[item.uid] || null}
-                storedName={item.certificate ? stored[item.certificate] || "Certificate on file" : ""}
-                onFile={(file) => setFile(item.uid, file)}
-                entry={item}
-                employeeName={employeeName}
-                onFill={(values) => fill(index, values)}
-              />
-              <FieldGrid>
-                <BgField bind={bind} path={`${p}.level`} label="Level" kind="select" options={QUALIFICATION_LEVELS} required size="m" />
-                <BgField bind={bind} path={`${p}.course`} label="Course or degree" cleanAs="org" required placeholder="e.g. B.Tech" maxLength={LIMITS.course} />
-                <BgField bind={bind} path={`${p}.specialization`} label="Specialisation" cleanAs="org" maxLength={LIMITS.specialization} />
-                <BgField bind={bind} path={`${p}.institution`} label="Institution" cleanAs="org" required size="l" />
-                <BgField bind={bind} path={`${p}.boardOrUniversity`} label="Board or university" cleanAs="org" size="l" />
-                <BgField bind={bind} path={`${p}.passingYear`} label="Year of passing" cleanAs="year" required size="xs" inputMode="numeric" maxLength={4} />
-                <BgField bind={bind} path={`${p}.marksType`} label="Marks as" kind="select" options={MARKS_TYPES} size="s" />
-                <BgField bind={bind} path={`${p}.marks`} label={marksLabel} cleanAs="marks" size="s" inputMode="decimal" maxLength={6} />
-                <BgField bind={bind} path={`${p}.rollNumber`} label="Roll or registration number" cleanAs="roll" maxLength={LIMITS.rollNumber} hint="Optional" />
-              </FieldGrid>
-            </div>
-          </div>
-        );
-      })}
-      <ListError bind={bind} path="education" />
-      {items.length < LIMITS.qualifications && (
-        <button type="button" className="btn-secondary" onClick={add}>
-          <Plus size={16} aria-hidden="true" /> Add qualification
-        </button>
-      )}
-    </div>
-  );
-}
 
 // --------------------------------------------------
 // Emergency contacts

@@ -1,6 +1,6 @@
-import { GraduationCap, Phone, Briefcase, UserCheck } from "lucide-react";
+import { Award, FileText, GraduationCap, Phone, Briefcase, UserCheck } from "lucide-react";
 
-import { MARKS_TYPES } from "../../shared/employeeBackground.js";
+import { EDUCATION_TABS, MARKS_TYPES, educationByLevel, fieldsForLevel, levelLabel } from "../../shared/employeeBackground.js";
 
 const text = (value) => (value === null || value === undefined ? "" : String(value).trim());
 const relationOf = (c) => (c.relation === "Other" ? text(c.relationOther) || "Other" : text(c.relation));
@@ -35,10 +35,31 @@ function Row({ label, value }) {
 
 const Empty = ({ children }) => <p className="text-sm text-slate-500">{children}</p>;
 
-// Read-only: education, emergency contacts, previous employment and
-// references. documents: { [id]: original name }; onOpenDocument(id)
-// opens a file (HR), or leave it out.
-export default function BackgroundView({ background, documents = {}, onOpenDocument, show = ["education", "emergency", "employment"] }) {
+// One education entry's details, with the labels of its level's tab.
+function QualificationRows({ q }) {
+  const fields = fieldsForLevel(q.level);
+  const shown = new Set(fields.map(([key]) => key));
+  const labelOf = (key, fallback) => fields.find(([k]) => k === key)?.[1] || fallback;
+  return (
+    <dl className="mt-1 grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
+      {!EDUCATION_TABS.some((t) => t.level === q.level) && <Row label="Level" value={q.level || "Not chosen"} />}
+      {shown.has("stream") && <Row label="Stream" value={q.stream} />}
+      {shown.has("institution") && <Row label={labelOf("institution")} value={q.institution} />}
+      {shown.has("boardOrUniversity") && <Row label={labelOf("boardOrUniversity")} value={q.boardOrUniversity} />}
+      {shown.has("fromYear") && <Row label="From year" value={q.fromYear} />}
+      <Row label={labelOf("passingYear", "Year of passing")} value={q.passingYear} />
+      {shown.has("marks") && <Row label={MARKS_TYPES.find((t) => t.value === q.marksType)?.label || "Marks"} value={marksOf(q)} />}
+      {shown.has("rollNumber") && <Row label={labelOf("rollNumber")} value={q.rollNumber} />}
+    </dl>
+  );
+}
+
+// Read-only: education (by level, as the tabs), certifications, the
+// resume, emergency contacts, previous employment and references.
+// documents: { [id]: original name }; onOpenDocument(id) opens a file
+// (HR), or leave it out. resume: { _id, originalName } or null;
+// onOpenResume() opens it (the employee's own), else onOpenDocument.
+export default function BackgroundView({ background, documents = {}, onOpenDocument, show = ["education", "emergency", "employment"], resume, onOpenResume }) {
   if (!background) return null;
   const fileButton = (id, label) =>
     id ? (
@@ -58,28 +79,74 @@ export default function BackgroundView({ background, documents = {}, onOpenDocum
       )}
       {show.includes("education") && (
         <Block icon={GraduationCap} title="Education">
-          {background.education.length ? (
-            <ul className="space-y-3">
-              {background.education.map((q, i) => (
-                <li key={q._id || i} className="rounded-lg border border-slate-200 p-3">
-                  <p className="font-medium text-slate-900">
-                    {text(q.course) || "Qualification"}
-                    {text(q.specialization) && <span className="font-normal text-slate-600"> · {q.specialization}</span>}
+          {background.educationNotApplicable ? (
+            <Empty>Not applicable: no formal education recorded.</Empty>
+          ) : background.education.length ? (
+            <div className="space-y-3">
+              {[...EDUCATION_TABS.map((t) => t.level), ""].map((level) => {
+                const entries = educationByLevel(background.education)[level];
+                if (!entries.length) return null;
+                return (
+                  <section key={level || "none"} className="space-y-2" data-testid="education-level-view">
+                    <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{level ? levelLabel(level) : "Level not chosen"}</h5>
+                    <ul className="space-y-2">
+                      {entries.map(({ entry: q, index }) => (
+                        <li key={q._id || index} className="rounded-lg border border-slate-200 p-3">
+                          <p className="break-words font-medium text-slate-900">
+                            {text(q.course) || levelLabel(q.level) || "Qualification"}
+                            {text(q.specialization) && <span className="font-normal text-slate-600"> · {q.specialization}</span>}
+                          </p>
+                          <QualificationRows q={q} />
+                          <div className="mt-1">{fileButton(q.certificate, "Certificate")}</div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <Empty>No qualifications recorded.</Empty>
+          )}
+        </Block>
+      )}
+
+      {show.includes("education") && (
+        <Block icon={Award} title="Certifications">
+          {(background.certifications || []).length ? (
+            <ul className="space-y-2">
+              {background.certifications.map((c, i) => (
+                <li key={i} className="rounded-lg border border-slate-200 p-3" data-testid="certification-view">
+                  <p className="break-words font-medium text-slate-900">
+                    {c.name} {text(c.issuedBy) && <span className="font-normal text-slate-600">· {c.issuedBy}</span>}
                   </p>
                   <dl className="mt-1 grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
-                    <Row label="Level" value={q.level} />
-                    <Row label="Institution" value={q.institution} />
-                    <Row label="Board or university" value={q.boardOrUniversity} />
-                    <Row label="Year of passing" value={q.passingYear} />
-                    <Row label={MARKS_TYPES.find((t) => t.value === q.marksType)?.label || "Marks"} value={marksOf(q)} />
-                    <Row label="Roll number" value={q.rollNumber} />
+                    <Row label="Issued" value={dateText(c.issueDate)} />
+                    <Row label="Valid until" value={dateText(c.validUntil)} />
+                    <Row label="Number" value={c.number} />
                   </dl>
-                  <div className="mt-1">{fileButton(q.certificate, "Certificate")}</div>
+                  <div className="mt-1">{fileButton(c.file, "File")}</div>
                 </li>
               ))}
             </ul>
           ) : (
-            <Empty>No qualifications recorded.</Empty>
+            <Empty>No certifications recorded.</Empty>
+          )}
+        </Block>
+      )}
+
+      {show.includes("education") && resume !== undefined && (
+        <Block icon={FileText} title="Resume">
+          {resume ? (
+            onOpenResume || onOpenDocument ? (
+              <button type="button" className="text-sm text-indigo-700 hover:underline" onClick={() => (onOpenResume ? onOpenResume() : onOpenDocument(resume._id))}>
+                Resume: {resume.originalName || "open"}
+              </button>
+            ) : (
+              <p className="text-sm text-slate-600">Resume on file</p>
+            )
+          ) : (
+            <Empty>No resume on file.</Empty>
           )}
         </Block>
       )}

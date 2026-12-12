@@ -18,6 +18,8 @@ import {
   toCreatePayload,
   toDraftData,
   backgroundUploads,
+  backgroundLabel,
+  DOCUMENT_TYPES,
 } from "./formModel.js";
 
 const today = "2026-12-06";
@@ -241,6 +243,47 @@ describe("education, emergency contacts and experience", () => {
     assert.deepEqual(backgroundUploads(form.background, { q2: cert, j1: letter }), [{ file: cert, type: "Qualification Certificate", link: "education.1.certificate" }]);
     form.background.isFresher = false;
     assert.equal(backgroundUploads(form.background, { q2: cert, j1: letter })[1].link, "employmentHistory.0.experienceLetter");
+  });
+  it("certification files and the resume go up with the create; the resume is a document of its own", () => {
+    const form = complete();
+    form.background.certifications = [{ uid: "c1", name: "AWS" }, { uid: "c2", name: "CCNA" }];
+    const awsFile = { name: "aws.pdf" };
+    const cv = { name: "cv.pdf" };
+    assert.deepEqual(backgroundUploads(form.background, { c2: awsFile, resume: cv }), [
+      { file: awsFile, type: "Certification", link: "certifications.1.file" },
+      { file: cv, type: "Resume" },
+    ]);
+    assert.ok(!DOCUMENT_TYPES.includes("Resume"), "the resume has its own tab");
+  });
+  it("education not applicable: no qualifications or their files are sent; certifications are", () => {
+    const form = complete();
+    form.background.educationNotApplicable = true;
+    form.background.education = [{ uid: "q1", level: "Graduate", course: "B.Com" }];
+    form.background.certifications = [{ uid: "c1", name: "AWS Solutions Architect", issuedBy: "Amazon Web Services", issueDate: "2024-05-10", file: null }];
+    const { background } = toCreatePayload(form);
+    assert.equal(background.educationNotApplicable, true);
+    assert.deepEqual(background.education, []);
+    assert.equal(background.certifications[0].name, "AWS Solutions Architect");
+    assert.equal(background.certifications[0].uid, undefined);
+    assert.deepEqual(backgroundUploads(form.background, { q1: { name: "x.pdf" } }), []);
+  });
+  it("problems name the tab: 'Graduate 2: year of passing', 'Certification 1: issue date'", () => {
+    const bg = { education: [{ level: "Graduate" }, { level: "Secondary Education" }, { level: "Graduate" }] };
+    assert.equal(backgroundLabel("education.2.passingYear", bg), "Graduate 2: year of passing");
+    assert.equal(backgroundLabel("education.1.institution", bg), "High School 1: school");
+    assert.equal(backgroundLabel("certifications.0.issueDate"), "Certification 1: issue date");
+    const form = complete();
+    form.background.certifications = [{ uid: "c1", name: "AWS", issuedBy: "Amazon", issueDate: "2030-01-01" }];
+    const found = problems(form, ctx).find((p) => p.path === "background.certifications.0.issueDate");
+    assert.equal(found.section, "education");
+    assert.equal(found.message, "Issue date can't be in the future.");
+  });
+  it("a draft keeps certifications (without files) and not applicable", () => {
+    const back = formFromDraft({ background: { educationNotApplicable: true, education: [], certifications: [{ name: "AWS", file: "x" }], emergencyContacts: [], references: [] } });
+    assert.equal(back.background.educationNotApplicable, true);
+    assert.equal(back.background.certifications[0].name, "AWS");
+    assert.equal(back.background.certifications[0].file, null);
+    assert.ok(back.background.certifications[0].uid);
   });
   it("a draft saved before keeps its qualifications, contact and last company", () => {
     const back = formFromDraft({ contact: { emergency: { name: "Lata Rao", relationship: "Mother", phone: "9123456780" } }, education: { items: [{ qualification: "B.Com", passingYear: "2016" }], previous: { companyName: "Old Co", designation: "Clerk" } } });

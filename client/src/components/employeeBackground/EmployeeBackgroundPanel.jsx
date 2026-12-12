@@ -3,9 +3,11 @@ import { Pencil } from "lucide-react";
 
 import api, { errMsg } from "../../api";
 import { backgroundToForm, checkBackground } from "../../shared/employeeBackground.js";
-import { EducationEditor, EmergencyContactsEditor, ExperienceEditor } from "./BackgroundEditors";
+import { EmergencyContactsEditor, ExperienceEditor } from "./BackgroundEditors";
 import BackgroundView from "./BackgroundView";
-import { errorsFromServer, getBackground, saveBackground, uploadBackgroundDocument } from "./backgroundApi";
+import EducationTabs from "./EducationTabs";
+import { errorsFromServer, getBackground, removeResume, replaceResume, saveBackground, uploadBackgroundDocument } from "./backgroundApi";
+import { revealField } from "./revealField";
 
 const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const fieldId = (path) => `f-background-${path.replace(/\./g, "-")}`;
@@ -21,8 +23,10 @@ const setIn = (source, path, value) => {
   return { ...source, [head]: rest.length ? setIn(source?.[head] ?? {}, rest.join("."), value) : value };
 };
 
-// HR: an employee's education, emergency contacts, previous employment
-// and references, shown and edited in one place (Employees page).
+// HR: an employee's education (tabs by level, certifications, resume),
+// emergency contacts, previous employment and references, shown and
+// edited in one place (Employees page). The resume is saved straight
+// away; the rest with Save.
 //   employee  { _id, phone, personal: { firstName, lastName, dateOfBirth } }
 //   only      show just "education" | "emergency" | "employment" (editing
 //             always shows all three: they are checked and saved together)
@@ -39,6 +43,8 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
   const [serverErrors, setServerErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ tone: "", text: "" });
+  const [resumeBusy, setResumeBusy] = useState(false);
+  const [resumeMessage, setResumeMessage] = useState({ tone: "", text: "" });
 
   useEffect(() => {
     if (!id) return undefined;
@@ -59,6 +65,7 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
   const startEdit = () => {
     const form = backgroundToForm(data.background);
     form.education = form.education.map((q) => ({ ...q, uid: uid() }));
+    form.certifications = form.certifications.map((c) => ({ ...c, uid: uid() }));
     form.employmentHistory = form.employmentHistory.map(({ experienceYears, ...e }) => ({ ...e, uid: uid() })); // eslint-disable-line no-unused-vars
     setDraft(form);
     setFiles({});
@@ -66,6 +73,7 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
     setShowAll(false);
     setServerErrors({});
     setMessage({ tone: "", text: "" });
+    setResumeMessage({ tone: "", text: "" });
     setEditing(true);
   };
 
@@ -93,6 +101,20 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
       return next;
     });
 
+  const resumeAction = async (run) => {
+    setResumeBusy(true);
+    setResumeMessage({ tone: "", text: "" });
+    try {
+      const out = await run();
+      setData((d) => ({ ...d, resume: out.resume }));
+      setResumeMessage({ tone: "ok", text: out.message || "Saved." });
+    } catch (error) {
+      setResumeMessage({ tone: "error", text: errMsg(error) });
+    } finally {
+      setResumeBusy(false);
+    }
+  };
+
   const openDocument = async (documentId) => {
     try {
       const response = await api.get(`/employees/${id}/documents/${documentId}`, { responseType: "blob" });
@@ -110,7 +132,8 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
     if (Object.keys(local).length) {
       setMessage({ tone: "error", text: "Some details need attention. They are marked below." });
       const first = Object.keys(local)[0];
-      requestAnimationFrame(() => document.getElementById(fieldId(first))?.focus());
+      revealField(first);
+      requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(fieldId(first))?.focus()));
       return;
     }
     setSaving(true);
@@ -123,6 +146,11 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
         const { document } = await uploadBackgroundDocument(id, files[q.uid], "certificate");
         next = setIn(next, `education.${i}.certificate`, String(document._id));
       }
+      for (const [i, c] of (draft.certifications || []).entries()) {
+        if (!files[c.uid]) continue;
+        const { document } = await uploadBackgroundDocument(id, files[c.uid], "certification");
+        next = setIn(next, `certifications.${i}.file`, String(document._id));
+      }
       if (!draft.isFresher) {
         for (const [i, e] of draft.employmentHistory.entries()) {
           if (!files[e.uid]) continue;
@@ -134,6 +162,7 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
       const body = {
         ...next,
         education: next.education.map(strip),
+        certifications: (next.certifications || []).map(strip),
         employmentHistory: next.employmentHistory.map(strip),
       };
       const out = await saveBackground(id, body);
@@ -172,7 +201,7 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
           )}
         </div>
         {note}
-        <BackgroundView background={data.background} documents={stored} onOpenDocument={openDocument} show={parts} />
+        <BackgroundView background={data.background} documents={stored} onOpenDocument={openDocument} show={parts} resume={data.resume} />
       </div>
     );
   }
@@ -182,7 +211,20 @@ export default function EmployeeBackgroundPanel({ employee, only, readOnly = fal
     <div className="space-y-5" data-testid="background-editor">
       <section className="space-y-2">
         <h4 className="text-sm font-semibold text-slate-800">Education</h4>
-        <EducationEditor {...editorProps} employeeName={employeeName} />
+        <EducationTabs
+          {...editorProps}
+          employeeName={employeeName}
+          resume={{
+            live: true,
+            current: data.resume,
+            busy: resumeBusy,
+            message: resumeMessage,
+            onChoose: (file) => resumeAction(() => replaceResume(id, file)),
+            onRemove: () => resumeAction(() => removeResume(id)),
+            onOpen: data.resume ? () => openDocument(data.resume._id) : undefined,
+            idPrefix: "f-background-resume",
+          }}
+        />
       </section>
       <section className="space-y-2">
         <h4 className="text-sm font-semibold text-slate-800">Emergency contacts</h4>

@@ -130,7 +130,8 @@ const EDUCATION_LEVELS = [
 ];
 
 
-const getLevelMeta = value => EDUCATION_LEVELS.find(level => level.value === value);
+// Stored entries carry the level name ("Graduate"); older ones the short value.
+const getLevelMeta = value => EDUCATION_LEVELS.find(level => level.value === value || level.label === value);
 
 // Old records have no "level"; guess it from the qualification text.
 const inferEducationLevel = qualification => {
@@ -265,8 +266,8 @@ const FORM_TABS = [
   { id: "documents", label: "Documents", icon: Upload },
 ];
 
+// The resume has its own tab (Background, Education, Resume).
 const DOCUMENT_TYPES = [
-  "Resume",
   "10th Certificate",
   "12th Certificate",
   "Diploma Certificate",

@@ -5,20 +5,22 @@ import FileDrop from "../form/FileDrop";
 import { OcrFailure, OcrReading } from "../form/OcrStatus";
 import useOcr from "../../hooks/useOcr";
 import { extractCertificateFields } from "../../modules/employees/ocr/certificateExtract";
-import { nameCheck, suggestionsFrom } from "./certificateSuggestions";
+import { levelNote, nameCheck, suggestionsFrom } from "./certificateSuggestions";
 
 // One education entry's certificate: choose the file (attached to the
 // entry and uploaded on save), read it in the browser, and suggest values.
 // Nothing is filled until HR presses Fill; doubtful values start
 // unticked; a different name on the certificate is warned about.
 //   storedName  the name of the certificate already on file (HR edit)
-export default function CertificateReader({ id, file, storedName = "", onFile, entry, employeeName, onFill }) {
+//   fields      the tab's fields ([key, label]); only those are suggested
+export default function CertificateReader({ id, file, storedName = "", onFile, entry, employeeName, onFill, fields = null }) {
   const ocr = useOcr();
   const [step, setStep] = useState("idle"); // idle | reading | review | error | filled
   const [rows, setRows] = useState([]);
   const [name, setName] = useState({ tone: "", text: "" });
   const [filled, setFilled] = useState(0);
   const [marksType, setMarksType] = useState("");
+  const [levelText, setLevelText] = useState("");
 
   const read = async (next) => {
     setStep("reading");
@@ -28,8 +30,9 @@ export default function CertificateReader({ id, file, storedName = "", onFile, e
       return;
     }
     const result = extractCertificateFields(text);
-    setRows(suggestionsFrom(result, entry));
-    setMarksType(result.marksType || "");
+    setRows(suggestionsFrom(result, entry, fields));
+    setLevelText(fields ? levelNote(result, entry?.level) : "");
+    setMarksType(fields && !fields.some(([k]) => k === "marks") ? "" : result.marksType || "");
     setName(nameCheck(result, employeeName));
     setStep("review");
   };
@@ -39,6 +42,7 @@ export default function CertificateReader({ id, file, storedName = "", onFile, e
     onFile(next || null);
     setRows([]);
     setName({ tone: "", text: "" });
+    setLevelText("");
     if (next) read(next);
     else {
       ocr.reset();
@@ -76,6 +80,13 @@ export default function CertificateReader({ id, file, storedName = "", onFile, e
         <p role={name.tone === "warn" ? "alert" : "status"} className={`flex items-start gap-1.5 rounded-md px-2 py-1.5 text-xs ${name.tone === "warn" ? "bg-amber-50 text-amber-900" : "text-slate-600"}`}>
           {name.tone === "warn" && <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
           {name.text}
+        </p>
+      )}
+
+      {(step === "review" || step === "filled") && levelText && (
+        <p role="status" className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+          <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          {levelText}
         </p>
       )}
 

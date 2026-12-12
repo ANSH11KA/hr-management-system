@@ -2,6 +2,7 @@ import { Pencil, TriangleAlert } from "lucide-react";
 
 import SectionStatusIcon from "../../../organization/components/companyProfile/SectionStatusIcon";
 import { ATTENDANCE_MODES, SECTIONS } from "../formModel";
+import { levelLabel } from "../../../../shared/employeeBackground.js";
 import { focusField } from "./focusField";
 import { STATUS_ICON } from "./statusIcon";
 
@@ -62,7 +63,8 @@ const summary = (key, form, { files, photo, managerName }) => {
       ];
     case "education":
       return [
-        ["Qualifications", background.education.map((q) => join(q.course, text(q.passingYear) && `(${q.passingYear})`)).filter(Boolean).join(", ")],
+        ["Qualifications", background.educationNotApplicable ? "Not applicable" : background.education.map((q) => join(q.course || levelLabel(q.level), text(q.passingYear) && `(${q.passingYear})`)).filter(Boolean).join(", ")],
+        ["Certifications", (background.certifications || []).map((c) => text(c.name)).filter(Boolean).join(", ")],
       ];
     case "experience":
       return background.isFresher

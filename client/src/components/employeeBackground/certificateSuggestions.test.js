@@ -4,7 +4,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { nameCheck, suggestionsFrom } from "./certificateSuggestions.js";
+import { levelNote, nameCheck, suggestionsFrom } from "./certificateSuggestions.js";
+import { fieldsForLevel } from "../../shared/employeeBackground.js";
 import { extractCertificateFields } from "../../modules/employees/ocr/certificateExtract.js";
 import { CERTIFICATES } from "../../modules/employees/ocr/fixtures/certificates.js";
 
@@ -51,5 +52,18 @@ describe("screens", () => {
       const src = fs.readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
       assert.doesNotMatch(src, /window\.(alert|confirm|prompt)\(|[^.\w](alert|confirm|prompt)\(/, file);
     }
+  });
+});
+
+describe("on a tab", () => {
+  const read = { level: { value: "Graduate", sure: true }, course: { value: "B.Com", sure: true }, institution: { value: "Example College", sure: true }, boardOrUniversity: { value: "CBSE", sure: true }, passingYear: { value: "2011", sure: true } };
+  it("only the tab's fields, under its labels; the level never suggested", () => {
+    const rows = suggestionsFrom(read, {}, fieldsForLevel("Secondary Education"));
+    assert.deepEqual(rows.map((r) => [r.key, r.label]), [["boardOrUniversity", "Board"], ["institution", "School"], ["passingYear", "Year of passing"]]);
+  });
+  it("a certificate of another level: a note to check the tab", () => {
+    assert.match(levelNote(read, "Secondary Education"), /looks like a Graduate certificate, and it is on the High School tab/);
+    assert.equal(levelNote(read, "Graduate"), "");
+    assert.equal(levelNote({}, "Graduate"), "");
   });
 });

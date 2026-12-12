@@ -1014,6 +1014,12 @@ export const updateEmployee = wrap(async (req, res) => {
     body.documentTypes
   );
 
+  // The resume has its own place (PUT /employees/:id/resume), which keeps
+  // only the latest one.
+  if (documentFiles.some((_, index) => documentTypes[index] === "Resume")) {
+    return rejectWithCleanup(req, res, 400, "Upload the resume on the Background tab, under Education, Resume: only the latest one is kept.");
+  }
+
   const oldProfileFilename =
     employee.profilePicture?.filename;
 
