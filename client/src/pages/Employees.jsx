@@ -55,7 +55,7 @@ import {
 } from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
 import { scopeOf, SCOPES } from "../utils/access";
-import { shrinkPhoto } from "../utils/shrinkImage";
+import { shrinkDocumentImage, shrinkDocumentImages, shrinkPhoto } from "../utils/shrinkImage";
 import InviteLinkDialog from "../modules/employees/create/components/InviteLinkDialog";
 import { aadhaarFieldValue, maskAadhaar, readAadhaarInput } from "../modules/employees/aadhaarInput";
 import EmployeeBackgroundPanel from "../components/employeeBackground/EmployeeBackgroundPanel";
@@ -1710,14 +1710,16 @@ export default function Employees() {
               accept="image/jpeg,image/png,image/webp"
               className="hidden"
               disabled={ocrLoading}
-              onChange={event => {
-                const file = event.target.files?.[0] || null;
+              onChange={async event => {
+                const picked = event.target.files?.[0] || null;
+                event.target.value = "";
+                // Made smaller (2000 px JPEG) before it is read and uploaded.
+                const file = picked ? await shrinkDocumentImage(picked) : null;
                 setOcrFiles(previous => ({ ...previous, [target]: file }));
                 setOcrError("");
                 setOcrMessage("");
                 setOcrText("");
                 setOcrProgress(0);
-                event.target.value = "";
               }}
             />
           </label>
@@ -2701,8 +2703,10 @@ export default function Employees() {
                           type="file"
                           accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                           className="hidden"
-                          onChange={e => {
-                            const file = e.target.files?.[0];
+                          onChange={async e => {
+                            const picked = e.target.files?.[0];
+                            e.target.value = "";
+                            const file = picked ? await shrinkDocumentImage(picked) : null;
 
                             setBankOcrFile(file || null);
                             setBankOcrError("");
@@ -2980,8 +2984,8 @@ export default function Employees() {
                             multiple
                             accept=".pdf,.jpg,.jpeg,.png,.webp"
                             className="hidden"
-                            onChange={event => {
-                              const selectedFiles = Array.from(event.target.files || []);
+                            onChange={async event => {
+                              const selectedFiles = await shrinkDocumentImages(event.target.files);
 
                               setFiles(previous => {
                                 const documents = [...previous.documents];

@@ -3,16 +3,18 @@ import { Paperclip } from "lucide-react";
 
 import DocumentButton from "./DocumentButton";
 import { UPLOAD_ACCEPT, validateUploadFile } from "../../../../../components/form/uploadLimits";
+import { shrinkDocumentImage } from "../../../../../utils/shrinkImage";
 
 // Certificate column for the TAN and registration tables.
 // A newly picked file stays local (row.file) until the section is saved.
 export default function CertificateCell({ companyId, row, label, onPick, onClear, onError }) {
   const inputRef = useRef(null);
 
-  const pick = (event) => {
-    const file = event.target.files?.[0];
+  const pick = async (event) => {
+    const picked = event.target.files?.[0];
     event.target.value = "";
-    if (!file) return;
+    if (!picked) return;
+    const file = await shrinkDocumentImage(picked); // photos of documents: 2000 px
     const problem = validateUploadFile(file);
     if (problem) onError(problem);
     else onPick(file);
