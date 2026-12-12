@@ -19,6 +19,7 @@ import { requestContext } from "./middleware/requestContext.js";
 import { defaultBody, rejectOperatorKeys } from "./middleware/bodyGuard.js";
 import { jwtSecretProblem } from "./config/secretCheck.js";
 import { storageConfigProblems } from "./shared/storage/storageConfig.js";
+import { autorunSetting, startDailyJobs } from "./modules/notifications/jobs/jobScheduler.js";
 
 // S5: no production start with a missing or short JWT_SECRET (the value
 // itself is never logged).
@@ -32,6 +33,13 @@ if (secretProblem) {
 const storageProblems = storageConfigProblems();
 if (storageProblems.length) {
   logger.error("Refusing to start: file storage settings", { reason: storageProblems.join(" ") });
+  process.exit(1);
+}
+
+// JOBS_AUTORUN must be "on", "off" or unset.
+const autorun = autorunSetting();
+if (autorun.problem) {
+  logger.error("Refusing to start: daily jobs setting", { reason: autorun.problem });
   process.exit(1);
 }
 
@@ -122,6 +130,9 @@ connectDB()
   .then(() => {
     const port = Number(process.env.PORT || 5000);
     app.listen(port, listenCallback(port));
+    // The daily jobs, in the background (off outside production unless
+    // JOBS_AUTORUN=on): never holds up start-up or a request.
+    startDailyJobs();
   })
   .catch((err) => {
     logger.error("Database connection failed", { error: err });

@@ -1,8 +1,8 @@
-// Reminder jobs. Built and tested, not scheduled: HR runs one by hand
-// (POST /notifications/jobs/:job/run, notification.jobs.run); a scheduler
-// can call runJob later. Each reminder goes out once (reminderRules.js
-// dedupe keys), so running a job twice is harmless. Every run is recorded
-// (JobRun).
+// Reminder jobs. Not automatic: HR runs one by hand ("Run now", POST
+// /notifications/jobs/:job/run, notification.jobs.run; jobRunner.js runs
+// and records it). Each reminder goes out once (reminderRules.js dedupe
+// keys), so running a job twice is harmless. The daily jobs, which the API
+// does run itself, are in dailyJobs.js.
 //
 //   dar-reminders      yesterday's DAR: due (before the deadline) or missing
 //   task-deadlines     tasks due today / tomorrow, and overdue ones, to the
@@ -15,7 +15,6 @@ import Employee from "../../employees/models/Employee.js";
 import TaskAssignment from "../../tasks/models/TaskAssignment.js";
 import Policy from "../../policies/models/Policy.js";
 import PolicyAcknowledgement from "../../policies/models/PolicyAcknowledgement.js";
-import JobRun from "../models/JobRun.js";
 import { ACTIVE_EMPLOYMENT, audienceEmployees } from "../../employees/services/audienceEmployees.js";
 import { findUsersWithPermission } from "../../users/services/permissionService.js";
 import { loadDayStatuses } from "../../daily-reports/services/darStatusService.js";
@@ -26,7 +25,6 @@ import { addDays } from "../../../shared/utils/rules.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { darReminder, darReminderKind, policyReminder, policyReminderBucket, taskReminder, taskReminderKind } from "./reminderRules.js";
 
-const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const idOf = (value) => String(value?._id ?? value ?? "");
 const activeUser = (employee) => employee?.user && employee.user.isActive !== false;
 
@@ -107,29 +105,8 @@ export const announcementsDue = async ({ now = new Date() } = {}) => {
 };
 
 export const JOBS = Object.freeze({
-  "dar-reminders": { label: "DAR reminders (yesterday's report due or missing)", run: darReminders },
-  "task-deadlines": { label: "Task deadlines (due today or tomorrow, overdue)", run: taskDeadlines },
-  "policy-acks": { label: "Policies not yet acknowledged", run: policyAcks },
-  "announcements-due": { label: "Important announcements that went live", run: announcementsDue },
+  "dar-reminders": { label: "DAR reminders", description: "Yesterday's daily report due or missing.", run: darReminders },
+  "task-deadlines": { label: "Task deadlines", description: "Tasks due today or tomorrow, and overdue ones.", run: taskDeadlines },
+  "policy-acks": { label: "Policy acknowledgements", description: "Published policies an employee hasn't acknowledged yet.", run: policyAcks },
+  "announcements-due": { label: "Important announcements", description: "Important announcements that went live.", run: announcementsDue },
 });
-
-// Runs one job and records the run. by: the user who started it.
-export const runJob = async (job, { by = null, now = new Date() } = {}) => {
-  const entry = JOBS[job];
-  if (!entry) throw fail(404, `Unknown job. Jobs: ${Object.keys(JOBS).join(", ")}.`);
-  const run = await JobRun.create({ job, startedAt: new Date(), by });
-  try {
-    const result = await entry.run({ now });
-    await JobRun.updateOne({ _id: run._id }, { $set: { status: "done", finishedAt: new Date(), result } });
-    return { job, runId: run._id, result };
-  } catch (error) {
-    await JobRun.updateOne({ _id: run._id }, { $set: { status: "failed", finishedAt: new Date(), error: String(error.message || error).slice(0, 500) } });
-    throw error;
-  }
-};
-
-// Each job with its last runs.
-export const listJobs = async () => {
-  const runs = await JobRun.find({}).sort({ startedAt: -1 }).limit(100).populate("by", "name").lean();
-  return Object.entries(JOBS).map(([key, { label }]) => ({ key, label, scheduled: false, lastRuns: runs.filter((r) => r.job === key).slice(0, 5) }));
-};

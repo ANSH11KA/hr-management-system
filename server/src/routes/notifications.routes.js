@@ -25,8 +25,10 @@ r.get(
 r.get("/notifications/preferences", protect, requirePermission("notification.own.read"), notification.myPreferences);
 r.put("/notifications/preferences", protect, requirePermission("notification.own.read"), notification.updateMyPreferences);
 
-// Reminder jobs (DAR, task deadlines, policies to acknowledge, announcements
-// that went live): not scheduled; run by hand with notification.jobs.run
+// Jobs (notification.jobs.run): the daily jobs (leave credits, missed
+// check-outs, expiry reminders; the API also runs them itself, see
+// jobs/jobScheduler.js) and the reminder jobs (by hand only). Run now
+// runs one (jobs/jobRunner.js).
 r.get("/notifications/jobs", protect, requirePermission("notification.jobs.run"), notification.reminderJobs);
 r.post("/notifications/jobs/:job/run", protect, requirePermission("notification.jobs.run"), notification.runReminderJob);
 
