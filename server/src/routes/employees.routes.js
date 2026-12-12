@@ -88,6 +88,13 @@ r.get(
 // emergency contacts.
 r.get("/employees/me/background", protect, requireEmployeeProfile, background.getMine);
 r.put("/employees/me/emergency-contacts", protect, requireEmployeeProfile, background.saveMyContacts);
+// The resume: one current file. The employee may replace or remove their
+// own (HR is told); HR does it for anyone.
+r.get("/employees/me/resume", protect, requireEmployeeProfile, background.getMyResume);
+r.put("/employees/me/resume", protect, requireEmployeeProfile, employeeUpload, background.putMyResume);
+r.delete("/employees/me/resume", protect, requireEmployeeProfile, background.deleteMyResume);
+r.put("/employees/:id/resume", protect, requirePermission("employee.update"), employeeUpload, background.putResume);
+r.delete("/employees/:id/resume", protect, requirePermission("employee.update"), background.deleteResume);
 r.get("/employees/:id/background", protect, requirePermission("employee.profile.read"), background.get);
 r.put("/employees/:id/background", protect, requirePermission("employee.update"), background.save);
 r.post("/employees/:id/background/documents", protect, requirePermission("employee.update"), employeeUpload, background.addDocument);

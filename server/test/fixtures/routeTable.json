@@ -188,6 +188,53 @@
  },
  {
   "method": "GET",
+  "path": "/employees/me/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/employees/controllers/employeeBackground.js#getMyResume"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/me/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "middleware/employeeUpload.js#employeeUpload",
+   "modules/employees/controllers/employeeBackground.js#putMyResume"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/employees/me/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/employees/controllers/employeeBackground.js#deleteMyResume"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/:id/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "middleware/employeeUpload.js#employeeUpload",
+   "modules/employees/controllers/employeeBackground.js#putResume"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/employees/:id/resume",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "modules/employees/controllers/employeeBackground.js#deleteResume"
+  ]
+ },
+ {
+  "method": "GET",
   "path": "/employees/:id/background",
   "chain": [
    "middleware/auth.js#protect",

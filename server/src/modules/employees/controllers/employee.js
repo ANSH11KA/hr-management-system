@@ -92,7 +92,7 @@ import {
 import { EMPLOYEE_AREA, sendStoredFile } from "../../../shared/storage/fileStore.js";
 import { logger } from "../../../shared/utils/logger.js";
 import { checkBackground, normaliseBackground } from "../../../shared/validation/employeeBackground.js";
-import { DOCUMENT_TYPE_FOR, storedFrom } from "../services/employeeBackgroundService.js";
+import { DOCUMENT_TYPE_FOR, PRIVATE_DOCUMENT_TYPES, storedFrom } from "../services/employeeBackgroundService.js";
 
 
 
@@ -266,22 +266,25 @@ export const createEmployee = wrap(async (req, res) => {
 
   // Files linked from entries: documentLinks[i] is "" or
   // "education.<n>.certificate" / "employmentHistory.<n>.experienceLetter"
-  // for documents[i]; each gets its id now so the entry can point at it.
+  // / "certifications.<n>.file" for documents[i]; each gets its id now so
+  // the entry can point at it. A resume is a document of type "Resume"
+  // (at most one).
   const documentFilesForLinks = getUploadedDocuments(req.files);
   const documentLinks = parseArray(body.documentLinks);
   const documentIds = documentFilesForLinks.map(() => new mongoose.Types.ObjectId());
   const linkedType = {};
   if (backgroundInput) {
     documentLinks.forEach((link, index) => {
-      const m = /^(education|employmentHistory)\.(\d{1,2})\.(certificate|experienceLetter)$/.exec(String(link || ""));
+      const m = /^(education|employmentHistory|certifications)\.(\d{1,2})\.(certificate|experienceLetter|file)$/.exec(String(link || ""));
       if (!m || !documentIds[index]) return;
       const [, list, n, key] = m;
-      if ((list === "education") !== (key === "certificate")) return;
+      const kind = { education: "certificate", employmentHistory: "experienceLetter", certifications: "file" }[list];
+      if (key !== kind) return;
       const entries = Array.isArray(backgroundInput[list]) ? backgroundInput[list] : [];
       if (!entries[Number(n)]) return;
       entries[Number(n)] = { ...entries[Number(n)], [key]: String(documentIds[index]) };
       backgroundInput[list] = entries;
-      linkedType[index] = DOCUMENT_TYPE_FOR[key];
+      linkedType[index] = DOCUMENT_TYPE_FOR[list === "certifications" ? "certification" : key];
     });
     const backgroundErrors = checkBackground(backgroundInput, { today: todayStr(), dob: String(personal.dateOfBirth || "").slice(0, 10), ownPhone: String(phone || "") });
     for (const [path, message] of Object.entries(backgroundErrors)) onboardingErrors[`background.${path}`] = message;
@@ -400,6 +403,12 @@ export const createEmployee = wrap(async (req, res) => {
   const documentTypes = parseArray(
     body.documentTypes
   );
+
+  // One current resume only.
+  if (documentFiles.filter((_, index) => !linkedType[index] && documentTypes[index] === "Resume").length > 1) {
+    await cleanupUploadedFiles(req.files);
+    return res.status(400).json({ message: "Attach one resume.", errors: { resume: "Attach one resume." } });
+  }
 
   const invite = createInvite();
 
@@ -687,6 +696,9 @@ export const withoutBackground = (view) => {
   delete plain.emergencyContact;
   delete plain.previousEmployment;
   delete plain.backgroundData;
+  // Their files too: certificates, certifications, experience letters and
+  // the resume.
+  if (Array.isArray(plain.documents)) plain.documents = plain.documents.filter((d) => !PRIVATE_DOCUMENT_TYPES.includes(d?.documentType));
   return plain;
 };
 

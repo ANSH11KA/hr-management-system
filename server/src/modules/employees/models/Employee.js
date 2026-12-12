@@ -72,7 +72,8 @@ const employmentSchema = new mongoose.Schema(
 // Educational qualifications. qualification is the course or degree name.
 // level, marksType, rollNumber and certificate come with the education
 // section (shared/validation/employeeBackground.js); older entries have
-// none of them.
+// none of them. stream: Intermediate only; fromYear: Post Doctorate only
+// (passingYear is then the to year).
 const educationSchema = new mongoose.Schema(
   {
     level: { type: String, trim: true, default: "" },
@@ -95,6 +96,8 @@ const educationSchema = new mongoose.Schema(
       max: 2100,
     },
     marks: { type: String, trim: true, default: "" },
+    stream: { type: String, trim: true, default: "" },
+    fromYear: { type: Number, min: 1950, max: 2100 },
   },
   { _id: true }
 );
@@ -123,9 +126,11 @@ const documentSchema = new mongoose.Schema(
         "Photograph",
         "Relieving Letter",
         "Payslip",
-        // Linked from an education entry / a previous employer.
+        // Linked from an education entry / a previous employer / a
+        // certification.
         "Qualification Certificate",
         "Experience Letter",
+        "Certification",
         "Other",
       ],
       default: "Other",

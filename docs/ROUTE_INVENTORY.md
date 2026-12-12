@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 336 | 6 | 14 | 316 | 284 |
+| 341 | 6 | 17 | 318 | 284 |
 
 Client calls with no matching route: 0.
 
@@ -142,6 +142,11 @@ Client calls with no matching route: 0.
 | GET | `/employees/manager-options` | any of `employee.create`, `employee.update`, `organization.transfer.manage` |  | yes |
 | GET | `/employees/me/background` | Any signed-in user | employee profile | yes |
 | PUT | `/employees/me/emergency-contacts` | Any signed-in user | employee profile | yes |
+| GET | `/employees/me/resume` | Any signed-in user | employee profile | - |
+| PUT | `/employees/me/resume` | Any signed-in user | employee profile, upload | - |
+| DELETE | `/employees/me/resume` | Any signed-in user | employee profile | - |
+| PUT | `/employees/:id/resume` | `employee.update` | upload | - |
+| DELETE | `/employees/:id/resume` | `employee.update` |  | - |
 | GET | `/employees/:id/background` | `employee.profile.read` |  | yes |
 | PUT | `/employees/:id/background` | `employee.update` |  | yes |
 | POST | `/employees/:id/background/documents` | `employee.update` | upload | yes |

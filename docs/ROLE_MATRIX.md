@@ -58,7 +58,7 @@ reaching only the public routes.
 | /dashboard | 5 | 5 | 4 | 5 | 5 | 5 | 0 |
 | /dscs | 4 | 4 | 0 | 4 | 4 | 4 | 0 |
 | /employee-drafts | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
-| /employees | 21 | 21 | 19 | 9 | 6 | 6 | 0 |
+| /employees | 26 | 26 | 21 | 12 | 9 | 9 | 0 |
 | /help-requests | 9 | 9 | 4 | 9 | 7 | 7 | 0 |
 | /holidays | 6 | 6 | 4 | 3 | 3 | 3 | 0 |
 | /leave-balances | 4 | 4 | 3 | 3 | 1 | 1 | 0 |
@@ -89,6 +89,9 @@ for team views, a profile or `leave.org.read`.
 
 - `GET /employees/me/background`
 - `PUT /employees/me/emergency-contacts`
+- `GET /employees/me/resume`
+- `PUT /employees/me/resume`
+- `DELETE /employees/me/resume`
 - `POST /attendance/check-in`
 - `POST /attendance/check-out`
 - `GET /attendance/me`
@@ -252,6 +255,11 @@ for team views, a profile or `leave.org.read`.
 | GET | `/employees/manager-options` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/employees/me/background` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
 | PUT | `/employees/me/emergency-contacts` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| GET | `/employees/me/resume` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| PUT | `/employees/me/resume` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| DELETE | `/employees/me/resume` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| PUT | `/employees/:id/resume` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| DELETE | `/employees/:id/resume` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/employees/:id/background` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | PUT | `/employees/:id/background` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | POST | `/employees/:id/background/documents` | ✓ | ✓ | 403 | 403 | 403 | 401 |

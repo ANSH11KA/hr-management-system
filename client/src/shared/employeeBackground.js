@@ -1,6 +1,7 @@
-// Education, emergency contacts, previous employment and references: the
-// lists, the empty entries, the checks and what is stored. Shared by the
-// server and the client.
+// Education (by level, shown as tabs), certifications, emergency
+// contacts, previous employment and references: the lists, the empty
+// entries, the checks and what is stored. Shared by the server and the
+// client. (The resume is a document of its own, not part of this.)
 //
 // The canonical file is server/src/shared/validation/employeeBackground.js;
 // the client has an identical copy at client/src/shared/employeeBackground.js
@@ -21,7 +22,12 @@
 // normaliseBackground(background) -> what is stored: trimmed, phones as 10
 // digits, emails in lower case, years and marks as numbers, wholly empty
 // entries left out, previous employment and references emptied for a
-// fresher.
+// fresher, education emptied when it is marked not applicable.
+//
+// Education levels: the stored values are QUALIFICATION_LEVELS (records
+// saved before keep working); EDUCATION_TABS gives each its tab, its name
+// on screen ("High School" for "Secondary Education", "Intermediate" for
+// "Higher Education") and its fields (EDUCATION_FIELDS).
 
 import { RULES, checkAs, isRealDate } from "./fieldRules.js";
 
@@ -47,6 +53,49 @@ export const MIN_AGE_AT_PASSING = Object.freeze({
   "Post Doctorate": 24,
 });
 
+// The education tabs, in order: key, the stored level, the name on screen.
+export const EDUCATION_TABS = Object.freeze([
+  { key: "highSchool", level: "Secondary Education", label: "High School" },
+  { key: "intermediate", level: "Higher Education", label: "Intermediate" },
+  { key: "vocational", level: "Vocational Education", label: "Vocational" },
+  { key: "graduate", level: "Graduate", label: "Graduate" },
+  { key: "postGraduate", level: "Post Graduate", label: "Post Graduate" },
+  { key: "doctorate", level: "Doctorate", label: "Doctorate" },
+  { key: "postDoctorate", level: "Post Doctorate", label: "Post Doctorate" },
+]);
+export const levelLabel = (level) => EDUCATION_TABS.find((t) => t.level === level)?.label || String(level || "");
+
+export const STREAMS = Object.freeze(["Science", "Commerce", "Arts", "Other"]);
+
+// The fields of each level, in order: [key, label, required]. A level not
+// in the list (a record saved before, or a bad value) gets GENERIC_FIELDS.
+const MARKS = [["marksType", "Marks as", false], ["marks", "Marks", false]];
+export const EDUCATION_FIELDS = Object.freeze({
+  "Secondary Education": [["boardOrUniversity", "Board", false], ["institution", "School", true], ["passingYear", "Year of passing", true], ...MARKS, ["rollNumber", "Roll number", false]],
+  "Higher Education": [["stream", "Stream", false], ["boardOrUniversity", "Board", false], ["institution", "School or college", true], ["passingYear", "Year of passing", true], ...MARKS, ["rollNumber", "Roll number", false]],
+  "Vocational Education": [["course", "Trade or course", true], ["institution", "Institute", true], ["passingYear", "Year", true]],
+  Graduate: [["course", "Degree", true], ["specialization", "Specialisation", false], ["institution", "College", true], ["boardOrUniversity", "University", false], ["passingYear", "Year of passing", true], ...MARKS, ["rollNumber", "Roll or registration number", false]],
+  "Post Graduate": [["course", "Degree", true], ["specialization", "Specialisation", false], ["institution", "College", true], ["boardOrUniversity", "University", false], ["passingYear", "Year of passing", true], ...MARKS, ["rollNumber", "Roll or registration number", false]],
+  Doctorate: [["course", "Subject or thesis title", true], ["boardOrUniversity", "University", true], ["passingYear", "Year", true]],
+  "Post Doctorate": [["course", "Research area", true], ["institution", "Institution", true], ["fromYear", "From year", true], ["passingYear", "To year", false]],
+});
+export const GENERIC_FIELDS = Object.freeze([["course", "Course or degree", true], ["specialization", "Specialisation", false], ["institution", "Institution", true], ["boardOrUniversity", "Board or university", false], ["passingYear", "Year of passing", true], ...MARKS, ["rollNumber", "Roll or registration number", false]]);
+export const fieldsForLevel = (level) => EDUCATION_FIELDS[level] || GENERIC_FIELDS;
+
+// A level for an entry saved without one, from its course text ("10th",
+// "B.Tech"); "" when unsure (the entry then waits on its own tab until HR
+// chooses).
+const LEVEL_GUESSES = [
+  ["Post Doctorate", /post[\s-]?doc/i],
+  ["Doctorate", /\b(ph\.?\s?d|doctor(ate)? of philosophy|d\.?phil)\b/i],
+  ["Post Graduate", /\b(m\.?\s?(tech|e|sc|a|com|ba|ca|s|d|phil)|master'?s?|mba|mca|post[\s-]?graduat\w*|pg\b)/i],
+  ["Graduate", /\b(b\.?\s?(tech|e|sc|a|com|ba|ca|ed|arch|pharm)|bachelor'?s?|graduat\w*|mbbs|llb)\b/i],
+  ["Vocational Education", /\b(iti|diploma|polytechnic|vocational|trade)\b/i],
+  ["Higher Education", /\b(12(th)?|xii|intermediate|higher secondary|hsc|senior secondary|plus two)\b/i],
+  ["Secondary Education", /\b(10(th)?|x|matric\w*|high school|ssc|secondary)\b/i],
+];
+export const guessLevel = (course) => LEVEL_GUESSES.find(([, rx]) => rx.test(String(course || "")))?.[0] || "";
+
 export const RELATIONS = Object.freeze(["Father", "Mother", "Spouse", "Brother", "Sister", "Son", "Daughter", "Guardian", "Friend", "Other"]);
 
 export const MARKS_TYPES = Object.freeze([
@@ -55,7 +104,10 @@ export const MARKS_TYPES = Object.freeze([
 ]);
 
 export const LIMITS = Object.freeze({
-  qualifications: 10,
+  qualifications: 20,
+  certifications: 20,
+  certificateName: 120,
+  certificateNumber: 40,
   employers: 15,
   emergencyContacts: 2,
   references: 2,
@@ -76,13 +128,18 @@ export const emptyQualification = () => ({
   marksType: "percentage",
   marks: "",
   rollNumber: "",
+  stream: "",
+  fromYear: "",
   certificate: null,
 });
+export const emptyCertification = () => ({ name: "", issuedBy: "", issueDate: "", validUntil: "", number: "", file: null });
 export const emptyContact = () => ({ name: "", relation: "", relationOther: "", phone: "", email: "", address: "" });
 export const emptyEmployer = () => ({ company: "", designation: "", fromDate: "", toDate: "", reasonForLeaving: "", experienceLetter: null });
 export const emptyReference = () => ({ name: "", company: "", designation: "", phone: "", email: "" });
 export const emptyBackground = () => ({
+  educationNotApplicable: false,
   education: [],
+  certifications: [],
   emergencyContacts: [emptyContact(), emptyContact()],
   isFresher: false,
   employmentHistory: [],
@@ -145,7 +202,9 @@ const lengthError = (value, max, label) => (text(value).length > max ? `${label}
 
 const blankContact = (c = {}) => !["name", "relation", "relationOther", "phone", "email", "address"].some((k) => has(c[k]));
 const blankReference = (r = {}) => !["name", "company", "designation", "phone", "email"].some((k) => has(r[k]));
-const blankQualification = (q = {}) => !["level", "course", "specialization", "institution", "boardOrUniversity", "passingYear", "marks", "rollNumber"].some((k) => has(q[k])) && !q.certificate;
+// The level alone (a tab's new entry) doesn't make an entry.
+const blankQualification = (q = {}) => !["course", "specialization", "institution", "boardOrUniversity", "passingYear", "marks", "rollNumber", "stream", "fromYear"].some((k) => has(q[k])) && !q.certificate;
+const blankCertification = (c = {}) => !["name", "issuedBy", "issueDate", "validUntil", "number"].some((k) => has(c[k])) && !c.file;
 const blankEmployer = (e = {}) => !["company", "designation", "fromDate", "toDate", "reasonForLeaving"].some((k) => has(e[k])) && !e.experienceLetter;
 
 export const checkBackground = (background = {}, ctx = {}) => {
@@ -158,24 +217,54 @@ export const checkBackground = (background = {}, ctx = {}) => {
     if (!has(value)) set(path, `${label} is required.`);
   };
 
-  if (parts.includes("education")) {
+  if (parts.includes("education") && background.educationNotApplicable !== true) {
     const items = list(background.education);
     if (items.length > LIMITS.qualifications) set("education", `At most ${LIMITS.qualifications} qualifications.`);
     items.forEach((q = {}, i) => {
       if (blankQualification(q)) return;
       const p = `education.${i}`;
       if (!QUALIFICATION_LEVELS.includes(q.level)) set(`${p}.level`, "Choose the level.");
-      required(`${p}.course`, q.course, "Course or degree");
-      set(`${p}.course`, checkAs("orgName", text(q.course), "Course") || lengthError(q.course, LIMITS.course, "Course"));
-      set(`${p}.specialization`, checkAs("orgName", text(q.specialization), "Specialisation") || lengthError(q.specialization, LIMITS.specialization, "Specialisation"));
-      required(`${p}.institution`, q.institution, "Institution");
-      set(`${p}.institution`, checkAs("orgName", text(q.institution), "Institution"));
-      set(`${p}.boardOrUniversity`, checkAs("orgName", text(q.boardOrUniversity), "Board or university"));
-      required(`${p}.passingYear`, q.passingYear, "Year of passing");
-      set(`${p}.passingYear`, passingYearError(q.passingYear, { level: q.level, today, dob }));
-      if (has(q.marks) && !MARKS_TYPES.some((t) => t.value === q.marksType)) set(`${p}.marksType`, "Choose percentage or CGPA.");
-      set(`${p}.marks`, marksError(q.marks, q.marksType));
-      set(`${p}.rollNumber`, checkAs("docNumber", text(q.rollNumber), "Roll number") || lengthError(q.rollNumber, LIMITS.rollNumber, "Roll number"));
+      const fields = fieldsForLevel(q.level);
+      const shown = new Set(fields.map(([key]) => key));
+      for (const [key, label, isRequired] of fields) if (isRequired) required(`${p}.${key}`, q[key], label);
+      const labelOf = (key, fallback) => fields.find(([k]) => k === key)?.[1] || fallback;
+      if (shown.has("course")) set(`${p}.course`, checkAs("orgName", text(q.course), labelOf("course", "Course")) || lengthError(q.course, LIMITS.course, labelOf("course", "Course")));
+      if (shown.has("specialization")) set(`${p}.specialization`, checkAs("orgName", text(q.specialization), "Specialisation") || lengthError(q.specialization, LIMITS.specialization, "Specialisation"));
+      if (shown.has("institution")) set(`${p}.institution`, checkAs("orgName", text(q.institution), labelOf("institution", "Institution")));
+      if (shown.has("boardOrUniversity")) set(`${p}.boardOrUniversity`, checkAs("orgName", text(q.boardOrUniversity), labelOf("boardOrUniversity", "Board or university")));
+      if (shown.has("stream") && has(q.stream) && !STREAMS.includes(q.stream)) set(`${p}.stream`, "Choose the stream.");
+      if (shown.has("fromYear")) set(`${p}.fromYear`, passingYearError(q.fromYear, { level: q.level, today, dob }).replace("Year of passing", "From year"));
+      set(`${p}.passingYear`, passingYearError(q.passingYear, { level: q.level, today, dob }).replace("Year of passing", labelOf("passingYear", "Year of passing")));
+      if (shown.has("fromYear") && /^\d{4}$/.test(text(q.fromYear)) && /^\d{4}$/.test(text(q.passingYear)) && Number(text(q.passingYear)) < Number(text(q.fromYear))) set(`${p}.passingYear`, "To year can't be before the from year.");
+      if (shown.has("marks")) {
+        if (has(q.marks) && !MARKS_TYPES.some((t) => t.value === q.marksType)) set(`${p}.marksType`, "Choose percentage or CGPA.");
+        set(`${p}.marks`, marksError(q.marks, q.marksType));
+      }
+      if (shown.has("rollNumber")) set(`${p}.rollNumber`, checkAs("docNumber", text(q.rollNumber), "Roll number") || lengthError(q.rollNumber, LIMITS.rollNumber, "Roll number"));
+    });
+  }
+
+  if (parts.includes("education")) {
+    const certs = list(background.certifications);
+    if (certs.length > LIMITS.certifications) set("certifications", `At most ${LIMITS.certifications} certifications.`);
+    certs.forEach((c = {}, i) => {
+      if (blankCertification(c)) return;
+      const p = `certifications.${i}`;
+      required(`${p}.name`, c.name, "Certificate name");
+      set(`${p}.name`, checkAs("orgName", text(c.name), "Certificate name") || lengthError(c.name, LIMITS.certificateName, "Certificate name"));
+      required(`${p}.issuedBy`, c.issuedBy, "Issued by");
+      set(`${p}.issuedBy`, checkAs("orgName", text(c.issuedBy), "Issued by") || lengthError(c.issuedBy, LIMITS.certificateName, "Issued by"));
+      required(`${p}.issueDate`, c.issueDate, "Issue date");
+      if (has(c.issueDate)) {
+        if (!isRealDate(text(c.issueDate))) set(`${p}.issueDate`, "Enter a valid date.");
+        else if (today && text(c.issueDate) > today) set(`${p}.issueDate`, "Issue date can't be in the future.");
+        else if (text(c.issueDate) < "1950-01-01") set(`${p}.issueDate`, "Check the date: before 1950.");
+      }
+      if (has(c.validUntil)) {
+        if (!isRealDate(text(c.validUntil))) set(`${p}.validUntil`, "Enter a valid date.");
+        else if (isRealDate(text(c.issueDate)) && text(c.validUntil) < text(c.issueDate)) set(`${p}.validUntil`, "Valid until can't be before the issue date.");
+      }
+      set(`${p}.number`, checkAs("docNumber", text(c.number), "Certificate number") || lengthError(c.number, LIMITS.certificateNumber, "Certificate number"));
     });
   }
 
@@ -245,14 +334,22 @@ export const checkBackground = (background = {}, ctx = {}) => {
 
 const docId = (value) => (value && /^[a-f0-9]{24}$/i.test(String(value)) ? String(value) : null);
 
+const yearOrNull = (value) => (/^\d{4}$/.test(text(value)) ? Number(text(value)) : null);
+
 export const normaliseBackground = (background = {}) => {
   const isFresher = background.isFresher === true;
+  const educationNotApplicable = background.educationNotApplicable === true;
   return {
-    education: list(background.education)
+    educationNotApplicable,
+    education: (educationNotApplicable ? [] : list(background.education))
       .filter((q) => !blankQualification(q))
       .map((q) => ({
         level: text(q.level),
-        course: text(q.course),
+        // High School and Intermediate have no course field: the level's
+        // name is kept as the course.
+        course: text(q.course) || (fieldsForLevel(q.level).some(([k]) => k === "course") ? "" : levelLabel(q.level)),
+        stream: q.level === "Higher Education" && STREAMS.includes(text(q.stream)) ? text(q.stream) : "",
+        fromYear: q.level === "Post Doctorate" ? yearOrNull(q.fromYear) : null,
         specialization: text(q.specialization),
         institution: text(q.institution),
         boardOrUniversity: text(q.boardOrUniversity),
@@ -261,6 +358,16 @@ export const normaliseBackground = (background = {}) => {
         marks: has(q.marks) ? Number(text(q.marks)) : null,
         rollNumber: text(q.rollNumber).toUpperCase(),
         certificate: docId(q.certificate),
+      })),
+    certifications: list(background.certifications)
+      .filter((c) => !blankCertification(c))
+      .map((c) => ({
+        name: text(c.name),
+        issuedBy: text(c.issuedBy),
+        issueDate: text(c.issueDate),
+        validUntil: text(c.validUntil),
+        number: text(c.number).toUpperCase(),
+        file: docId(c.file),
       })),
     emergencyContacts: list(background.emergencyContacts)
       .slice(0, LIMITS.emergencyContacts)
@@ -295,12 +402,27 @@ export const normaliseBackground = (background = {}) => {
   };
 };
 
+// Entries per education tab: { [level]: [{ entry, index }] } with the
+// index into background.education; entries without a known level under "".
+export const educationByLevel = (education = []) => {
+  const out = Object.fromEntries([...QUALIFICATION_LEVELS, ""].map((level) => [level, []]));
+  list(education).forEach((entry, index) => {
+    const level = QUALIFICATION_LEVELS.includes(entry?.level) ? entry.level : "";
+    out[level].push({ entry, index });
+  });
+  return out;
+};
+
 // A stored background back into form entries (two contact and reference
 // slots always shown).
 export const backgroundToForm = (stored = {}) => {
   const pad = (items, empty, n) => [...items, ...Array.from({ length: Math.max(0, n - items.length) }, empty)].slice(0, n);
   return {
-    education: list(stored.education).map((q) => ({ ...emptyQualification(), ...q, passingYear: q.passingYear ?? "", marks: q.marks ?? "", marksType: q.marksType || "percentage" })),
+    educationNotApplicable: stored.educationNotApplicable === true,
+    // An entry saved without a level gets one from its course when that is
+    // clear; otherwise it keeps "" and waits for HR to choose.
+    education: list(stored.education).map((q) => ({ ...emptyQualification(), ...q, level: q.level || guessLevel(q.course), passingYear: q.passingYear ?? "", fromYear: q.fromYear ?? "", stream: q.stream || "", marks: q.marks ?? "", marksType: q.marksType || "percentage" })),
+    certifications: list(stored.certifications).map((c) => ({ ...emptyCertification(), ...c })),
     emergencyContacts: pad(list(stored.emergencyContacts).map((c) => ({ ...emptyContact(), ...c })), emptyContact, 2),
     isFresher: stored.isFresher === true,
     employmentHistory: list(stored.employmentHistory).map((e) => ({ ...emptyEmployer(), ...e })),
