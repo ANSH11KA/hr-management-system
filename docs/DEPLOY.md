@@ -24,7 +24,10 @@ anything on production.
 (or wherever `integration` is checked out, with `.env.production.local`)
 as `npm run prod -- src/scripts/<script>.js ...`. It prints the database
 name and asks you to type it: type `hrms`. Always `--dry-run` first, read
-the counts, then the same command without `--dry-run`.
+the counts, then the same command without `--dry-run`. Before the prompt it
+also prints the branch and whether it is `origin/main`; on a WARNING
+("this is NOT origin/main" or local changes), check out `main` and pull
+first unless you mean to run that code.
 
 ## Before the deploy
 
