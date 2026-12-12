@@ -69,6 +69,9 @@ export const usageSummary = (usedBytes, budgetBytes) => ({
   text: `${formatSize(usedBytes)} of ${formatSize(budgetBytes)} used`,
 });
 
+const REMEDY = "Nothing was uploaded. Ask HR to remove files that are no longer needed, or to raise the storage limit.";
+// Full: nothing more fits. Otherwise: this file doesn't fit in what is left.
 export const storageFullMessage = (usedBytes, budgetBytes) =>
-  `File storage is full (${formatSize(usedBytes)} of ${formatSize(budgetBytes)} used). ` +
-  "Nothing was uploaded. Ask HR to remove files that are no longer needed, or to raise the storage limit.";
+  usedBytes >= budgetBytes
+    ? `File storage is full (${formatSize(usedBytes)} of ${formatSize(budgetBytes)} used). ${REMEDY}`
+    : `There isn't enough file storage left for this file (${formatSize(usedBytes)} of ${formatSize(budgetBytes)} used). ${REMEDY}`;

@@ -65,6 +65,7 @@ describe("storage settings", () => {
     assert.equal(summary.level, "warn");
     assert.equal(summary.text, "175 MB of 250 MB used");
     assert.match(storageFullMessage(250 * MB, 250 * MB), /File storage is full \(250 MB of 250 MB used\)\. Nothing was uploaded\./);
+    assert.match(storageFullMessage(248 * MB, 250 * MB), /There isn't enough file storage left for this file \(248 MB of 250 MB used\)\. Nothing was uploaded\./);
   });
 });
 
@@ -151,6 +152,7 @@ describe("upload engine", () => {
     setFileStoreForTests(store);
     const { error } = await handle(createUploadStorage({ area: "policies" }), { content: [Buffer.alloc(30), Buffer.alloc(30)] });
     assert.equal(error.statusCode, 413);
+    assert.match(error.message, /isn't enough file storage left/);
     assert.deepEqual([...store.files.keys()], ["policies/old.pdf"]);
   });
 

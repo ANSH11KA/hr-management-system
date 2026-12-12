@@ -3284,7 +3284,7 @@ export default function Employees() {
 
                         <h4 className="font-semibold text-slate-800">Employee profile picture</h4>
 
-                        <p className="mt-1 text-xs text-slate-500">JPG, PNG or WEBP. Maximum 5 MB.</p>
+                        <p className="mt-1 text-xs text-slate-500">JPG, PNG or WEBP. Made smaller (512 px) before upload.</p>
 
                         <label className="mt-4 cursor-pointer rounded-xl border border-indigo-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-600 hover:bg-indigo-50">
                           <span className="inline-flex items-center gap-2">
