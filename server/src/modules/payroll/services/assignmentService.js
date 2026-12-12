@@ -205,11 +205,20 @@ export const assignmentOn = async (employeeId, date, session = null) =>
     .session(session)
     .lean();
 
+// Active (or probation) employees with no company: they are on no
+// company's salary list or pay run. Counts only. company: null also
+// matches a missing field.
+export const ACTIVE_STATUSES = Object.freeze(["active", "probation"]);
+export const activeWithoutCompanyFilter = () => ({ company: null, employmentStatus: { $in: [...ACTIVE_STATUSES] } });
+export const countActiveWithoutCompany = () => Employee.countDocuments(activeWithoutCompanyFilter());
+
 // GET /payroll/assignments?companyId= : each active employee with their
-// current salary or none. Salary pages only (salary.read).
+// current salary or none, and how many active employees have no company
+// (withoutCompany; the page says why it is empty). Salary pages only
+// (salary.read).
 export const salaryRoster = async (companyId) => {
   objectId(companyId, { label: "Company", required: true });
-  const employees = await Employee.find({ company: companyId, employmentStatus: { $in: ["active", "probation"] } })
+  const employees = await Employee.find({ company: companyId, employmentStatus: { $in: [...ACTIVE_STATUSES] } })
     .select("employeeId personal.firstName personal.lastName user designation department joiningDate")
     .populate("user", "name")
     .sort({ employeeId: 1 })
@@ -219,9 +228,11 @@ export const salaryRoster = async (companyId) => {
   const proposals = await SalaryProposal.find({ employee: { $in: employees.map((e) => e._id) }, status: "pending" }).select("employee").lean();
   const pending = new Set(proposals.map((p) => String(p.employee)));
   const { mode } = await settingsForCompany(companyId);
+  const withoutCompany = await countActiveWithoutCompany();
   return {
     // The company's payroll mode: simple mode enters a monthly salary.
     mode,
+    withoutCompany,
     rows: employees.map((employee) => {
       const own = assignments.filter((a) => String(a.employee) === String(employee._id));
       const current = own.find((a) => a.effectiveFrom <= today && (!a.effectiveTo || a.effectiveTo >= today)) || null;
