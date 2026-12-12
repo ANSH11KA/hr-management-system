@@ -32,6 +32,8 @@ import UserAccessPage from "./modules/access/UserAccessPage";
 import AccessAuditPage from "./modules/access/AccessAuditPage";
 import Announcements from "./pages/Announcements";
 import MyAnnouncements from "./pages/MyAnnouncements";
+import Awards from "./pages/Awards";
+import Celebrations from "./pages/Celebrations";
 import Policies from "./pages/Policies";
 import ManagerPerformance from "./pages/ManagerPerformance";
 import EmployeePerformance from "./pages/EmployeePerformance";
@@ -83,6 +85,8 @@ export default function App() {
               <Route path="/holidays" element={<Holidays />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/profile" element={<Profile />} />
+              {/* Celebrations: everyone signed in */}
+              <Route path="/celebrations" element={<Celebrations />} />
               <Route path="/change-password" element={<ChangePassword />} />
               <Route element={<ProtectedRoute permission="dsc.own.manage" />}>
                 <Route path="/my-dscs" element={<MyDscs />} />
@@ -115,6 +119,10 @@ export default function App() {
               </Route>
               <Route element={<ProtectedRoute permission="announcement.read" />}>
                 <Route path="/my-announcements" element={<MyAnnouncements />} />
+              </Route>
+              {/* Awards: give, change, withdraw (award.manage); everyone sees them on the dashboard */}
+              <Route element={<ProtectedRoute permission="award.manage" />}>
+                <Route path="/awards" element={<Awards />} />
               </Route>
               {/* Policies: HR manages (policy.manage); everyone reads the ones meant for them (policy.read) */}
               <Route element={<ProtectedRoute permission="policy.manage" />}>

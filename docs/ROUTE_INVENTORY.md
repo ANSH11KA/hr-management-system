@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 317 | 6 | 5 | 306 | 264 |
+| 330 | 6 | 12 | 312 | 277 |
 
 Client calls with no matching route: 0.
 
@@ -76,6 +76,29 @@ Client calls with no matching route: 0.
 | POST | `/auth/password-reset/request` | Public |  | yes |
 | POST | `/auth/password-reset/confirm` | Public |  | yes |
 | POST | `/auth/change-password` | Any signed-in user |  | yes |
+
+## /awards
+
+| Method | Path | Access | Also | Client |
+|---|---|---|---|---|
+| GET | `/awards/current` | Any signed-in user |  | yes |
+| GET | `/awards/employee/:employeeId` | Any signed-in user |  | yes |
+| GET | `/awards/past` | Any signed-in user |  | yes |
+| GET | `/awards` | `award.manage` |  | yes |
+| GET | `/awards/employees` | `award.manage` |  | yes |
+| POST | `/awards` | `award.manage` |  | yes |
+| PUT | `/awards/:id` | `award.manage` |  | yes |
+| POST | `/awards/:id/withdraw` | `award.manage` |  | yes |
+| GET | `/awards/:id/history` | `award.manage` |  | yes |
+
+## /celebrations
+
+| Method | Path | Access | Also | Client |
+|---|---|---|---|---|
+| GET | `/celebrations` | Any signed-in user |  | yes |
+| PUT | `/celebrations/me` | Any signed-in user | employee profile | yes |
+| GET | `/celebrations/photo/:employeeId` | Any signed-in user |  | yes |
+| POST | `/celebrations/wishes` | Any signed-in user |  | yes |
 
 ## /dashboard
 

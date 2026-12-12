@@ -1,12 +1,27 @@
 // Home dashboard (docs/HOME_DASHBOARD.md): API calls and formatting.
 import api from "../../api";
+import { withCelebrations } from "./calendarUtils";
+
+// A month's birthdays and work anniversaries (GET /celebrations); [] when
+// they can't be loaded, so the calendar still shows the rest.
+const monthEnd = (month) => {
+  const [y, m] = month.split("-").map(Number);
+  return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+};
+export const monthCelebrations = (month) =>
+  api
+    .get("/celebrations", { params: { from: `${month}-01`, to: monthEnd(month) } })
+    .then((r) => r.data.items || [])
+    .catch(() => []);
+
+const withMonthCelebrations = (month) => (calendar) => monthCelebrations(month).then((items) => withCelebrations(calendar, items));
 
 export const homeApi = {
   overview: (date) => api.get("/dashboard/overview", { params: date ? { date } : {} }).then((r) => r.data),
   calendar: (month, company) =>
-    api.get("/dashboard/calendar", { params: { month, ...(company ? { company } : {}) } }).then((r) => r.data),
+    api.get("/dashboard/calendar", { params: { month, ...(company ? { company } : {}) } }).then((r) => r.data).then(withMonthCelebrations(month)),
   // Employee version: the signed-in employee's own month.
-  me: (month) => api.get("/dashboard/me", { params: { month } }).then((r) => r.data),
+  me: (month) => api.get("/dashboard/me", { params: { month } }).then((r) => r.data).then(withMonthCelebrations(month)),
 };
 
 // Who gets the organisation / team dashboard (same rule as the server).

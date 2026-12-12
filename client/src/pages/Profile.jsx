@@ -9,6 +9,7 @@ import EmployeeHistory from "../components/employees/EmployeeHistory";
 import TeamHistory from "../components/employees/TeamHistory";
 import NotificationSettings from "../components/notifications/NotificationSettings";
 import ReminderJobs from "../components/notifications/ReminderJobs";
+import ProfileCelebrations from "../components/celebrations/ProfileCelebrations";
 
 const Item = ({ icon: Icon, label, value }) => (
   <div className="flex items-start gap-3 rounded-xl border border-slate-100 p-4">
@@ -86,6 +87,8 @@ export default function Profile() {
           <p className="mt-6 text-sm text-slate-500">To change employment details, please contact HR.</p>
         </div>
       </div>
+
+      <ProfileCelebrations employeeId={employee._id} />
 
       <section className="card space-y-3 p-6">
         <h2 className="text-base font-semibold text-slate-900">My history</h2>

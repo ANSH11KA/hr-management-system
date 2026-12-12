@@ -27,7 +27,8 @@ import { SectionHeader } from "../components/dashboard/SectionHeader";
 import { ListCard } from "../components/dashboard/ListCard";
 import { ErrorState } from "../components/dashboard/ErrorState";
 import { CalendarPanel } from "../components/dashboard/CalendarPanel";
-import { PeopleCards } from "../components/dashboard/PeopleCards";
+import CelebrationsCard from "../components/celebrations/CelebrationsCard";
+import RecognitionCard from "../components/celebrations/RecognitionCard";
 import { adminStats, managerStats } from "../components/dashboard/statConfig";
 import { leaveRow, reportRow } from "../components/dashboard/ListRows";
 import WorkDashboard from "../components/dashboard/WorkDashboard";
@@ -149,6 +150,12 @@ export default function Dashboard() {
         without them. */}
     {showHome && <HomeOverview dashboard={d} work={work.data} workError={work.error} />}
     {showMine && <EmployeeHome work={work.data} workError={work.error} />}
+    {/* Celebrations and awards, for everyone signed in (they replace the
+        old People cards, whose data the server never sent). */}
+    <div className="grid gap-3 lg:grid-cols-2">
+      <CelebrationsCard />
+      <RecognitionCard />
+    </div>
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
       {!showHome && !showMine && (
         <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
@@ -221,11 +228,6 @@ export default function Dashboard() {
 
         <section className={`grid gap-4 ${charts.length > 1 ? "xl:grid-cols-2" : ""}`}>
           {charts.map(c => <TrendChart key={c.title} labels={t.dates || []} {...c} />)}
-        </section>
-
-        <section>
-          <SectionHeader title="People" subtitle="Birthdays, anniversaries, new joinees and top performers." />
-          <PeopleCards d={d} />
         </section>
 
         <div className="grid gap-4 xl:grid-cols-2">

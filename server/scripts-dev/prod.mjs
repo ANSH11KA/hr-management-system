@@ -3,7 +3,9 @@
 //   npm run prod -- src/scripts/x.js ...   a script on production
 //
 // Reads server/.env.production.local, prints the database name (never the
-// connection string) and asks you to type that name. Only then starts the
+// connection string) and which code this is (branch, and whether it is
+// origin/main, with a warning when not: gitState.mjs), then asks you to
+// type the database name. Only then starts the
 // command, with HRMS_TARGET=production and HRMS_PROD_CONFIRMED=<name>;
 // config/loadEnv.js refuses production without them.
 import { spawn } from "node:child_process";
@@ -16,6 +18,7 @@ import dotenv from "dotenv";
 import { PROD_FILE } from "../src/config/envTarget.js";
 import { dbNameFromUri } from "../src/config/dbGuard.js";
 import { resolveCommand } from "./resolveCommand.mjs";
+import { describeGitState, readGitState } from "./gitState.mjs";
 
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const [command, ...args] = process.argv.slice(2);
@@ -47,6 +50,9 @@ console.log("");
 console.log("  PRODUCTION");
 console.log(`  Database: ${dbName}`);
 console.log(`  Command:  ${[command, ...args].join(" ")}`);
+const code = describeGitState(readGitState(serverDir));
+for (const line of code.lines) console.log(`  ${line}`);
+if (!code.ok) console.log("  Type the database name only if you mean to run this code on production.");
 console.log("");
 
 if (!process.stdin.isTTY) {

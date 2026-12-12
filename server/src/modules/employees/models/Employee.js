@@ -159,6 +159,9 @@ const employeeSchema = new mongoose.Schema(
       middleName: { type: String, trim: true, default: "" },
       lastName: { type: String, trim: true, default: "" },
       dateOfBirth: { type: Date, default: null },
+      // The person's own choice (Profile): leave their birthday out of the
+      // Celebrations card and the calendar for everyone else.
+      hideBirthday: { type: Boolean, default: false },
       gender: { type: String, default: "" },
       nationality: { type: String, default: "Indian" },
       bloodGroup: { type: String, default: "" },
