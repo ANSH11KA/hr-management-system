@@ -93,3 +93,18 @@ export const annualFromMonthly = (monthly) => {
   const value = Number(text);
   return value > 0 ? Math.round(value * 12 * 100) / 100 : null;
 };
+
+// Payroll > Salaries with nobody to list: say why. Counts only.
+// rows: the company's active employees; withoutCompany: active employees
+// with no company (undefined from an older API: no extra line).
+export const SET_COMPANY_HINT = "Set the company on each employee's record: Employees, Employee Transfers, Correct a mistake.";
+export const salariesEmptyText = ({ rows = 0, searching = false, withoutCompany } = {}) => {
+  if (rows > 0 && searching) return { title: "No employee matches the search.", lines: [] };
+  const lines = ["This company has no active employees."];
+  const n = Number(withoutCompany) || 0;
+  if (n > 0) {
+    lines.push(`${n} active employee${n === 1 ? " has" : "s have"} no company at all, so ${n === 1 ? "it is" : "they are"} on no company's salary list.`);
+    lines.push(SET_COMPANY_HINT);
+  }
+  return { title: "No employees.", lines };
+};

@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { SIMPLE_MODE_NOTE, annualFromMonthly, isSimpleRun, settingChangeText } from "./payrollFormat.js";
+import { SET_COMPANY_HINT, SIMPLE_MODE_NOTE, annualFromMonthly, isSimpleRun, salariesEmptyText, settingChangeText } from "./payrollFormat.js";
 
 describe("simple payroll", () => {
   test("a monthly salary is saved as exactly 12 times that", () => {
@@ -36,5 +36,22 @@ describe("simple payroll", () => {
       const source = fs.readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
       assert.doesNotMatch(source, /window\.(confirm|prompt|alert)\(/, file);
     }
+  });
+});
+
+describe("an empty Salaries list says why", () => {
+  test("no active employees, and how many have no company, with what to do", () => {
+    const three = salariesEmptyText({ rows: 0, withoutCompany: 3 });
+    assert.equal(three.title, "No employees.");
+    assert.deepEqual(three.lines, ["This company has no active employees.", "3 active employees have no company at all, so they are on no company's salary list.", SET_COMPANY_HINT]);
+    assert.match(SET_COMPANY_HINT, /Employee Transfers, Correct a mistake/);
+    assert.equal(salariesEmptyText({ rows: 0, withoutCompany: 1 }).lines[1], "1 active employee has no company at all, so it is on no company's salary list.");
+  });
+  test("everyone has a company, or an older API without the count: no extra lines", () => {
+    assert.deepEqual(salariesEmptyText({ rows: 0, withoutCompany: 0 }).lines, ["This company has no active employees."]);
+    assert.deepEqual(salariesEmptyText({ rows: 0 }).lines, ["This company has no active employees."]);
+  });
+  test("a search that matches nobody is not mistaken for an empty company", () => {
+    assert.deepEqual(salariesEmptyText({ rows: 4, searching: true, withoutCompany: 2 }), { title: "No employee matches the search.", lines: [] });
   });
 });

@@ -3276,6 +3276,16 @@ await check("Simple payroll", "salaries set; the salary list and My Salary say s
   const mine = await call("GET", "/payroll/me", payC.token);
   return { pass: c.status === 201 && d.status === 201 && roster.data?.mode === "simple" && mine.data?.mode === "simple" && mine.data?.assignment?.gross === R(30000), detail: `${msg(c)} | ${msg(d)} | ${roster.data?.mode} ${mine.data?.mode}` };
 });
+await check("Salaries", "a company with no employees: an empty list and the count of active employees with no company", async () => {
+  const co = await call("POST", "/organization/companies", hr, { name: `Empty Co ${RUN}`, entityType: "private_limited", workingDays: [1, 2, 3, 4, 5] });
+  const roster = await call("GET", `/payroll/assignments?companyId=${co.data?.company?._id}`, prep.token);
+  const expected = await Employee.countDocuments({ company: null, employmentStatus: { $in: ["active", "probation"] } });
+  return {
+    pass: co.status === 201 && roster.status === 200 && roster.data.rows.length === 0 && roster.data.withoutCompany === expected && !JSON.stringify(roster.data).includes("firstName"),
+    detail: `${co.status} ${roster.status} rows=${roster.data?.rows?.length} withoutCompany=${roster.data?.withoutCompany} expected=${expected}`,
+  };
+});
+
 let simpleRun;
 const simpleView = async (token = prep.token) => (await call("GET", `/payroll/runs/${simpleRun}`, token)).data;
 const lopOf = (days) => R(30000) - Math.round((R(30000) * (pmDays - days)) / pmDays / 100) * 100;

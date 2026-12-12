@@ -6,7 +6,7 @@ import { History, Pencil, Search, X } from "lucide-react";
 
 import { payrollApi } from "../payrollApi";
 import { useApi } from "../useApi";
-import { ASSIGNMENT_REASONS, annualFromMonthly, dateTime, has, money, rupeesInput } from "../payrollFormat";
+import { ASSIGNMENT_REASONS, annualFromMonthly, dateTime, has, money, rupeesInput, salariesEmptyText } from "../payrollFormat";
 import { Badge, Card, Empty, Field, Loading, Notice } from "../payrollUi";
 import { buttonClass, errorNotice, inputClass, tableClass } from "../payrollStyles";
 
@@ -299,10 +299,26 @@ function Proposals({ companyId, canManage, onChanged }) {
   );
 }
 
+// Why the list is empty: no active employees here, and how many active
+// employees have no company at all (counts only), with what to do.
+function SalariesEmpty(props) {
+  const { title, lines } = salariesEmptyText(props);
+  return (
+    <div className="p-10 text-center" role="status">
+      <p className="font-semibold text-slate-700">{title}</p>
+      {lines.map((line) => (
+        <p key={line} className="mt-1 text-sm text-slate-500">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export default function SalariesTab({ companyId, user }) {
   const { data, error, loading, reload: load } = useApi(
     useCallback(
-      () => Promise.all([payrollApi.roster(companyId), payrollApi.templates(companyId)]).then(([roster, list]) => ({ mode: roster.mode || "statutory", rows: roster.rows || [], templates: (list.templates || []).filter((t) => t.active) })),
+      () => Promise.all([payrollApi.roster(companyId), payrollApi.templates(companyId)]).then(([roster, list]) => ({ mode: roster.mode || "statutory", rows: roster.rows || [], withoutCompany: roster.withoutCompany, templates: (list.templates || []).filter((t) => t.active) })),
       [companyId]
     )
   );
@@ -339,7 +355,7 @@ export default function SalariesTab({ companyId, user }) {
         {loading && !data ? (
           <Loading />
         ) : shown.length === 0 ? (
-          <Empty title="No employees." />
+          <SalariesEmpty rows={rows.length} searching={Boolean(search.trim())} withoutCompany={data?.withoutCompany} />
         ) : (
           <div className={tableClass.wrap}>
             <table className={`${tableClass.table} min-w-[820px]`}>
