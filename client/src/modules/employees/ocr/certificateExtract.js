@@ -176,7 +176,7 @@ export const findCourse = (text) => {
 export const findSpecialisation = (text) => {
   const all = lines(text);
   for (const line of all) {
-    const m = /\b(?:SPECIALI[SZ]ATION|BRANCH|DISCIPLINE|MAJOR|STREAM|SUBJECT GROUP)\b\s*(?:IN)?\s*[:-]?\s*([A-Za-z .&()]{3,80})$/i.exec(line);
+    const m = /\b(?:SPECIALI[SZ]ATION|BRANCH|DISCIPLINE|MAJOR|STREAM|SUBJECT GROUP)\b\s*(?:IN)?\s*[:-]?\s*([A-Za-z .&()]{3,80}?)(?=\s+(?:NAME|CENTRE|CENTER|ROLL|SEAT|SCHOOL|COLLEGE|INSTITUTE|YEAR|SESSION|RESULT)\b|$)/i.exec(line);
     if (m) return sure(tidy(m[1]).slice(0, 100), true);
   }
   const joined = all.join(" ");
@@ -189,8 +189,20 @@ const BOARD = /\b(BOARD OF [A-Z][A-Za-z .&,()-]{4,80}|[A-Z][A-Za-z .&()-]{2,60} 
 const UNIVERSITY = /([A-Z][A-Za-z .&,()'-]{1,70}\bUNIVERSITY\b(?:\s+OF\s+[A-Za-z .&()-]{3,50})?|\bUNIVERSITY OF [A-Za-z .&()-]{3,60}|[A-Z][A-Za-z .&()'-]{2,70} VISHWAVIDYALAYA|[A-Z][A-Za-z .&()'-]{2,70} VIDYAPEETH)/i;
 const INSTITUTION = /([A-Z][A-Za-z .&,()'-]{2,90}\b(?:COLLEGE|INSTITUTE|SCHOOL|VIDYALAYA|ACADEMY|POLYTECHNIC|I\.?T\.?I\.?|INDUSTRIAL TRAINING INSTITUTE)\b(?:\s+OF\s+[A-Za-z .&()-]{3,60})?(?:,\s*[A-Za-z ]{3,30})?)/i;
 
-const NOT_ISSUER = /\b(CERTIFY|CERTIFIED|AWARDED|CONFERRED|EXAMINATION OF|PASSED|STUDENT OF|CANDIDATE)\b/i;
-const cleanIssuer = (value) => tidy(String(value || "").replace(/^(?:THE|OF|FROM|AT|BY)\s+/i, "").replace(/\s+(?:HAS|IS|WAS|IN|FOR)$/i, "")).slice(0, 200);
+const NOT_ISSUER = /\b(CERTIFY|CERTIFIED|AWARDED|CONFERRED|EXAMINATION|PASSED|STUDENT OF|CANDIDATE|MARKS|STATEMENT|RESULT)\b/i;
+// Before the name: OCR noise from a logo or seal ("o SOUTHGATE
+// UNIVERSITY", "© ") and a leading "The / of / from".
+const cleanIssuer = (value) =>
+  tidy(
+    String(value || "")
+      .replace(/^(?:[^A-Za-z]+|[a-z]{1,2}\b)\s*/, "")
+      .replace(/^(?:THE|OF|FROM|AT|BY)\s+/i, "")
+      .replace(/\s+(?:HAS|IS|WAS|IN|FOR)$/i, "")
+  ).slice(0, 200);
+// A name broken over two lines by the layout: "LAKEVIEW JUNIOR" then
+// "COLLEGE".
+const INSTITUTION_WORD = /^(?:COLLEGE|SCHOOL|INSTITUTE|VIDYALAYA|ACADEMY|POLYTECHNIC|UNIVERSITY)(?:\s+OF\s+[A-Za-z ]{3,40})?(?:,\s*[A-Za-z ]{3,30})?$/i;
+const withContinuation = (value, next) => (!INSTITUTION_WORD.test(value.split(/\s+/).pop() || "") && INSTITUTION_WORD.test(String(next || "").trim()) ? `${value} ${next.trim()}` : value);
 
 export const findBoard = (text) => {
   for (const line of lines(text)) {
@@ -205,9 +217,9 @@ export const findBoard = (text) => {
 
 export const findInstitution = (text, board) => {
   const all = lines(text);
-  for (const line of all) {
+  for (const [i, line] of all.entries()) {
     const m = /\b(?:NAME OF (?:THE )?(?:SCHOOL|COLLEGE|INSTITUTE|INSTITUTION)|SCHOOL|COLLEGE|INSTITUTE|INSTITUTION)\b\s*[:-]\s*([A-Za-z].{2,120})$/i.exec(line);
-    if (m) return sure(cleanIssuer(m[1]), true);
+    if (m) return sure(cleanIssuer(withContinuation(m[1], all[i + 1])), true);
   }
   const joined = all.join(" ");
   const studentOf = /\b(?:STUDENT OF|STUDIED AT|FROM|AT)\s+((?:THE\s+)?[A-Z][A-Za-z .&()'-]{2,90}\b(?:COLLEGE|INSTITUTE|SCHOOL|VIDYALAYA|ACADEMY|POLYTECHNIC)\b(?:\s+OF\s+[A-Za-z .&()-]{3,40}?)?)(?=[,.]|\s+(?:IN|HAS|DURING|AND|WITH)\b|$)/i.exec(joined);

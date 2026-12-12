@@ -49,3 +49,19 @@ describe("five certificate layouts", () => {
     assert.equal(levelFromText("Diploma in Mechanical Engineering"), "Vocational Education");
   });
 });
+
+describe("what the real reader returned (headless, five drawn certificates)", () => {
+  it("a two-column layout: a wrapped college name and a label mid-line", () => {
+    const read = extractCertificateFields(["Seat No. E204517 Candidate's Name ASHA RAO", "Centre: 0417 Stream: SCIENCE Name of the College: LAKEVIEW JUNIOR", "COLLEGE"].join("\n"));
+    assert.equal(read.institution.value, "Lakeview Junior College");
+    assert.equal(read.specialization.value, "Science");
+  });
+  it("logo noise before the university is dropped", () => {
+    assert.equal(extractCertificateFields("o SOUTHGATE UNIVERSITY\nPROVISIONAL CERTIFICATE").boardOrUniversity.value, "Southgate University");
+  });
+  it("an examination title is never taken as the institution", () => {
+    const read = extractCertificateFields("BOARD OF SCHOOL EDUCATION, NORTHLAND\nSECONDARY SCHOOL EXAMINATION (CLASS X) 2010\nMARKS STATEMENT CUM CERTIFICATE");
+    assert.equal(read.institution, null);
+    assert.equal(read.level.value, "Secondary Education");
+  });
+});

@@ -353,7 +353,9 @@ export default function CreateEmployeePage() {
       )}
 
       <nav aria-label="Create employee sections" style={{ top }} className="sticky z-[9] -mx-4 mb-4 border-b border-slate-200 bg-white">
-        <ol className="flex overflow-x-auto px-4 [scrollbar-width:none] md:px-6">
+        {/* relative: the tabs' screen-reader labels (absolutely positioned)
+            stay inside the scrolling strip instead of widening the page. */}
+        <ol className="relative flex overflow-x-auto px-4 [scrollbar-width:none] md:px-6">
           {SECTIONS.map((section, i) => {
             const current = section.key === active;
             return (
