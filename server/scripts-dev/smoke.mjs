@@ -727,6 +727,131 @@ await check("Drafts", "creating the employee deletes the draft", async () => {
     const after = await Employee.findById(bgEmp).lean();
     return { pass: res.status === 200 && before === 1 && after.education.length === 1 && after.emergencyContact?.name !== "Overwrite", detail: `${res.status} education ${before} -> ${after.education.length}` };
   });
+
+  // ---------- Education tabs, certifications, the resume ----------
+  const tabs = (extra = {}) =>
+    bg({
+      education: [
+        { level: "Secondary Education", boardOrUniversity: "CBSE", institution: "Kendriya Vidyalaya", passingYear: "2011", marksType: "percentage", marks: "88", rollNumber: "1234567" },
+        { level: "Higher Education", stream: "Commerce", boardOrUniversity: "CBSE", institution: "Kendriya Vidyalaya", passingYear: "2013" },
+        { level: "Graduate", course: "B.Com", institution: "Example College", boardOrUniversity: "Example University", passingYear: "2016" },
+        { level: "Post Doctorate", course: "Public finance", institution: "Example Institute", fromYear: "2023", passingYear: "2025" },
+      ],
+      certifications: [{ name: "Certified Payroll Professional", issuedBy: "Example Payroll Board", issueDate: "2024-05-10", validUntil: "2027-05-09", number: "cpp-2024-77" }],
+      ...extra,
+    });
+  const pdf = (name, body = "%PDF-1.4\n%x\n") => {
+    const form = new FormData();
+    form.append("documents", new Blob([body], { type: "application/pdf" }), name);
+    return form;
+  };
+  const putFile = async (path, token, form, method = "PUT") => {
+    const res = await fetch(API + path, { method, headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  // Whether a stored file is there (the stream opened is closed unread).
+  const stored = async (name) => {
+    if (!name) return false;
+    const found = await getFileStore().open(EMPLOYEE_AREA, name);
+    found?.stream?.destroy?.();
+    return Boolean(found);
+  };
+  const resumesOf = async (id) => ((await Employee.findById(id).select("documents").lean())?.documents || []).filter((d) => d.documentType === "Resume");
+
+  await check("Education tabs", "levels stored as before (High School keeps its name as the course), stream, from/to years; certifications encrypted", async () => {
+    const r = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: tabs() });
+    const saved = await Employee.findById(bgEmp).select("+backgroundData education").lean();
+    const byLevel = Object.fromEntries((saved?.education || []).map((q) => [q.level, q]));
+    const cert = r.data?.background?.certifications?.[0];
+    return {
+      pass: r.status === 200 && byLevel["Secondary Education"]?.qualification === "High School" && byLevel["Higher Education"]?.stream === "Commerce" && byLevel["Post Doctorate"]?.fromYear === 2023 && byLevel["Post Doctorate"]?.passingYear === 2025 && cert?.number === "CPP-2024-77" && !/Payroll Professional|CPP-2024/.test(saved.backgroundData || ""),
+      detail: `${msg(r)} levels=${Object.keys(byLevel).join(",")}`,
+    };
+  });
+  await check("Education tabs", "checks: issue date not in the future, valid until not before it, to year not before from year, stream from the list", async () => {
+    const r = await call("PUT", `/employees/${bgEmp}/background`, hr, {
+      background: tabs({
+        education: [{ level: "Higher Education", stream: "Medicine", institution: "DAV School", passingYear: "2013" }, { level: "Post Doctorate", course: "Public finance", institution: "Example Institute", fromYear: "2024", passingYear: "2023" }],
+        certifications: [{ name: "Certified Payroll Professional", issuedBy: "Example Payroll Board", issueDate: "2999-01-01" }, { name: "Excel Expert", issuedBy: "Example Board", issueDate: "2024-05-10", validUntil: "2024-05-01" }],
+      }),
+    });
+    const e = r.data?.fields || {};
+    return {
+      pass: r.status === 400 && /future/.test(e["background.certifications.0.issueDate"] || "") && /before the issue date/.test(e["background.certifications.1.validUntil"] || "") && /before the from year/.test(e["background.education.1.passingYear"] || "") && Boolean(e["background.education.0.stream"]),
+      detail: msg(r),
+    };
+  });
+  await check("Education tabs", "a certification's file: uploaded as Certification and linked", async () => {
+    const form = pdf("cpp.pdf");
+    form.append("kind", "certification");
+    const up = await putFile(`/employees/${bgEmp}/background/documents`, hr, form, "POST");
+    const doc = up.data?.document;
+    const linked = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: tabs({ certifications: [{ ...tabs().certifications[0], file: doc?._id }] }) });
+    return { pass: up.status === 201 && doc?.documentType === "Certification" && String(linked.data?.background?.certifications?.[0]?.file) === String(doc?._id), detail: `${up.status} / ${msg(linked)}` };
+  });
+  await check("Education tabs", "education not applicable: nothing of it stored; certifications kept; turned off again", async () => {
+    const na = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: tabs({ educationNotApplicable: true }) });
+    const saved = await Employee.findById(bgEmp).select("education").lean();
+    const back = await call("PUT", `/employees/${bgEmp}/background`, hr, { background: tabs() });
+    return {
+      pass: na.status === 200 && na.data.background.educationNotApplicable === true && saved.education.length === 0 && na.data.background.certifications.length === 1 && back.status === 200 && back.data.background.education.length === 4,
+      detail: `${msg(na)} education=${saved?.education?.length} / ${back.status}`,
+    };
+  });
+  await check("Resume", "HR: a new resume replaces the old one; the old file is removed from the store; counted in storage", async () => {
+    const usedBefore = (await call("GET", "/storage/usage", hr)).data?.usedBytes ?? 0;
+    const first = await putFile(`/employees/${bgEmp}/resume`, hr, pdf("cv-2024.pdf", "%PDF-1.4\n" + "a".repeat(2000)));
+    const [oldDoc] = await resumesOf(bgEmp);
+    const second = await putFile(`/employees/${bgEmp}/resume`, hr, pdf("cv-2026.pdf"));
+    const now = await resumesOf(bgEmp);
+    const oldGone = Boolean(oldDoc?.filename) && !(await stored(oldDoc.filename));
+    const newThere = await stored(now[0]?.filename);
+    const view = await call("GET", `/employees/${bgEmp}/background`, hr);
+    const usedAfter = (await call("GET", "/storage/usage", hr)).data?.usedBytes ?? 0;
+    return {
+      pass: first.status === 200 && second.status === 200 && now.length === 1 && now[0].originalName === "cv-2026.pdf" && oldGone && newThere && view.data?.resume?.originalName === "cv-2026.pdf" && view.data.canEditResume === true && usedAfter > usedBefore,
+      detail: `${first.status}/${second.status} resumes=${now.length} oldGone=${oldGone} newThere=${newThere} used ${usedBefore}->${usedAfter}`,
+    };
+  });
+  await check("Resume", "not a general document any more: the record's own save refuses it", async () => {
+    const form = pdf("cv.pdf");
+    form.append("documentTypes", JSON.stringify(["Resume"]));
+    const r = await putFile(`/employees/${bgEmp}`, hr, form);
+    return { pass: r.status === 400 && /Resume/.test(r.data?.message || "") && (await resumesOf(bgEmp)).length === 1, detail: `${r.status} ${r.data?.message || ""}` };
+  });
+  await check("Resume", "a non-PDF/image is refused", async () => {
+    const form = new FormData();
+    form.append("documents", new Blob(["plain"], { type: "text/plain" }), "cv.txt");
+    const r = await putFile(`/employees/${bgEmp}/resume`, hr, form);
+    return { pass: r.status === 400, detail: `${r.status} ${r.data?.message || ""}` };
+  });
+  await check("Resume", "the employee replaces and opens their own; HR is told without the file name; never someone else's", async () => {
+    const mine = await putFile("/employees/me/resume", emp2.token, pdf("emp-private-cv.pdf"));
+    const open = await fetch(API + "/employees/me/resume", { headers: { Authorization: `Bearer ${emp2.token}` } });
+    const other = await putFile(`/employees/${bgEmp}/resume`, emp2.token, pdf("x.pdf"));
+    let told = [];
+    for (let i = 0; i < 10 && !told.length; i += 1) {
+      told = ((await call("GET", "/notifications", hr)).data?.notifications || []).filter((n) => n.title === "Resume updated" && n.message.includes(`EMP${RUN}`));
+      if (!told.length) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    return {
+      pass: mine.status === 200 && open.status === 200 && /pdf/.test(open.headers.get("content-type") || "") && other.status === 403 && told.length === 1 && !/emp-private-cv/.test(told[0].message),
+      detail: `${mine.status} open=${open.status} other=${other.status} told=${told.length}`,
+    };
+  });
+  await check("Resume", "a manager sees no resume, certificate or certification in the report's record", async () => {
+    const view = await call("GET", `/employees/${emp2.id}`, mgr.token);
+    const types = (view.data?.documents || view.data?.employee?.documents || []).map((d) => d.documentType);
+    const bgView = await call("GET", `/employees/${emp2.id}/background`, mgr.token);
+    return { pass: view.status === 200 && !types.some((t) => ["Resume", "Certification", "Qualification Certificate", "Experience Letter"].includes(t)) && bgView.status === 403, detail: `${view.status} types=${types.join(",")} bg=${bgView.status}` };
+  });
+  await check("Resume", "the employee removes their own: record and file gone; removing again is 404", async () => {
+    const [doc] = await resumesOf(emp2.id);
+    const del = await call("DELETE", "/employees/me/resume", emp2.token);
+    const again = await call("DELETE", "/employees/me/resume", emp2.token);
+    const fileGone = Boolean(doc?.filename) && !(await stored(doc.filename));
+    return { pass: del.status === 200 && again.status === 404 && (await resumesOf(emp2.id)).length === 0 && fileGone, detail: `${del.status} / ${again.status} fileGone=${fileGone}` };
+  });
 }
 
 // ---------- Monthly EL job ----------
