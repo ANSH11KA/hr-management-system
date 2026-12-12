@@ -268,6 +268,23 @@ payroll" and the change with your name in the history; a run's page shows
 the plain note; an employee's My Salary shows the monthly salary and the
 note.
 
+**Before the first pay run on production (you; reads only):** check that
+every active employee has a company. An employee with no company is on no
+company's Salaries list and in no pay run.
+
+```powershell
+npm run prod -- src/scripts/countEmployeesWithoutCompany.js
+```
+
+It prints counts only (no names): active and probation employees in all,
+with a company, with no company, and with a company that no longer
+exists. Good result: **0 with no company** (and no "company no longer
+exists" line). Otherwise HR sets the company on each such record:
+Employees, Employee Transfers, Correct a mistake (it asks what was wrong,
+and the change is kept in the employee's history). Payroll, Salaries also
+says how many active employees have no company when a company's list is
+empty. Run the check again until it shows 0.
+
 Later move to statutory payroll, at a month boundary after the last
 locked simple month: verify the PF, ESI, PT and LWF rules (Statutory
 rules), set each employee's PF / ESI status, UAN and work location with a
