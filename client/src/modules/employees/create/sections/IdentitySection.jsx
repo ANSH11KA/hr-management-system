@@ -1,6 +1,7 @@
 import FileDrop from "../../../../components/form/FileDrop";
 import { FieldGrid } from "../../../../components/form/FormField";
 import { IMAGE_ACCEPT, IMAGE_MIME_TYPES } from "../../../../components/form/uploadLimits";
+import { PHOTO_PICK_MAX_BYTES, shrinkPhoto } from "../../../../utils/shrinkImage";
 import DocumentReader from "../components/DocumentReader";
 import ReadResults from "../components/ReadResults";
 import Field from "./Field";
@@ -37,10 +38,11 @@ export default function IdentitySection({ bind, rows, onRead, onChoose, photo, s
         <FileDrop
           id="profile-photo"
           value={photo}
-          onChange={(file) => setPhoto(Array.isArray(file) ? file[0] : file)}
+          onChange={async (file) => setPhoto(await shrinkPhoto(Array.isArray(file) ? file[0] : file))}
           accept={IMAGE_ACCEPT}
           mimeTypes={IMAGE_MIME_TYPES}
-          limitsText="JPG, PNG or WEBP · up to 5 MB"
+          maxBytes={PHOTO_PICK_MAX_BYTES}
+          limitsText="JPG, PNG or WEBP · made smaller (512 px) before upload"
           prompt="Drop a photo"
           compact
         />

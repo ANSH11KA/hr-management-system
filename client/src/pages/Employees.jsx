@@ -55,6 +55,7 @@ import {
 } from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
 import { scopeOf, SCOPES } from "../utils/access";
+import { shrinkPhoto } from "../utils/shrinkImage";
 import InviteLinkDialog from "../modules/employees/create/components/InviteLinkDialog";
 import { aadhaarFieldValue, maskAadhaar, readAadhaarInput } from "../modules/employees/aadhaarInput";
 
@@ -3295,12 +3296,12 @@ export default function Employees() {
                             type="file"
                             accept="image/jpeg,image/png,image/webp"
                             className="hidden"
-                            onChange={event =>
-                              setFiles(previous => ({
-                                ...previous,
-                                profilePicture: event.target.files?.[0] || null,
-                              }))
-                            }
+                            onChange={async event => {
+                              // Made smaller (512 px JPEG) before upload.
+                              const picked = event.target.files?.[0] || null;
+                              const profilePicture = picked ? await shrinkPhoto(picked) : null;
+                              setFiles(previous => ({ ...previous, profilePicture }));
+                            }}
                           />
                         </label>
 
