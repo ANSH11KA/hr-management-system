@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Trophy } from "lucide-react";
 
 import { errMsg } from "../../api";
-import { celebrationsApi } from "./celebrationUtils";
+import { PHOTO_NOTE, celebrationsApi } from "./celebrationUtils";
 
 // Profile: "Show my birthday" (the person's own choice; default shown) and
 // the person's awards, newest first.
@@ -59,6 +59,9 @@ export default function ProfileCelebrations({ employeeId }) {
           <p className="text-label text-ink-muted">
             On the dashboard and calendar, only the day and month are shown, never the year or your age.
             {me && !me.hasBirthday ? " HR hasn't recorded your date of birth, so nothing is shown yet." : ""}
+          </p>
+          <p id="photo-note" className="mt-1 text-label text-ink-muted">
+            {PHOTO_NOTE}
           </p>
         </div>
         <button

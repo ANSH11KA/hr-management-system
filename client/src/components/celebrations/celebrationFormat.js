@@ -20,6 +20,11 @@ export const dayLabel = (date, today) => {
   return utc(date).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 };
 
+// Who sees the photo (GET /celebrations/photo), said plainly on Profile
+// beside the birthday switch.
+export const PHOTO_NOTE =
+  "Your photo is shown to colleagues on the Celebrations page when you have a birthday, a work anniversary or an award. Hiding your birthday also hides your photo for it.";
+
 export const yearsText = (years) => `${years} year${years === 1 ? "" : "s"}`;
 
 const daysBetween = (from, to) => Math.round((utc(to) - utc(from)) / 86400000);

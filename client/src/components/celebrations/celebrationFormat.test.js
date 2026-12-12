@@ -120,3 +120,13 @@ describe("page code", () => {
     assert.match(read("./Photo.jsx"), /aria-label=\{name\}/);
   });
 });
+
+describe("Profile photo note", () => {
+  test("the exact sentence, shown beside the birthday switch", async () => {
+    const { PHOTO_NOTE } = await import("./celebrationFormat.js");
+    assert.equal(PHOTO_NOTE, "Your photo is shown to colleagues on the Celebrations page when you have a birthday, a work anniversary or an award. Hiding your birthday also hides your photo for it.");
+    const source = fs.readFileSync(new URL("./ProfileCelebrations.jsx", import.meta.url), "utf8");
+    assert.match(source, /\{PHOTO_NOTE\}/);
+    assert.ok(source.indexOf("{PHOTO_NOTE}") > source.indexOf("Show my birthday to colleagues"), "after the switch label");
+  });
+});
