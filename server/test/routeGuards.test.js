@@ -23,6 +23,8 @@ const PUBLIC = {
 const SIGNED_IN_ONLY = {
   "GET /auth/me": "the signed-in user's own account",
   "POST /auth/change-password": "change my own password (req.user only)",
+  "GET /employees/me/background": "my own education, contacts and experience (req.employee only)",
+  "PUT /employees/me/emergency-contacts": "change my own emergency contacts (req.employee only; HR is told)",
   "GET /leave-types": "leave type names and rules, shown to everyone who can apply or review",
   "GET /organization/pincode/:pin": "public postal data for address forms",
   "GET /organization/pincode/:pin/localities": "public postal data for address forms",

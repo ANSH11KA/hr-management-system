@@ -56,9 +56,9 @@ export const employeeUpload = multer({
   fileFilter,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5 MB per file
-    files: 11, // 1 profile picture + 10 documents
+    files: 26, // 1 profile picture + 25 documents (joining documents, certificates, experience letters)
   },
 }).fields([
   { name: "profilePicture", maxCount: 1 },
-  { name: "documents", maxCount: 10 },
+  { name: "documents", maxCount: 25 },
 ]);

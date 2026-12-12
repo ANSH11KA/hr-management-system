@@ -170,6 +170,52 @@
  },
  {
   "method": "GET",
+  "path": "/employees/me/background",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/employees/controllers/employeeBackground.js#getMine"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/me/emergency-contacts",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/employees/controllers/employeeBackground.js#saveMyContacts"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/employees/:id/background",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.profile.read)",
+   "modules/employees/controllers/employeeBackground.js#get"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/employees/:id/background",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "modules/employees/controllers/employeeBackground.js#save"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/employees/:id/background/documents",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(employee.update)",
+   "middleware/employeeUpload.js#employeeUpload",
+   "modules/employees/controllers/employeeBackground.js#addDocument"
+  ]
+ },
+ {
+  "method": "GET",
   "path": "/employees/:id",
   "chain": [
    "middleware/auth.js#protect",
