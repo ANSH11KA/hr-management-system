@@ -2,14 +2,11 @@
 // Celebrations page and the calendar; the person's own "hide my birthday"
 // switch; photos of the people shown; and wishes. Rules and the privacy
 // promise: celebrationRules.js.
-import path from "node:path";
-import fs from "node:fs";
-
 import Employee from "../../employees/models/Employee.js";
 import Award from "../models/Award.js";
 import CelebrationWish from "../models/CelebrationWish.js";
 import { employeeName } from "../../employees/services/audienceEmployees.js";
-import { PRIVATE_UPLOAD_DIR } from "../../employees/utils/employeeFileUtils.js";
+import { EMPLOYEE_AREA, getFileStore } from "../../../shared/storage/fileStore.js";
 import { notify } from "../../notifications/services/notify.js";
 import { todayStr } from "../../../shared/utils/time.js";
 import { badRequest, bool, dateStr, objectId, oneOf } from "../../../shared/validation/inputs.js";
@@ -86,8 +83,8 @@ const oneCelebrating = async (employeeId, { from, to, viewer }) => {
 // The profile photo of a person the Celebrations page shows: celebrating
 // today or in the next 7 days (a hidden birthday only to its owner), or
 // holding an award; and your own. Anyone else: 404, the same as no photo,
-// so nothing is learned. Returns { file, mimeType }; the path never leaves
-// the server.
+// so nothing is learned (also when the file itself is gone). Returns
+// { area, name, mimeType } in the file store; the name never leaves the server.
 export const photoFor = async ({ employeeId, viewer, today = todayStr() }) => {
   const id = objectId(employeeId, { label: "Employee", required: true });
   const { row, items } = await oneCelebrating(id, { from: today, to: addDays(today, UPCOMING_DAYS), viewer });
@@ -95,14 +92,9 @@ export const photoFor = async ({ employeeId, viewer, today = todayStr() }) => {
   if (!row?.profilePicture?.filename) throw notFound();
   const own = viewer && String(viewer._id) === String(row._id);
   if (!own && !items.length && !(await Award.exists({ employee: row._id, status: "active" }))) throw notFound();
-  const file = path.resolve(PRIVATE_UPLOAD_DIR, path.basename(row.profilePicture.filename));
-  if (!file.startsWith(PRIVATE_UPLOAD_DIR + path.sep)) throw notFound();
-  try {
-    await fs.promises.access(file, fs.constants.R_OK);
-  } catch {
-    throw notFound();
-  }
-  return { file, mimeType: row.profilePicture.mimeType || "application/octet-stream" };
+  const name = row.profilePicture.filename;
+  if (!(await getFileStore().exists(EMPLOYEE_AREA, name))) throw notFound();
+  return { area: EMPLOYEE_AREA, name, mimeType: row.profilePicture.mimeType || "application/octet-stream" };
 };
 
 // POST /celebrations/wishes { employeeId, kind }: a bell notification to a

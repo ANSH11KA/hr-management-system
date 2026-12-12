@@ -5,7 +5,7 @@ import CompanyDocument from "../models/CompanyDocument.js";
 import { DOCUMENT_CATEGORIES } from "../utils/companyProfileConstants.js";
 import { documentDisplayStatus } from "../utils/companyExpiry.js";
 import { isValidDateStr, todayStr } from "../../../shared/utils/time.js";
-import { removeUploadedFile, resolveUploadPath } from "../../../middleware/uploadFactory.js";
+import { removeStoredFile } from "../../../shared/storage/fileStore.js";
 import { collectLinkedDocumentIds, findCompanyOr404, getCompanyResponse } from "./companyProfileService.js";
 import { diffEntries, writeAudit } from "./companyAuditService.js";
 import { checkAs } from "../../../shared/validation/fieldRules.js";
@@ -175,8 +175,7 @@ export const deleteDocument = async (companyId, documentId, userId) => {
 
   await CompanyDocument.deleteOne({ _id: document._id, company: company._id });
 
-  const filePath = resolveUploadPath(COMPANY_DOCUMENT_DIR, document.file.storedName);
-  if (filePath) await removeUploadedFile({ path: filePath });
+  await removeStoredFile(COMPANY_DOCUMENT_DIR, document.file.storedName);
 
   await writeAudit(company._id, userId, [
     {

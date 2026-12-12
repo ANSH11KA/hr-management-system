@@ -1,6 +1,7 @@
 // Celebrations and awards (routes/celebrations.routes.js). Identity comes
 // from req.user / req.employee, never the body.
 import { wrap } from "../../../shared/utils/wrap.js";
+import { sendStoredFile } from "../../../shared/storage/fileStore.js";
 import { listCelebrations, photoFor, sendWish, setMyBirthdayVisibility } from "../services/celebrationService.js";
 import { awardCandidates, awardHistory, currentAwards, employeeAwards, giveAward, manageAwards, pastAwards, updateAward, withdrawAward } from "../services/awardService.js";
 
@@ -10,11 +11,8 @@ export const celebrations = wrap(async (req, res) => {
 
 // The photo itself; never its path or file name.
 export const photo = wrap(async (req, res) => {
-  const { file, mimeType } = await photoFor({ employeeId: req.params.employeeId, viewer: req.employee });
-  res.setHeader("Content-Type", mimeType);
-  res.setHeader("Cache-Control", "private, no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.sendFile(file);
+  const { area, name, mimeType } = await photoFor({ employeeId: req.params.employeeId, viewer: req.employee });
+  return sendStoredFile(res, { area, name, contentType: mimeType, downloadName: "photo" });
 });
 
 export const wish = wrap(async (req, res) => {

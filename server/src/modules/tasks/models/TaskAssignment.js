@@ -198,7 +198,7 @@ const taskCommentSchema = new mongoose.Schema(
   { _id: true }
 );
 
-// Files under private_uploads/task-attachments (uploadFactory). A removed
+// Files in the file store's task-attachments area (uploadFactory). A removed
 // file keeps its entry (removedAt) so the history still makes sense.
 const taskAttachmentSchema = new mongoose.Schema(
   {

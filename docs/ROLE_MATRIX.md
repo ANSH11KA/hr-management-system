@@ -75,6 +75,7 @@ reaching only the public routes.
 | /reports | 11 | 11 | 6 | 11 | 10 | 10 | 0 |
 | /roles | 8 | 8 | 8 | 0 | 0 | 0 | 0 |
 | /shifts | 7 | 7 | 7 | 0 | 0 | 0 | 0 |
+| /storage | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
 | /task-assignments | 15 | 15 | 13 | 15 | 13 | 13 | 0 |
 | /tasks | 4 | 4 | 4 | 1 | 1 | 1 | 0 |
 | /work-entries | 7 | 7 | 7 | 7 | 6 | 6 | 0 |
@@ -568,6 +569,12 @@ for team views, a profile or `leave.org.read`.
 | GET | `/shifts/:id/assignments` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | PUT | `/shifts/:id/assignments` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/shifts/:id/candidates` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+
+## /storage
+
+| Method | Path | HR | HR, no employee profile | Manager | Employee | Employee + organization.department.manage | No token |
+|---|---|---|---|---|---|---|---|
+| GET | `/storage/usage` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 
 ## /task-assignments
 

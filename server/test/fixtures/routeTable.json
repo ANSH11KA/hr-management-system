@@ -3051,5 +3051,14 @@
    "requirePermission(award.manage)",
    "modules/celebrations/controllers/celebrations.js#history"
   ]
+ },
+ {
+  "method": "GET",
+  "path": "/storage/usage",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requireAnyPermission(user.access.manage, employee.create, organization.company.manage)",
+   "modules/files/controllers/storageUsage.js#getStorageUsage"
+  ]
  }
 ]

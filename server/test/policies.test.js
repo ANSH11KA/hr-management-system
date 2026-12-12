@@ -3,9 +3,9 @@
 import { afterEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import mongoose from "mongoose";
+import { setFileStoreForTests } from "../src/shared/storage/fileStore.js";
+import { createMemoryFileStore } from "./helpers/memoryFileStore.js";
 
 import Policy from "../src/modules/policies/models/Policy.js";
 import {
@@ -163,16 +163,23 @@ describe("policy service", () => {
     assert.deepEqual(noRecord.map((p) => p.title), ["All"]);
   });
 
-  test("an uploaded file must really be a PDF", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-"));
-    const fake = path.join(dir, "fake.pdf");
-    fs.writeFileSync(fake, "not a pdf");
-    await assert.rejects(service.assertPdf({ path: fake, filename: "fake.pdf" }), /Invalid PDF/);
-    assert.equal(fs.existsSync(fake), false);
-    const real = path.join(dir, "real.pdf");
-    fs.writeFileSync(real, "%PDF-1.4\n");
-    await service.assertPdf({ path: real, filename: "real.pdf" });
-    fs.rmSync(dir, { recursive: true, force: true });
+  test("an uploaded file must really be a PDF (its first bytes); a fake one is removed", async () => {
+    const store = createMemoryFileStore();
+    setFileStoreForTests(store);
+    try {
+      store.put("policies", "fake.pdf", "not a pdf");
+      await assert.rejects(
+        service.assertPdf({ filename: "fake.pdf", storageArea: "policies", head: Buffer.from("not a pdf") }),
+        /Invalid PDF/
+      );
+      assert.equal(await store.exists("policies", "fake.pdf"), false);
+      await assert.rejects(service.assertPdf({ filename: "none.pdf", storageArea: "policies" }), /Invalid PDF/);
+      store.put("policies", "real.pdf", "%PDF-1.4\n");
+      await service.assertPdf({ filename: "real.pdf", storageArea: "policies", head: Buffer.from("%PDF-1.4\n") });
+      assert.equal(await store.exists("policies", "real.pdf"), true);
+    } finally {
+      setFileStoreForTests(null);
+    }
   });
 
   test("routes: manage actions need policy.manage; uploads go through the factory", () => {

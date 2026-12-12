@@ -3,6 +3,7 @@
 // everyone (policy.read) reads the published policies meant for them.
 import { wrap } from "../../../shared/utils/wrap.js";
 import * as service from "../services/policyService.js";
+import { sendStoredFile } from "../../../shared/storage/fileStore.js";
 import * as acks from "../services/policyAcknowledgements.js";
 import { sendCsv } from "../../../shared/utils/csv.js";
 
@@ -70,12 +71,14 @@ export const archivePolicy = wrap(async (req, res) => {
 
 // GET /policies/:id/document[?version=n][&download=true]
 export const getPolicyDocument = wrap(async (req, res) => {
-  const { filePath, downloadName } = await service.policyDocument(req.params.id, { manager: isManager(req), employee: req.employee, version: req.query.version });
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Type", "application/pdf");
-  if (req.query.download === "true") return res.download(filePath, downloadName);
-  res.setHeader("Content-Disposition", `inline; filename="${downloadName}"`);
-  return res.sendFile(filePath);
+  const { area, name, downloadName } = await service.policyDocument(req.params.id, { manager: isManager(req), employee: req.employee, version: req.query.version });
+  return sendStoredFile(res, {
+    area,
+    name,
+    contentType: "application/pdf",
+    downloadName,
+    disposition: req.query.download === "true" ? "attachment" : "inline",
+  });
 });
 
 // POST /policies/:id/acknowledge: the viewer acknowledges the current

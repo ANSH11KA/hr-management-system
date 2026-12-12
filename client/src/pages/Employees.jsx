@@ -55,6 +55,7 @@ import {
 } from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
 import { scopeOf, SCOPES } from "../utils/access";
+import { shrinkPhoto } from "../utils/shrinkImage";
 import InviteLinkDialog from "../modules/employees/create/components/InviteLinkDialog";
 import { aadhaarFieldValue, maskAadhaar, readAadhaarInput } from "../modules/employees/aadhaarInput";
 import EmployeeBackgroundPanel from "../components/employeeBackground/EmployeeBackgroundPanel";
@@ -2917,7 +2918,7 @@ export default function Employees() {
 
                         <h4 className="font-semibold text-slate-800">Employee profile picture</h4>
 
-                        <p className="mt-1 text-xs text-slate-500">JPG, PNG or WEBP. Maximum 5 MB.</p>
+                        <p className="mt-1 text-xs text-slate-500">JPG, PNG or WEBP. Made smaller (512 px) before upload.</p>
 
                         <label className="mt-4 cursor-pointer rounded-xl border border-indigo-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-600 hover:bg-indigo-50">
                           <span className="inline-flex items-center gap-2">
@@ -2929,12 +2930,12 @@ export default function Employees() {
                             type="file"
                             accept="image/jpeg,image/png,image/webp"
                             className="hidden"
-                            onChange={event =>
-                              setFiles(previous => ({
-                                ...previous,
-                                profilePicture: event.target.files?.[0] || null,
-                              }))
-                            }
+                            onChange={async event => {
+                              // Made smaller (512 px JPEG) before upload.
+                              const picked = event.target.files?.[0] || null;
+                              const profilePicture = picked ? await shrinkPhoto(picked) : null;
+                              setFiles(previous => ({ ...previous, profilePicture }));
+                            }}
                           />
                         </label>
 

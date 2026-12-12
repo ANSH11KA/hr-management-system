@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 335 | 6 | 14 | 315 | 283 |
+| 336 | 6 | 14 | 316 | 284 |
 
 Client calls with no matching route: 0.
 
@@ -459,6 +459,12 @@ Client calls with no matching route: 0.
 | GET | `/shifts/:id/assignments` | `shift.manage` |  | - |
 | PUT | `/shifts/:id/assignments` | `shift.manage` |  | yes |
 | GET | `/shifts/:id/candidates` | `shift.manage` |  | - |
+
+## /storage
+
+| Method | Path | Access | Also | Client |
+|---|---|---|---|---|
+| GET | `/storage/usage` | any of `user.access.manage`, `employee.create`, `organization.company.manage` |  | yes |
 
 ## /task-assignments
 

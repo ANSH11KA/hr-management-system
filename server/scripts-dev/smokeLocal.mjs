@@ -44,6 +44,8 @@ const env = {
   HRMS_TARGET: "development",
   NODE_ENV: "development",
   LOG_LEVEL: process.env.SMOKE_LOG_LEVEL || "warn",
+  // Uploads go into hrms_smoke itself (GridFS), as in production.
+  FILE_STORAGE: process.env.SMOKE_FILE_STORAGE || "database",
 };
 delete env.HRMS_PROD_CONFIRMED;
 

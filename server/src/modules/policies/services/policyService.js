@@ -1,10 +1,9 @@
 // Company policies: drafts, publishing, versions, archiving, audience.
-// Rules: policyRules.js. Files: private_uploads/policies (upload factory).
-import fs from "fs/promises";
+// Rules: policyRules.js. Files: the file store's "policies" area (upload factory).
 import path from "path";
 
 import Policy from "../models/Policy.js";
-import { resolveUploadPath, removeUploadedFile } from "../../../middleware/uploadFactory.js";
+import { removeStoredFile, removeUploadedFile } from "../../../shared/storage/fileStore.js";
 import { dateStr, objectId, text } from "../../../shared/validation/inputs.js";
 import { parseAudience as parseAudienceInput } from "../../../shared/utils/audience.js";
 import {
@@ -55,22 +54,14 @@ export const parsePolicyInput = (body = {}, { current = null, creating = false }
   return out;
 };
 
-// Checks the stored file really is a PDF (its first bytes, not only the
-// name or type the browser sent).
+// Checks the stored file really is a PDF (its first bytes, recorded while
+// it was uploaded; not only the name or type the browser sent).
 export const assertPdf = async (file) => {
   if (!file) return;
-  let handle;
-  try {
-    handle = await fs.open(file.path, "r");
-    const header = Buffer.alloc(5);
-    const { bytesRead } = await handle.read(header, 0, 5, 0);
-    if (bytesRead !== 5 || header.toString("ascii") !== "%PDF-") throw new Error("not a pdf");
-  } catch {
-    await removeUploadedFile(file);
-    throw fail(400, "Invalid PDF file. Please upload a valid PDF document.");
-  } finally {
-    if (handle) await handle.close();
-  }
+  const head = Buffer.isBuffer(file.head) ? file.head : Buffer.alloc(0);
+  if (head.subarray(0, 5).toString("ascii") === "%PDF-") return;
+  await removeUploadedFile(file);
+  throw fail(400, "Invalid PDF file. Please upload a valid PDF document.");
 };
 
 const attachmentOf = (file) =>
@@ -98,8 +89,7 @@ const entry = (user, action, fromStatus, toStatus, version, note = "") => ({ act
 // A draft's replaced file is removed unless a published version uses it.
 const removeIfUnused = async (policy, filePath) => {
   if (!filePath || (policy.versions || []).some((v) => v.attachment?.filePath === filePath)) return;
-  const full = resolveUploadPath(POLICY_UPLOAD_DIR, filePath);
-  if (full) await fs.unlink(full).catch(() => {});
+  await removeStoredFile(POLICY_UPLOAD_DIR, filePath);
 };
 
 const load = async (id) => {
@@ -272,14 +262,7 @@ export const policyDocument = async (id, { manager, employee, version }) => {
     attachment = found.attachment;
   }
   if (!attachment?.filePath) throw fail(404, "This policy has no PDF attachment.");
-  const filePath = resolveUploadPath(POLICY_UPLOAD_DIR, attachment.filePath);
-  if (!filePath) throw fail(404, "Policy document could not be found.");
-  try {
-    await fs.access(filePath);
-  } catch {
-    throw fail(404, "Policy document could not be found.");
-  }
-  return { filePath, downloadName: path.basename(attachment.fileName || "policy.pdf").replace(/["\\]/g, "_") };
+  return { area: POLICY_UPLOAD_DIR, name: attachment.filePath, downloadName: path.basename(attachment.fileName || "policy.pdf").replace(/["\\]/g, "_") };
 };
 
 // The current published version (0 if none or not found), to tell whether
