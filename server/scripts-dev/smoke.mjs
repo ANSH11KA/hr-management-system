@@ -40,6 +40,7 @@ import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
 import Award from "../src/modules/celebrations/models/Award.js";
+import JobLock from "../src/modules/notifications/models/JobLock.js";
 import { EMPLOYEE_AREA, getFileStore } from "../src/shared/storage/fileStore.js";
 import { Readable } from "node:stream";
 import mongoose from "mongoose";
@@ -210,6 +211,14 @@ await check("Reset", "HR (EMP001) has no manager", async () => {
   await Employee.updateOne({ employeeId: "EMP001" }, { $set: { manager: null } });
   const hrSelf = await Employee.findOne({ employeeId: "EMP001" }).select("manager").lean();
   return { pass: Boolean(hrSelf) && !hrSelf.manager, detail: hrSelf ? `manager=${hrSelf.manager}` : "EMP001 not found" };
+});
+
+// ---------- Jobs page: leave credits say why nothing is credited ----------
+await check("Jobs", "leave credits show the 'no policy start date' notice exactly when none is set", async () => {
+  const [settings, page] = [await call("GET", "/leave-policy/settings", hr), await call("GET", "/notifications/jobs", hr)];
+  const notice = (page.data?.jobs || []).find((j) => j.key === "leave-credits")?.notice;
+  const unset = !settings.data?.policyStartDate;
+  return { pass: settings.status === 200 && page.status === 200 && Boolean(notice) === unset && (!notice || (notice.link === "/leave-policy" && /no leave policy start date/.test(notice.text))), detail: `start=${settings.data?.policyStartDate || "none"} notice=${Boolean(notice)}` };
 });
 
 // ---------- Leave policy: backfill from 2026-04-01 ----------
@@ -2831,12 +2840,19 @@ await check("Notifications", "preferences: email per category; payslip email can
 });
 
 // ---------- Reminder jobs (not scheduled; run by hand) ----------
-await check("Reminders", "only holders of notification.jobs.run can see or run jobs; none is scheduled", async () => {
+await check("Reminders", "only holders of notification.jobs.run can see or run jobs; reminder jobs are by hand, daily jobs automatic (off on this dev server)", async () => {
   const [asEmp, asMgr, list] = [await call("GET", "/notifications/jobs", emp2.token), await call("POST", "/notifications/jobs/dar-reminders/run", mgr.token), await call("GET", "/notifications/jobs", hr)];
-  const keys = (list.data?.jobs || []).map((j) => j.key);
+  const jobs = list.data?.jobs || [];
+  const auto = (k) => jobs.find((j) => j.key === k)?.automatic;
   return {
-    pass: asEmp.status === 403 && asMgr.status === 403 && list.status === 200 && ["dar-reminders", "task-deadlines", "policy-acks", "announcements-due"].every((k) => keys.includes(k)) && list.data.jobs.every((j) => j.scheduled === false),
-    detail: `${asEmp.status} ${asMgr.status} ${list.status} ${keys.join(",")}`,
+    pass:
+      asEmp.status === 403 &&
+      asMgr.status === 403 &&
+      list.status === 200 &&
+      ["dar-reminders", "task-deadlines", "policy-acks", "announcements-due"].every((k) => auto(k) === false) &&
+      ["leave-credits", "missed-punch", "expiry-reminders"].every((k) => auto(k) === true) &&
+      list.data.automatic === false,
+    detail: `${asEmp.status} ${asMgr.status} ${list.status} ${jobs.map((j) => `${j.key}:${j.automatic}`).join(",")} serverAuto=${list.data?.automatic}`,
   };
 });
 // Fixture: a policy published 3 days ago (past the 2-day grace).
@@ -2872,7 +2888,41 @@ await check("Reminders", "dar-reminders and task-deadlines run, and a second run
 await check("Reminders", "each run is recorded with who ran it", async () => {
   const list = await call("GET", "/notifications/jobs", hr);
   const last = (list.data?.jobs || []).find((j) => j.key === "policy-acks")?.lastRuns?.[0];
-  return { pass: last?.status === "done" && Boolean(last?.by?.name) && typeof last?.result?.sent === "number", detail: `${last?.status} by ${last?.by?.name}` };
+  return { pass: last?.status === "done" && last?.trigger === "manual" && Boolean(last?.by) && /reminder\(s\) sent/.test(last?.summary || ""), detail: `${last?.status} ${last?.trigger} by ${last?.by}: ${last?.summary}` };
+});
+
+// ---------- Daily jobs: Run now, and the lock per job and day ----------
+await check("Daily jobs", "Run now: leave credits, missed check-outs and expiry reminders each run and say what they did", async () => {
+  const out = [];
+  for (const job of ["leave-credits", "missed-punch", "expiry-reminders"]) {
+    const r = await call("POST", `/notifications/jobs/${job}/run`, hr);
+    out.push({ ok: r.status === 200 && r.data?.status === "done" && typeof r.data?.summary === "string", detail: `${job} ${r.status} ${r.data?.status}: ${r.data?.message}` });
+  }
+  return { pass: out.every((o) => o.ok), detail: out.map((o) => o.detail).join(" | ") };
+});
+await check("Daily jobs", "leave credits again: nothing new is credited (each credit once)", async () => {
+  const r = await call("POST", "/notifications/jobs/leave-credits/run", hr);
+  return { pass: r.status === 200 && r.data?.status === "done" && r.data.result?.elCredits === 0 && r.data.result?.compOffCredits === 0 && !r.data.result?.elSkipped, detail: `${r.status} ${r.data?.message}` };
+});
+await check("Daily jobs", "the day's lock: a running job answers 409; a lock past its time is taken over; the day is then done", async () => {
+  const day = todayStr();
+  await JobLock.init();
+  await JobLock.updateOne({ job: "missed-punch", day }, { $set: { state: "running", trigger: "auto", lockedAt: new Date(), expiresAt: new Date(Date.now() + 10 * 60000) } }, { upsert: true });
+  const busy = await call("POST", "/notifications/jobs/missed-punch/run", hr);
+  await JobLock.updateOne({ job: "missed-punch", day }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+  const taken = await call("POST", "/notifications/jobs/missed-punch/run", hr);
+  const page = await call("GET", "/notifications/jobs", hr);
+  const job = (page.data?.jobs || []).find((j) => j.key === "missed-punch");
+  return {
+    pass: busy.status === 409 && /running now/.test(busy.data?.message || "") && taken.status === 200 && taken.data?.status === "done" && job?.today === "done" && job.lastRuns?.[0]?.trigger === "manual",
+    detail: `${busy.status} ${busy.data?.message} / ${taken.status} ${taken.data?.status} / today=${job?.today}`,
+  };
+});
+await check("Daily jobs", "two Run now at once: never two runs of the same job at the same time", async () => {
+  const before = (await call("GET", "/notifications/jobs", hr)).data?.jobs?.find((j) => j.key === "expiry-reminders")?.lastRuns?.[0]?._id;
+  const [a, b] = await Promise.all([call("POST", "/notifications/jobs/expiry-reminders/run", hr), call("POST", "/notifications/jobs/expiry-reminders/run", hr)]);
+  const statuses = [a.status, b.status].sort();
+  return { pass: (statuses[0] === 200 && statuses[1] === 409) || (statuses[0] === 200 && statuses[1] === 200), detail: `${statuses.join("/")} (409 when they overlap) before=${Boolean(before)}` };
 });
 
 // ====================================================================

@@ -46,6 +46,8 @@ const env = {
   LOG_LEVEL: process.env.SMOKE_LOG_LEVEL || "warn",
   // Uploads go into hrms_smoke itself (GridFS), as in production.
   FILE_STORAGE: process.env.SMOKE_FILE_STORAGE || "database",
+  // The automatic daily check stays off: the smoke runs the jobs itself.
+  JOBS_AUTORUN: "off",
 };
 delete env.HRMS_PROD_CONFIRMED;
 

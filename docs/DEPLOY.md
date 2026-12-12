@@ -69,6 +69,7 @@ npm run prod -- src/scripts/backupDatabase.js
 | `IFSC_LOOKUP_URL` | optional; unset = Razorpay's public IFSC directory, `off` = no look-up |
 | `FILE_STORAGE` | `database` (branch `file-storage` and later; the production default, set it anyway). `local` would put files back on Render's wiped disk |
 | `FILE_STORAGE_BUDGET_MB` | branch `file-storage` and later: the most all uploaded files may take, in MB (default 250; see "File storage in the database") |
+| `JOBS_AUTORUN` | branch `daily-jobs` and later: leave unset (on in production); `off` stops the automatic daily jobs (step 12). Anything but `on`/`off` stops the API from starting |
 
 **The three data keys.** Until now Render had none of them (only
 `MONGO_URI`, `JWT_SECRET` and `CLIENT_URL`), which is why saving a PAN,
@@ -323,22 +324,42 @@ own account's email. Good result: the code arrives within a minute (you
 may ignore it; the password stays as it is). If not, the Render log shows
 "Account message failed" with the SMTP error (never the code).
 
-### 12. Scheduled jobs (first week, not on deploy day)
+### 12. Daily jobs (branch `daily-jobs` and later: automatic, free)
 
-**Decided 2026-12-11: not on day one. Set them up in the first week,
-before the month-end leave credit.** Nothing is scheduled yet. Each is a Render **Cron Job** (same repository
-and branch, Root Directory `server`, Build Command `npm ci`, the same
-environment variables as the web service), schedules in UTC:
+No Render Cron Job is needed. The API runs the three daily jobs itself:
+about 20 seconds after it starts (on the free plan, the first visit after
+a sleep starts it), then every hour while it is awake. Each job runs once
+per India-time day once it succeeds; a failed one is tried again at the
+next hourly check. A lock per job and day means a job never runs twice at
+the same time, also with several API copies. Every job is safe to run
+again and catches up missed days, so a late run still gives the right
+result. A day when nobody opens the app gets no run, and needs none.
 
-| Command | Suggested schedule | What it does |
-|---|---|---|
-| `npm run reminders:expiry` | `30 3 * * *` (09:00 IST) | bell reminders 30/15/7 days before DSC, registration and document expiry |
-| `npm run jobs:missed-punch` | decide | missed check-out handling |
-| `npm run jobs:leave-credits` | decide (monthly) | monthly leave credits |
+| Job | What it does |
+|---|---|
+| Leave credits | monthly earned leave (**nothing until HR sets the leave policy start date** on the Leave policy page) and comp-off for days worked on a weekly off or holiday |
+| Missed check-outs | flags past days with a check-in and no check-out |
+| Expiry reminders | bells 30, 15 and 7 days before DSC, registration and document expiry |
 
-DAR, task and policy reminders can be run by HR from the app (Profile,
-Reminder jobs) until they are scheduled. Render bills cron jobs by run
-time.
+HR (anyone with `notification.jobs.run`) sees them on **Profile, Jobs**:
+for each job, where it stands today, the last run (automatic or by whom,
+what it did, or why it failed), earlier runs, and a **Run now** button.
+Leave credits show a plain warning while no leave policy start date is
+set, because until then no earned leave is credited. DAR, task, policy and announcement reminders are on the same
+page and run only by hand.
+
+- Setting: `JOBS_AUTORUN`, unset = on with `NODE_ENV=production`, off
+  elsewhere (development servers, smoke runs and tests never write on
+  their own). Set `off` on Render only to stop the automatic runs.
+- A failure is logged as "Job failed" with the job, day and kind of error
+  only (never the message, which may hold personal data); the message is
+  on the page.
+- The scripts (`npm run jobs:leave-credits`, `jobs:missed-punch`,
+  `reminders:expiry`, each with `-- --dry-run`) still work by hand.
+
+Check after the deploy (HR): Profile, Jobs, "The daily jobs run by
+themselves"; within a minute of the first visit each daily job shows
+"Done for today", last run "automatically".
 
 ### 12a. Later: DigiLocker (nothing built)
 
