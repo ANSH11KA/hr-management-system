@@ -47,8 +47,16 @@ export const parseArray = value => {
 // Aadhaar input (aadhaarLast4, or the older aadhaarNumber key) ends up in
 // aadhaarLast4, still raw; validateProfile / validateIdentity check it and
 // prepareSensitiveFields keeps only the last 4 digits (utils/aadhaar.js).
+// hideBirthday is the person's own choice (PUT /celebrations/me); an
+// employee create or edit never sets it.
+const fromInput = (personal) => {
+  const result = moveAadhaarInput(personal);
+  delete result.hideBirthday;
+  return result;
+};
+
 export const normalizePersonal = personal => ({
-  ...moveAadhaarInput(personal),
+  ...fromInput(personal),
   firstName: cleanText(personal.firstName),
   middleName: cleanText(personal.middleName),
   lastName: cleanText(personal.lastName),
@@ -74,7 +82,7 @@ export const normalizeBank = bank => ({
 });
 
 export const normalizePersonalPatch = personal => {
-  const result = moveAadhaarInput(personal);
+  const result = fromInput(personal);
 
   for (const key of ["firstName", "middleName", "lastName"]) {
     if (hasOwn(personal, key)) {

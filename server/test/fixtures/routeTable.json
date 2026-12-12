@@ -2894,5 +2894,92 @@
    "requirePermission(user.access.manage)",
    "modules/users/controllers/userAccess.js#changeUserAccess"
   ]
+ },
+ {
+  "method": "GET",
+  "path": "/celebrations",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#celebrations"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/celebrations/me",
+  "chain": [
+   "middleware/auth.js#protect",
+   "middleware/auth.js#requireEmployeeProfile",
+   "modules/celebrations/controllers/celebrations.js#myBirthday"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/current",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#current"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/employee/:employeeId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#forEmployee"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#manageList"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/employees",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#candidates"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/awards",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#give"
+  ]
+ },
+ {
+  "method": "PUT",
+  "path": "/awards/:id",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#update"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/awards/:id/withdraw",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#withdraw"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/:id/history",
+  "chain": [
+   "middleware/auth.js#protect",
+   "requirePermission(award.manage)",
+   "modules/celebrations/controllers/celebrations.js#history"
+  ]
  }
 ]

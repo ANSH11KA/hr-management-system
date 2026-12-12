@@ -128,6 +128,9 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["Manage locations", "organization.location.manage", "organization", "location_manage"],
   ["Manage employee transfers", "organization.transfer.manage", "organization", "transfer_manage"],
 
+  // Celebrations and awards (reading is open to every signed-in person)
+  ["Give, change and withdraw awards", "award.manage", "celebrations", "manage"],
+
   // Access control (role management)
   ["View roles and permissions", "role.read", "access_control", "read"],
   ["Manage custom roles", "role.manage", "access_control", "manage"],

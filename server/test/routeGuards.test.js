@@ -26,6 +26,10 @@ const SIGNED_IN_ONLY = {
   "GET /leave-types": "leave type names and rules, shown to everyone who can apply or review",
   "GET /organization/pincode/:pin": "public postal data for address forms",
   "GET /organization/pincode/:pin/localities": "public postal data for address forms",
+  "GET /celebrations": "birthdays (day and month only, hidden ones left out) and work anniversaries, for everyone",
+  "PUT /celebrations/me": "hide or show my own birthday (req.employee only)",
+  "GET /awards/current": "the current awards, shown to everyone",
+  "GET /awards/employee/:employeeId": "an employee's awards, public recognition shown on their Profile",
 };
 
 const rows = (await routeTable()).filter((r) => r.method !== "USE");
