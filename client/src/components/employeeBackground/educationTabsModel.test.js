@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { TABS, filledCertification, filledQualification, tabOfPath } from "./educationTabsModel.js";
+import { TABS, filledCertification, filledQualification, tabOfPath, titleOf } from "./educationTabsModel.js";
 
 describe("education tabs", () => {
   it("in the order asked for", () => {
@@ -22,5 +22,16 @@ describe("education tabs", () => {
     assert.equal(filledQualification({ level: "Graduate", course: "B.Com" }), true);
     assert.equal(filledCertification({}), false);
     assert.equal(filledCertification({ name: "AWS" }), true);
+  });
+});
+
+describe("titles in the read-only view", () => {
+  it("High School and Intermediate: the school, not the level again", () => {
+    assert.deepEqual(titleOf({ level: "Secondary Education", course: "High School", institution: "Kendriya Vidyalaya" }), { title: "Kendriya Vidyalaya", institutionInTitle: true });
+    assert.deepEqual(titleOf({ level: "Higher Education", course: "Intermediate", institution: "" }), { title: "Intermediate", institutionInTitle: false });
+  });
+  it("other levels: the course or degree", () => {
+    assert.equal(titleOf({ level: "Graduate", course: "B.Com", institution: "Example College" }).title, "B.Com");
+    assert.equal(titleOf({ level: "", course: "Tally course" }).title, "Tally course");
   });
 });

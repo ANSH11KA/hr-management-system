@@ -1,5 +1,5 @@
 // The education tabs' plain helpers (EducationTabs.jsx). Pure.
-import { EDUCATION_TABS } from "../../shared/employeeBackground.js";
+import { EDUCATION_TABS, fieldsForLevel, levelLabel } from "../../shared/employeeBackground.js";
 
 export const TABS = [...EDUCATION_TABS, { key: "certifications", label: "Certifications" }, { key: "resume", label: "Resume" }];
 
@@ -17,4 +17,14 @@ export const tabOfPath = (background, path) => {
   if (list !== "education" || n === undefined) return "";
   const level = background?.education?.[Number(n)]?.level;
   return EDUCATION_TABS.find((t) => t.level === level)?.key || "";
+};
+
+// An entry's title in the read-only view. High School and Intermediate
+// have no course field (the level's name is stored as the course), so
+// their title is the school, not the level again under its heading.
+export const titleOf = (q = {}) => {
+  const text = (v) => (v === null || v === undefined ? "" : String(v).trim());
+  const hasCourse = fieldsForLevel(q.level).some(([k]) => k === "course");
+  if (!hasCourse && EDUCATION_TABS.some((t) => t.level === q.level)) return { title: text(q.institution) || levelLabel(q.level), institutionInTitle: Boolean(text(q.institution)) };
+  return { title: text(q.course) || levelLabel(q.level) || "Qualification", institutionInTitle: false };
 };

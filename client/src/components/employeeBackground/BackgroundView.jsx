@@ -1,6 +1,7 @@
 import { Award, FileText, GraduationCap, Phone, Briefcase, UserCheck } from "lucide-react";
 
 import { EDUCATION_TABS, MARKS_TYPES, educationByLevel, fieldsForLevel, levelLabel } from "../../shared/employeeBackground.js";
+import { titleOf } from "./educationTabsModel";
 
 const text = (value) => (value === null || value === undefined ? "" : String(value).trim());
 const relationOf = (c) => (c.relation === "Other" ? text(c.relationOther) || "Other" : text(c.relation));
@@ -36,7 +37,7 @@ function Row({ label, value }) {
 const Empty = ({ children }) => <p className="text-sm text-slate-500">{children}</p>;
 
 // One education entry's details, with the labels of its level's tab.
-function QualificationRows({ q }) {
+function QualificationRows({ q, institutionInTitle = false }) {
   const fields = fieldsForLevel(q.level);
   const shown = new Set(fields.map(([key]) => key));
   const labelOf = (key, fallback) => fields.find(([k]) => k === key)?.[1] || fallback;
@@ -44,7 +45,7 @@ function QualificationRows({ q }) {
     <dl className="mt-1 grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
       {!EDUCATION_TABS.some((t) => t.level === q.level) && <Row label="Level" value={q.level || "Not chosen"} />}
       {shown.has("stream") && <Row label="Stream" value={q.stream} />}
-      {shown.has("institution") && <Row label={labelOf("institution")} value={q.institution} />}
+      {shown.has("institution") && !institutionInTitle && <Row label={labelOf("institution")} value={q.institution} />}
       {shown.has("boardOrUniversity") && <Row label={labelOf("boardOrUniversity")} value={q.boardOrUniversity} />}
       {shown.has("fromYear") && <Row label="From year" value={q.fromYear} />}
       <Row label={labelOf("passingYear", "Year of passing")} value={q.passingYear} />
@@ -90,16 +91,19 @@ export default function BackgroundView({ background, documents = {}, onOpenDocum
                   <section key={level || "none"} className="space-y-2" data-testid="education-level-view">
                     <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{level ? levelLabel(level) : "Level not chosen"}</h5>
                     <ul className="space-y-2">
-                      {entries.map(({ entry: q, index }) => (
+                      {entries.map(({ entry: q, index }) => {
+                        const { title, institutionInTitle } = titleOf(q);
+                        return (
                         <li key={q._id || index} className="rounded-lg border border-slate-200 p-3">
                           <p className="break-words font-medium text-slate-900">
-                            {text(q.course) || levelLabel(q.level) || "Qualification"}
+                            {title}
                             {text(q.specialization) && <span className="font-normal text-slate-600"> · {q.specialization}</span>}
                           </p>
-                          <QualificationRows q={q} />
+                          <QualificationRows q={q} institutionInTitle={institutionInTitle} />
                           <div className="mt-1">{fileButton(q.certificate, "Certificate")}</div>
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   </section>
                 );
