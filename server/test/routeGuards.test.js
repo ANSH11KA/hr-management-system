@@ -30,6 +30,9 @@ const SIGNED_IN_ONLY = {
   "PUT /celebrations/me": "hide or show my own birthday (req.employee only)",
   "GET /awards/current": "the current awards, shown to everyone",
   "GET /awards/employee/:employeeId": "an employee's awards, public recognition shown on their Profile",
+  "GET /awards/past": "past awards, public recognition on the Celebrations page",
+  "GET /celebrations/photo/:employeeId": "photos only of people the Celebrations page shows (celebrating in the next 7 days or holding an award) or your own; anyone else 404",
+  "POST /celebrations/wishes": "a fixed wish to a colleague celebrating today, once per sender, person and day, never to yourself",
 };
 
 const rows = (await routeTable()).filter((r) => r.method !== "USE");

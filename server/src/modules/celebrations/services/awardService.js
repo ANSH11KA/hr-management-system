@@ -16,9 +16,11 @@ import { AWARD_TYPES, AWARD_TYPE_LABELS, WITHDRAW_REASON_MAX, parseAward, period
 import { ACTIVE_STATUSES } from "./celebrationService.js";
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
-const EMPLOYEE_FIELDS = "personal.firstName personal.lastName designation department employeeId employmentStatus user";
+const EMPLOYEE_FIELDS = "personal.firstName personal.lastName designation department employeeId employmentStatus user profilePicture.filename";
 
-const who = (e) => (e ? { _id: String(e._id), name: employeeName(e), designation: e.designation || "", department: e.department || "" } : null);
+// Never the photo's file name: only whether there is one (the photo comes
+// through GET /celebrations/photo/:employeeId).
+const who = (e) => (e ? { _id: String(e._id), name: employeeName(e), designation: e.designation || "", department: e.department || "", hasPhoto: Boolean(e.profilePicture?.filename) } : null);
 
 export const awardView = (a, { manage = false } = {}) => ({
   _id: String(a._id),
@@ -31,10 +33,10 @@ export const awardView = (a, { manage = false } = {}) => ({
   reason: a.reason,
   employee: who(a.employee),
   givenAt: a.createdAt,
+  givenBy: a.givenBy?.name || "",
   ...(manage
     ? {
         status: a.status,
-        givenBy: a.givenBy?.name || "",
         updatedAt: a.updatedAt,
         withdrawnAt: a.withdrawnAt,
         withdrawnBy: a.withdrawnBy?.name || "",
@@ -92,8 +94,10 @@ const tellWinner = async (employee, award) => {
   }
 };
 
+// The employee's account name is the fallback when the record has no
+// first or last name (employeeName).
 const populated = (query) =>
-  query.populate("employee", EMPLOYEE_FIELDS).populate("givenBy", "name").populate("withdrawnBy", "name");
+  query.populate({ path: "employee", select: EMPLOYEE_FIELDS, populate: { path: "user", select: "name" } }).populate("givenBy", "name").populate("withdrawnBy", "name");
 
 export const giveAward = async ({ body, user, today = todayStr() }) => {
   const input = parseAward(body, { today });
@@ -185,6 +189,16 @@ export const employeeAwards = async ({ employeeId }) => {
   const id = objectId(employeeId, { label: "Employee", required: true });
   const rows = await populated(Award.find({ employee: id, status: "active" }).sort({ periodStart: -1 }).limit(100)).lean();
   return { awards: rows.map((a) => awardView(a)) };
+};
+
+// Past awards (the Celebrations page): active awards whose period has
+// ended, newest first. limit: 1-100 (default 5).
+export const pastAwards = async ({ query = {}, today = todayStr() } = {}) => {
+  const limitText = query.limit === undefined || query.limit === "" ? "5" : String(query.limit);
+  if (!/^\d{1,3}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 100) throw badRequest("Limit must be from 1 to 100.");
+  const filter = { status: "active", periodEnd: { $lt: today } };
+  const [rows, total] = [await populated(Award.find(filter).sort({ periodEnd: -1, type: 1 }).limit(Number(limitText))).lean(), await Award.countDocuments(filter)];
+  return { total, awards: rows.map((a) => awardView(a)) };
 };
 
 // The Awards page (award.manage): every award of a year, withdrawn too.

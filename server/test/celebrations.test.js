@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { addDays, celebrationsBetween, isLeapYear, istParts, occurrenceIn } from "../src/modules/celebrations/services/celebrationRules.js";
 import { parseAward, periodOf, isCurrent, REASON_MAX } from "../src/modules/celebrations/services/awardRules.js";
-import { listCelebrations, parseRange } from "../src/modules/celebrations/services/celebrationService.js";
+import { listCelebrations, parseRange, sendWish } from "../src/modules/celebrations/services/celebrationService.js";
 import Employee from "../src/modules/employees/models/Employee.js";
 import { normalizePersonal, normalizePersonalPatch } from "../src/modules/employees/utils/employeeUtils.js";
 
@@ -85,12 +85,12 @@ describe("celebrations service", () => {
   afterEach(() => mock.restoreAll());
 
   test("the response has names, days and years of service only", async () => {
-    mock.method(Employee, "find", () => ({
-      lean: async () => [
-        { _id: "e1", personal: { firstName: "Asha", lastName: "Rao", dateOfBirth: new Date("1988-12-14T00:00:00Z") }, joiningDate: new Date("2019-12-13T00:00:00Z"), designation: "Lead", department: "Ops" },
-        { _id: "e2", personal: { firstName: "Hidden", lastName: "One", dateOfBirth: new Date("1990-12-13T00:00:00Z"), hideBirthday: true }, joiningDate: new Date("2026-01-01T00:00:00Z"), department: "Ops" },
-      ],
-    }));
+    const rows = [
+      { _id: "e1", personal: { firstName: "Asha", lastName: "Rao", dateOfBirth: new Date("1988-12-14T00:00:00Z") }, joiningDate: new Date("2019-12-13T00:00:00Z"), designation: "Lead", department: "Ops", profilePicture: { filename: "secret-file-123.jpg" }, company: { name: "Acme Pvt Ltd" } },
+      { _id: "e2", personal: { firstName: "Hidden", lastName: "One", dateOfBirth: new Date("1990-12-13T00:00:00Z"), hideBirthday: true }, joiningDate: new Date("2026-01-01T00:00:00Z"), department: "Ops" },
+    ];
+    const chain = { select: () => chain, populate: () => chain, lean: async () => rows };
+    mock.method(Employee, "find", () => chain);
     const out = await listCelebrations({ query: {}, employee: null, today: "2026-12-12" });
     const json = JSON.stringify(out);
     assert.deepEqual(out.items.map((i) => [i.kind, i.date, i.employee.name, i.years ?? null]), [
@@ -98,7 +98,24 @@ describe("celebrations service", () => {
       ["birthday", "2026-12-14", "Asha Rao", null],
     ]);
     assert.ok(!json.includes("1988") && !json.includes("1990") && !json.includes("Hidden"));
+    // A photo flag and the company name; never the photo's file name.
+    assert.equal(out.items[0].employee.hasPhoto, true);
+    assert.equal(out.items[0].company, "Acme Pvt Ltd");
+    assert.ok(!json.includes("secret-file") && !json.includes("filename") && !json.includes("dateOfBirth"));
     assert.equal(out.me, null);
+  });
+});
+
+describe("wishes: input checks before anything is read", () => {
+  const user = { _id: "64b000000000000000000009", name: "Sender" };
+  test("a bad person, a bad kind, or yourself: 400", async () => {
+    await assert.rejects(sendWish({ body: { employeeId: "nope", kind: "birthday" }, user }), (e) => (e.statusCode ?? e.status) === 400);
+    await assert.rejects(sendWish({ body: { employeeId: "64b000000000000000000001", kind: "party" }, user }), (e) => (e.statusCode ?? e.status) === 400);
+    await assert.rejects(sendWish({ body: { employeeId: "64b000000000000000000001" }, user }), (e) => (e.statusCode ?? e.status) === 400);
+    await assert.rejects(
+      sendWish({ body: { employeeId: "64b000000000000000000001", kind: "birthday" }, user, employee: { _id: "64b000000000000000000001" } }),
+      /yourself/
+    );
   });
 });
 

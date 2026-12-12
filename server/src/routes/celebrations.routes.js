@@ -14,9 +14,12 @@ const r = Router();
 r.get("/celebrations", protect, celebrations.celebrations);
 // The signed-in person's own "hide my birthday" switch.
 r.put("/celebrations/me", protect, requireEmployeeProfile, celebrations.myBirthday);
+r.get("/celebrations/photo/:employeeId", protect, celebrations.photo);
+r.post("/celebrations/wishes", protect, celebrations.wish);
 
 r.get("/awards/current", protect, celebrations.current);
 r.get("/awards/employee/:employeeId", protect, celebrations.forEmployee);
+r.get("/awards/past", protect, celebrations.past);
 
 const manageAwards = requirePermission("award.manage");
 r.get("/awards", protect, manageAwards, celebrations.manageList);

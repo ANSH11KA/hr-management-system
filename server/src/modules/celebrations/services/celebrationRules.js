@@ -54,15 +54,17 @@ const occurrencesBetween = (month, day, from, to) => {
 };
 
 // employees: [{ _id, name, designation, department, dateOfBirth,
-//   joiningDate, hideBirthday }]. selfId: the signed-in person's employee id
-// (sees their own hidden birthday, marked). Returns items sorted by date:
+//   joiningDate, hideBirthday, hasPhoto?, company? }]. selfId: the signed-in
+// person's employee id (sees their own hidden birthday, marked). Returns
+// items sorted by date (employee: { _id, name, designation, department,
+// hasPhoto }; never a date of birth, a file name or a path):
 //   { kind: "birthday", date, employee, self?, hidden? }
-//   { kind: "anniversary", date, years, employee, self? }
+//   { kind: "anniversary", date, years, company, employee, self? }
 export const celebrationsBetween = ({ employees = [], from, to, selfId = null }) => {
   const items = [];
   for (const e of employees) {
     const self = selfId && String(e._id) === String(selfId);
-    const who = { _id: String(e._id), name: e.name, designation: e.designation || "", department: e.department || "" };
+    const who = { _id: String(e._id), name: e.name, designation: e.designation || "", department: e.department || "", hasPhoto: Boolean(e.hasPhoto) };
     const born = istParts(e.dateOfBirth);
     if (born && (!e.hideBirthday || self)) {
       for (const { date } of occurrencesBetween(born.month, born.day, from, to)) {
@@ -73,7 +75,7 @@ export const celebrationsBetween = ({ employees = [], from, to, selfId = null })
     if (joined) {
       for (const { year, date } of occurrencesBetween(joined.month, joined.day, from, to)) {
         const years = year - joined.year;
-        if (years >= 1) items.push({ kind: "anniversary", date, years, employee: who, ...(self ? { self: true } : {}) });
+        if (years >= 1) items.push({ kind: "anniversary", date, years, company: e.company || "", employee: who, ...(self ? { self: true } : {}) });
       }
     }
   }

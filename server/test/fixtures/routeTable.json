@@ -2914,6 +2914,22 @@
  },
  {
   "method": "GET",
+  "path": "/celebrations/photo/:employeeId",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#photo"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/celebrations/wishes",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#wish"
+  ]
+ },
+ {
+  "method": "GET",
   "path": "/awards/current",
   "chain": [
    "middleware/auth.js#protect",
@@ -2926,6 +2942,14 @@
   "chain": [
    "middleware/auth.js#protect",
    "modules/celebrations/controllers/celebrations.js#forEmployee"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/awards/past",
+  "chain": [
+   "middleware/auth.js#protect",
+   "modules/celebrations/controllers/celebrations.js#past"
   ]
  },
  {
