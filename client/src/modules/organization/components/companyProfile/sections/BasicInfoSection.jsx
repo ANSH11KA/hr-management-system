@@ -9,6 +9,7 @@ import useOcr from "../../../../../hooks/useOcr";
 import CompanyLogo from "../CompanyLogo";
 import DocumentButton from "./DocumentButton";
 import OcrPanel from "./OcrPanel";
+import { OcrAdvice } from "../../../../../components/form/OcrStatus";
 import useSectionBridge from "../../../hooks/useSectionBridge";
 import useCompanyDocumentUrl from "../../../hooks/useCompanyDocumentUrl";
 import {
@@ -198,6 +199,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
         extracted: number,
         current: current.registrationNumber,
         error: check.ok ? null : check.error,
+        repaired: useLlpin ? found.repaired.llpin : found.repaired.cin,
       });
     }
 
@@ -268,6 +270,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
         extracted: found.pan,
         current: company.pan || "",
         error: check.ok ? null : check.error,
+        repaired: found.repaired.pan,
       });
     }
 
@@ -280,6 +283,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
         extracted: found.tan,
         current: undefined, // TANs aren't loaded here
         error: check.ok ? null : check.error,
+        repaired: found.repaired.tan,
       });
     }
 
@@ -524,6 +528,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
               onChange={(name, file) => chooseProof(file)}
               fileProps={{ compact: true }}
             />
+            <OcrAdvice className="mt-1" />
           </div>
         </div>
 
@@ -533,6 +538,7 @@ export default function BasicInfoSection({ company, setDirty, registerActions })
           ocr={ocr}
           rows={ocrRows}
           onApply={applyOcr}
+          onRetry={proofFile ? () => chooseProof(proofFile) : undefined}
           onDiscard={() => {
             setOcrRows(null);
             ocr.reset();

@@ -1,70 +1,213 @@
 @import "tailwindcss";
 
+/* UI redesign stage 1 tokens (docs/UI_REDESIGN_SPEC.md). Use these names
+   in new code: bg-ground, bg-surface, border-line, text-ink, text-accent ... */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
 
-  /* Status tones (Company Profile spec §2). Info = indigo, danger = red. */
+  /* Surfaces and lines */
+  --color-ground: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fafbfc; /* table header, row hover */
+  --color-line: #e3e6eb; /* card and table borders */
+  --color-divider: #eceef2; /* card header */
+  --color-divider-row: #eef0f3; /* rows */
+  --color-control: #d3d8e0; /* button and input borders */
+  --color-control-hover: #a9b1bf;
+  --color-menu-hover: #f1f3f6;
+
+  /* Text */
+  --color-ink: #171b26;
+  --color-ink-muted: #5b6474;
+  --color-ink-menu: #4a5263;
+  --color-ink-label: #3d4555;
+
+  /* The one accent. The brand colour replaces --color-accent later; hover
+     and soft follow it. */
+  --color-accent: #1f5ae0;
+  --color-accent-hover: #1747b5;
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 10%, #ffffff);
+
+  /* Accent scale, worked out from the one accent (600 = the accent, 700 =
+     its hover). The indigo scale points at it, so every existing indigo-*
+     class follows the accent and the brand colour later (part d). */
+  --color-accent-50: color-mix(in srgb, var(--color-accent) 6%, #ffffff);
+  --color-accent-100: color-mix(in srgb, var(--color-accent) 12%, #ffffff);
+  --color-accent-200: color-mix(in srgb, var(--color-accent) 24%, #ffffff);
+  --color-accent-300: color-mix(in srgb, var(--color-accent) 42%, #ffffff);
+  --color-accent-400: color-mix(in srgb, var(--color-accent) 66%, #ffffff);
+  --color-accent-500: color-mix(in srgb, var(--color-accent) 86%, #ffffff);
+  --color-accent-600: var(--color-accent);
+  --color-accent-700: var(--color-accent-hover);
+  --color-accent-800: color-mix(in srgb, var(--color-accent) 68%, #000000);
+  --color-accent-900: color-mix(in srgb, var(--color-accent) 54%, #000000);
+  --color-accent-950: color-mix(in srgb, var(--color-accent) 38%, #000000);
+
+  --color-indigo-50: var(--color-accent-50);
+  --color-indigo-100: var(--color-accent-100);
+  --color-indigo-200: var(--color-accent-200);
+  --color-indigo-300: var(--color-accent-300);
+  --color-indigo-400: var(--color-accent-400);
+  --color-indigo-500: var(--color-accent-500);
+  --color-indigo-600: var(--color-accent-600);
+  --color-indigo-700: var(--color-accent-700);
+  --color-indigo-800: var(--color-accent-800);
+  --color-indigo-900: var(--color-accent-900);
+  --color-indigo-950: var(--color-accent-950);
+
+  /* Status pairs (background / text). Green = approved, present, done;
+     amber = pending, late; red = rejected, absent, error; blue = in
+     progress, on leave, info; grey = draft, off, neutral. */
   --color-tone-ok-bg: #e6f4ec;
   --color-tone-ok-fg: #13693a;
   --color-tone-warn-bg: #fff3dc;
   --color-tone-warn-fg: #8a4b00;
+  --color-tone-danger-bg: #fdecea;
+  --color-tone-danger-fg: #b42318;
+  --color-tone-info-bg: #e7eefc;
+  --color-tone-info-fg: #1b4ab8;
   --color-tone-neutral-bg: #eef0f4;
   --color-tone-neutral-fg: #3d4555;
+
+  --color-avatar-bg: #e8ecf3;
+  --color-avatar-fg: #2b3445;
+  --color-tooltip-bg: #171b26;
+  --color-tooltip-fg: #ffffff;
+  --color-error: #b42318;
   --color-required: #b42318;
+
+  /* Type: text-ui (base 13/18), text-label (12/16), text-menu (11/14),
+     text-page-title (16/20), text-panel-title (15/20), text-stat (20/26). */
+  --text-ui: 13px;
+  --text-ui--line-height: 18px;
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-menu: 11px;
+  --text-menu--line-height: 14px;
+  --text-page-title: 16px;
+  --text-page-title--line-height: 20px;
+  --text-panel-title: 15px;
+  --text-panel-title--line-height: 20px;
+  --text-stat: 20px;
+  --text-stat--line-height: 26px;
+
+  /* Radius: badge 4 (rounded), control 6 (rounded-md), card 8 (rounded-lg)
+     are Tailwind's defaults; chips 14. */
+  --radius-chip: 14px;
+
+  /* Announcement strip: one pass in 45s, looping (animate-strip). */
+  --animate-strip: strip-scroll 45s linear infinite;
+  @keyframes strip-scroll {
+    from { transform: translateX(0); }
+    to { transform: translateX(-100%); }
+  }
+
+  /* Home dashboard charts (docs/HOME_DASHBOARD.md). Fixed meanings:
+     on time / present / office, late / remote, on leave, not checked in. */
+  --color-chart-ontime: #257de0;
+  --color-chart-late: #f47230;
+  --color-chart-leave: #00b894;
+  --color-chart-none: #c9ced8;
+  --color-chart-track: #eceef2;
+  /* Calendar tags (background / text); the letter carries the meaning. */
+  --color-tag-meeting-bg: #cce3fd;
+  --color-tag-meeting-fg: #0e3d7e;
+  --color-tag-holiday-bg: #e3e6eb;
+  --color-tag-holiday-fg: #2b3445;
+  --color-tag-announcement-bg: #cff3ea;
+  --color-tag-announcement-fg: #00574a;
+  --color-tag-task-bg: #fde3d5;
+  --color-tag-task-fg: #7a2e0a;
 }
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-800 antialiased;
+    @apply bg-ground text-ui text-ink antialiased;
+  }
+
+  /* Text-like inputs and selects: 32px. Checkboxes, radios, file and
+     range inputs keep their own size. */
+  :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]), select) {
+    @apply h-8 py-0;
   }
   input, select, textarea {
-    @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition
-           focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100;
+    @apply rounded-md border border-control bg-surface px-[9px] text-ui text-ink outline-none transition
+           hover:border-control-hover
+           focus:border-accent focus:ring-2 focus:ring-accent-soft
+           disabled:bg-surface-subtle disabled:text-ink-muted;
   }
+  textarea {
+    @apply py-[7px];
+  }
+  input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] {
+    @apply border-error;
+  }
+
   thead {
-    @apply bg-slate-50 text-xs uppercase tracking-wide text-slate-500;
+    @apply bg-surface-subtle text-label font-semibold text-ink-muted;
   }
   tbody tr {
-    @apply transition-colors hover:bg-slate-50;
+    @apply transition-colors hover:bg-surface-subtle;
   }
+
+  /* Visible keyboard focus wherever a component sets none (zero
+     specificity: any focus utility on the element wins). */
+  :where(a, button, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+}
+
+/* Text inputs and selects have a fixed height, so vertical padding only
+   squeezes the text: many pages still pass py-2 / py-2.5 from the old
+   42px fields, which clipped the text at 32px. Unlayered, so it beats
+   those utilities; single-line fields centre their text by themselves.
+   Horizontal padding and explicit heights (h-10 ...) are untouched. */
+:is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]), select) {
+  padding-block: 0;
 }
 
 @utility card {
-  @apply rounded-xl border border-slate-200 bg-white shadow-sm;
+  @apply rounded-lg border border-line bg-surface;
 }
 
 @utility btn-primary {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-accent bg-accent text-white hover:border-accent-hover hover:bg-accent-hover;
 }
 
 @utility btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-300 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-control bg-surface text-ink hover:border-control-hover;
 }
 
 @utility btn-danger {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-error bg-error text-white hover:brightness-90;
 }
 
 @utility btn-success {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-tone-ok-fg bg-tone-ok-fg text-white hover:brightness-110;
 }
 
 @utility btn-warning {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-3.5 border-tone-warn-fg bg-tone-warn-fg text-white hover:brightness-110;
 }
 
-/* Form controls (spec §2): 42px inputs, read-only fill. */
+/* Small button: add to any btn-*: "btn-secondary btn-sm". */
+@utility btn-sm {
+  @apply h-7 px-2.5 text-label;
+}
+
+/* Form controls: 32px inputs (UI redesign spec), read-only fill. */
 @utility field-control {
-  @apply h-[42px] w-full;
+  @apply h-8 w-full;
 }
 
 @utility field-readonly {
-  @apply cursor-default bg-slate-100 text-slate-600 focus:border-slate-300 focus:ring-0;
+  @apply cursor-default bg-surface-subtle text-ink-muted focus:border-control focus:ring-0;
 }
 
-/* Pill badges, 22px high. Combine: "badge badge-ok". */
+/* Badges, 20px high (spec). Combine: "badge badge-ok". */
 @utility badge {
-  @apply inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium;
+  @apply inline-flex h-5 items-center gap-1 whitespace-nowrap rounded px-[7px] text-label font-semibold;
 }
 
 @utility badge-ok {
@@ -76,7 +219,7 @@
 }
 
 @utility badge-info {
-  @apply bg-indigo-50 text-indigo-700;
+  @apply bg-tone-info-bg text-tone-info-fg;
 }
 
 @utility badge-neutral {
@@ -84,7 +227,78 @@
 }
 
 @utility badge-danger {
-  @apply bg-red-50 text-red-700;
+  @apply bg-tone-danger-bg text-tone-danger-fg;
+}
+
+/* Number cards (components/shared/NumberCards.jsx): one row, never wraps;
+   the detail box opens under the card on hover and keyboard focus, and
+   on the last two cards lines up with the right edge. */
+@layer components {
+  .number-cards {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .number-card-slot {
+    position: relative;
+    min-width: 0;
+  }
+  .number-card {
+    display: block;
+    min-width: 0;
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    background: var(--color-surface);
+    padding: 8px 10px;
+    color: inherit;
+  }
+  .number-card-tip {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    z-index: 6;
+    width: max-content;
+    max-width: 230px;
+    border-radius: 6px;
+    background: var(--color-tooltip-bg);
+    color: var(--color-tooltip-fg);
+    padding: 6px 9px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    white-space: normal;
+  }
+  .number-card:hover .number-card-tip,
+  .number-card:focus .number-card-tip {
+    display: block;
+  }
+  .number-card-slot:nth-last-child(-n + 2) .number-card-tip {
+    left: auto;
+    right: 0;
+  }
+  /* 720px or narrower: still one row, but it scrolls sideways; each card is
+     at least 130px and as wide as its label and value, so nothing is cut.
+     The detail box is off here: the scrolling row would clip it (and there's
+     no hover on touch). */
+  @media (max-width: 720px) {
+    .number-cards {
+      grid-auto-columns: minmax(max-content, 1fr);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x proximity;
+      -webkit-overflow-scrolling: touch;
+    }
+    .number-card-slot {
+      min-width: 130px;
+      scroll-snap-align: start;
+    }
+    .number-card:hover .number-card-tip,
+    .number-card:focus .number-card-tip {
+      display: none;
+    }
+  }
 }
 
 @utility page-title {
@@ -134,13 +348,39 @@
   border-color: transparent;
 }
 .cp-compact :is(.field-control, select, input:not([type="checkbox"], [type="radio"], [type="file"])) {
-  height: 36px;
+  height: 32px;
   padding-block: 0;
 }
 .cp-compact :is(.btn-primary, .btn-secondary, .btn-danger, .btn-success, .btn-warning):not(.btn-compact) {
-  height: 36px;
+  height: 32px;
   padding-block: 0;
 }
 .cp-compact :is(th, td:not([colspan])) {
   padding: 8px 12px;
+}
+
+/* Home dashboard chart animations; they replay when the selected day
+   changes (the charts are keyed by the day). None with reduced motion. */
+@keyframes home-donut-draw {
+  from { stroke-dasharray: 0 var(--c); }
+  to { stroke-dasharray: var(--len) var(--rest); }
+}
+@keyframes home-grow-up {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes home-fill-right {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes home-line-draw {
+  from { stroke-dashoffset: var(--path); }
+  to { stroke-dashoffset: 0; }
+}
+.home-donut-seg { animation: home-donut-draw 0.9s ease-out both; }
+.home-col { transform-origin: bottom; animation: home-grow-up 0.7s ease-out both; }
+.home-fill { transform-origin: left; animation: home-fill-right 0.8s ease-out both; }
+.home-line { stroke-dasharray: var(--path); animation: home-line-draw 1.1s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .home-donut-seg, .home-col, .home-fill, .home-line { animation: none; }
 }

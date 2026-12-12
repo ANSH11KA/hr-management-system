@@ -3,28 +3,35 @@ import { ArrowRight } from "lucide-react";
 import { tones } from "./utils";
 import { Sparkline } from "./SparkLine";
 
-// Small card: label, value, 7-day graph. Hover reveals the explanation and a link to the detail page.
+// Number card (UI redesign spec): label, value and 7-day graph on the card.
+// The explanation, the 7-day figures and the link hint open in the detail
+// box under the card on hover and on keyboard focus. Sits in a
+// "number-cards" row (one row, never wraps); the whole card is a link.
 export function StatCard({ label, value, icon: Icon, tone = "indigo", to, trend, description }) {
   const t = tones[tone] || tones.indigo;
   const pts = Array.isArray(trend) ? trend.map(Number).filter(Number.isFinite) : [];
   const avg = pts.length ? pts.reduce((a, b) => a + b, 0) / pts.length : null;
+  const shown = value ?? 0;
 
   return (
-    <Link to={to} className="group relative block overflow-hidden rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-      <div className="flex items-center gap-2">
-        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${t.icon}`}><Icon size={15} /></span>
-        <p className="truncate text-xs font-medium text-slate-500">{label}</p>
-      </div>
-      <p className="mt-1.5 truncate text-xl font-bold text-slate-900">{value ?? 0}</p>
-      <Sparkline data={trend} color={t.line} />
+    <div className="number-card-slot">
+      <Link to={to} className="number-card hover:border-control-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded ${t.icon}`}><Icon size={12} aria-hidden="true" /></span>
+          <span className="truncate text-label font-medium text-ink-muted">{label}</span>
+        </span>
+        <span className="block truncate text-stat font-bold text-ink">{shown}</span>
+        <Sparkline data={trend} color={t.line} />
 
-      <div className="absolute inset-0 flex flex-col justify-between bg-white/95 p-3 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
-        <p className="text-xs leading-4 text-slate-600">{description}</p>
-        {avg !== null && (
-          <p className="text-[11px] text-slate-500">7-day avg {avg.toFixed(1)} · high {Math.max(...pts)} · low {Math.min(...pts)}</p>
-        )}
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600">View details <ArrowRight size={12} /></span>
-      </div>
-    </Link>
+        <span role="tooltip" className="number-card-tip">
+          <span className="block font-semibold">{label}: {shown}</span>
+          {description && <span className="block">{description}</span>}
+          {avg !== null && (
+            <span className="block">7-day avg {avg.toFixed(1)} · high {Math.max(...pts)} · low {Math.min(...pts)}</span>
+          )}
+          <span className="mt-0.5 inline-flex items-center gap-1 font-semibold">View details <ArrowRight size={12} aria-hidden="true" /></span>
+        </span>
+      </Link>
+    </div>
   );
 }

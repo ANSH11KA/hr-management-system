@@ -46,6 +46,7 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View tasks", "task.read", "tasks", "read"],
   ["Manage task templates", "task.manage", "tasks", "manage"],
   ["Create task assignments", "task_assignment.create", "tasks", "assignment_create"],
+  ["Assign tasks to others", "task_assignment.assign", "tasks", "assignment_assign"],
   ["View task assignments", "task_assignment.read", "tasks", "assignment_read"],
   ["View team task assignments", "task_assignment.team.read", "tasks", "assignment_team_read"],
   ["View organization task assignments", "task_assignment.org.read", "tasks", "assignment_org_read"],
@@ -66,6 +67,11 @@ export const PERMISSION_DEFINITIONS = Object.freeze([
   ["View team daily reports", "dar.team.read", "reports", "team_read"],
   ["View organization daily reports", "dar.org.read", "reports", "org_read"],
   ["Review daily reports", "dar.review", "reports", "review"],
+
+  // Work breakdown (docs/WORK_BREAKDOWN.md): entries under a task or a
+  // daily-report line. Reading follows the task and DAR read permissions.
+  ["Add own work breakdown entries", "work_breakdown.write", "work_breakdown", "write"],
+  ["Add manager remarks to work breakdown entries", "work_breakdown.remark", "work_breakdown", "remark"],
 
   // Leave
   ["Apply for leave", "leave.apply", "leaves", "apply"],
@@ -186,6 +192,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "holiday.read",
     "task.read",
     "task_assignment.create",
+    "task_assignment.assign",
     "task_assignment.read",
     "task_assignment.team.read",
     "task_assignment.progress",
@@ -199,6 +206,8 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "dar.own.read",
     "dar.team.read",
     "dar.review",
+    "work_breakdown.write",
+    "work_breakdown.remark",
     "leave.apply",
     "leave.own.read",
     "leave.cancel",
@@ -212,6 +221,9 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "performance.team.read",
     "performance.team.submit",
     "dsc.own.manage",
+    // Managers are employees too: their own salary ("My Salary") and
+    // payslips (2026-12-09, user's decision; before, only "My Payslips").
+    "payroll.own.read",
     "payslip.own.read",
   ]),
 
@@ -234,6 +246,7 @@ export const DEFAULT_ROLE_PERMISSIONS = Object.freeze({
     "dar.create",
     "dar.update",
     "dar.own.read",
+    "work_breakdown.write",
     "leave.apply",
     "leave.own.read",
     "leave.cancel",

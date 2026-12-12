@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ScanText } from "lucide-react";
 
 import OcrReviewTable from "../../../../../components/form/OcrReviewTable";
+import { OcrFailure, OcrReading } from "../../../../../components/form/OcrStatus";
 import { useAuth } from "../../../../../hooks/useAuth";
+import { can } from "../../../../../utils/access";
 
 const SOURCE_LABELS = {
   "pdf-text": "Read from the PDF's text",
@@ -19,7 +20,7 @@ const SOURCE_DETAIL = {
 
 const formatDuration = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
 
-// HR only: the raw text the values were read from, to see why a value was
+// Company profile managers only: the raw text the values were read from, to see why a value was
 // missed or misread.
 function ExtractedText({ ocr }) {
   const [open, setOpen] = useState(false);
@@ -63,31 +64,15 @@ function ExtractedText({ ocr }) {
 
 // Shows OCR progress, errors and the review table.
 // ocr: the useOcr() object. rows: review rows, or null before reading.
-export default function OcrPanel({ ocr, rows, onApply, onDiscard, note }) {
+// onRetry: reads the same file again (shown after a failure).
+export default function OcrPanel({ ocr, rows, onApply, onDiscard, onRetry, note }) {
   const { user } = useAuth();
-  const isHr = user?.role === "hr";
+  // The extracted text, for whoever manages company profiles.
+  const isHr = can(user, "organization.company.manage");
 
-  if (ocr.status === "reading") {
-    return (
-      <div role="status" className="cp-block space-y-2 text-sm text-slate-700">
-        <p className="flex items-center gap-2 font-medium">
-          <ScanText size={16} aria-hidden="true" className="text-indigo-600" />
-          Reading the document… {ocr.progress > 0 && <span className="font-mono">{ocr.progress}%</span>}
-        </p>
-        <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
-          <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${Math.max(ocr.progress, 5)}%` }} />
-        </div>
-      </div>
-    );
-  }
+  if (ocr.status === "reading") return <OcrReading ocr={ocr} />;
 
-  if (ocr.status === "error") {
-    return (
-      <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-        {ocr.error}
-      </p>
-    );
-  }
+  if (ocr.status === "error") return <OcrFailure ocr={ocr} onRetry={onRetry} onManual={onDiscard} />;
 
   if (ocr.status === "done" && rows) {
     return (

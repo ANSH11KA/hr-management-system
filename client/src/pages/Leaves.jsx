@@ -28,8 +28,10 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
+import { can, scopeOf, SCOPES } from "../utils/access";
 import StatusBadge from "../components/shared/StatusBadge";
 import Alert from "../components/shared/Alert";
+import { NumberCards, NumberCard } from "../components/shared/NumberCards";
 import LeaveBalanceCards from "../components/leave/LeaveBalanceCards";
 import LeavePreview from "../components/leave/LeavePreview";
 import { useLeaveTypes } from "../hooks/useLeaveTypes";
@@ -138,47 +140,10 @@ const getInitials = (name) =>
 const getStatus = (status) =>
   String(status || "Pending").toLowerCase();
 
-const SummaryCard = ({
-  label,
-  value,
-  subtitle,
-  icon: Icon,
-  tone,
-}) => {
-  const styles = {
-    indigo: "bg-indigo-50 text-indigo-600 ring-indigo-100",
-    amber: "bg-amber-50 text-amber-600 ring-amber-100",
-    emerald: "bg-emerald-50 text-emerald-600 ring-emerald-100",
-    rose: "bg-rose-50 text-rose-600 ring-rose-100",
-    blue: "bg-blue-50 text-blue-600 ring-blue-100",
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-500">
-            {label}
-          </p>
-
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {value}
-          </p>
-
-          <p className="mt-1 text-xs text-slate-400">
-            {subtitle}
-          </p>
-        </div>
-
-        <span
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 ${styles[tone]}`}
-        >
-          <Icon size={21} />
-        </span>
-      </div>
-    </div>
-  );
-};
+// Number card (shared component); the subtitle shows in its detail box.
+const SummaryCard = ({ label, value, subtitle, icon }) => (
+  <NumberCard label={label} value={value} detail={subtitle} icon={icon} />
+);
 
 const EmptyState = ({ title, description }) => (
   <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-14 text-center">
@@ -267,8 +232,13 @@ export default function Leaves() {
   const { user } = useAuth();
   const leaveTypes = useLeaveTypes();
 
-  const isHrRole = user?.role === "hr";
-  const isManagerRole = user?.role === "manager";
+  // The view from the leave permissions; deciding needs leave.review and
+  // changing a decision leave.override (the server checks both).
+  const leaveScope = scopeOf(user, SCOPES.leave);
+  const isHrRole = leaveScope === "org";
+  const isManagerRole = leaveScope === "team";
+  const canReview = can(user, "leave.review");
+  const canOverride = can(user, "leave.override");
   // HR and managers switch between the requests they review and their own
   // leave (applied like any employee; a manager's or HR user's leave is
   // approved by their own manager, or HR if they don't report to anyone).
@@ -698,7 +668,7 @@ export default function Leaves() {
     : manager
       ? "Monitor leave requests submitted by employees in your reporting hierarchy."
       : isManagerRole || isHrRole
-        ? `Apply for your own leave. It is approved by your manager, or by ${isHrRole ? "another HR user" : "HR"} if you don't report to anyone.`
+        ? `Apply for your own leave. It is approved by your manager, or by ${isHrRole && canReview ? "another HR user" : "HR"} if you don't report to anyone.`
         : "Apply for leave, review your application history and track request status.";
 
   const today = new Date().toLocaleDateString("en-CA", {
@@ -777,7 +747,7 @@ export default function Leaves() {
       {/* HR / Manager summary */}
       {reviewer && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <NumberCards label="Leave summary">
             <SummaryCard
               label="Total requests"
               value={stats.total}
@@ -809,7 +779,7 @@ export default function Leaves() {
               icon={XCircle}
               tone="rose"
             />
-          </div>
+          </NumberCards>
 
           {stats.pending > 0 && admin && (
             <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -845,7 +815,7 @@ export default function Leaves() {
       {/* Employee dashboard */}
       {!reviewer && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <NumberCards label="Leave request summary">
             <SummaryCard
               label="Total requests"
               value={stats.total}
@@ -877,7 +847,7 @@ export default function Leaves() {
               icon={XCircle}
               tone="rose"
             />
-          </div>
+          </NumberCards>
 
           {/* Leave balances and policy summary */}
           <LeaveBalanceCards reloadKey={reloadKey} />
@@ -1551,10 +1521,10 @@ export default function Leaves() {
                 )}
 
                 {/* Action footer */}
-                {(admin &&
+                {(admin && canReview &&
                   (isPending || ["Approved", "Rejected"].includes(row.status))) ||
                   (!reviewer && isPending) ||
-                  (manager && isPending) ? (
+                  (manager && canReview && isPending) ? (
                   <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div className="text-xs text-slate-500">
                       {currentStageLabel(row)
@@ -1567,7 +1537,7 @@ export default function Leaves() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {reviewer && isPending && (
+                      {reviewer && canReview && isPending && (
                         <>
                           <button
                             type="button"
@@ -1621,7 +1591,7 @@ export default function Leaves() {
                         </button>
                       )}
 
-                      {admin &&
+                      {admin && canOverride &&
                         ["Approved", "Rejected"].includes(row.status) && (
                           <button
                             type="button"

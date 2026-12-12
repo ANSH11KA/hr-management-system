@@ -92,7 +92,7 @@ export { getSubordinateIds };
 //   - otherwise HR reviews anyone's;
 //   - a manager reviews leave of their direct and indirect reports, so a
 //     manager's own leave goes to their manager (or HR if they have none).
-// reviewerRole: "hr" = organisation-wide scope (leave.org.read), else
+// reviewerRole: "hr" = reviews organisation-wide (reviewsLeaveOrgWide), else
 // "manager". subordinateIds: the reviewer's direct and indirect reports.
 export const assertCanReviewLeave = ({
   leaveEmployeeId,
@@ -158,13 +158,18 @@ export const previewLeaveRequest = async ({ employeeId, leaveType, startDate, en
   return { leaveType: code, paid: type.paid, requestedDays, balance, ...allocateDays({ leaveType: type, requestedDays, balance }) };
 };
 
-// Who the applicant is, for assertCanReviewLeave: an HR user (can see
-// everyone's leave) and whether someone in their manager chain can review
+// Reviews leave at organisation level: may review leave (leave.review) and
+// sees everyone's (leave.org.read). Seeing everyone's alone (a read-only
+// role) is not reviewing: such a person's leave is routed like anyone's.
+export const reviewsLeaveOrgWide = (permissions = []) => permissions.includes("leave.review") && permissions.includes("leave.org.read");
+
+// Who the applicant is, for assertCanReviewLeave: an HR user (reviews
+// leave organisation-wide) and whether someone in their manager chain can review
 // leave (chainHasReviewer); if nobody can, it escalates to HR.
 export const leaveApplicantContext = async (employeeId, session = null) => {
   const employee = await Employee.findById(employeeId).select("user").session(session).lean();
   const permissions = employee?.user ? await getUserPermissionCodes(employee.user) : [];
-  const applicantIsHr = permissions.includes("leave.org.read");
+  const applicantIsHr = reviewsLeaveOrgWide(permissions);
   // Only an HR applicant's rule depends on the chain.
   const applicantHasManager = applicantIsHr ? await chainHasReviewer(employeeId, "leave.review", { session }) : false;
   return { applicantIsHr, applicantHasManager };

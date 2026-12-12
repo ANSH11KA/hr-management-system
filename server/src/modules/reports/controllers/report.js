@@ -259,6 +259,9 @@ const prepareTasks = async (
 
   const seenReferences = new Set();
   const prepared = [];
+  // A line saved again keeps its _id, so what hangs off it (work
+  // breakdown entries) stays attached. Each old _id is reused at most once.
+  const usedLineIds = new Set();
 
   for (const item of tasks) {
     const assignmentId = item.taskAssignment || null;
@@ -485,12 +488,19 @@ const prepareTasks = async (
     // PRESERVE OLD ENTRY STATE
     // ---------------------------------
 
-    const oldTask = findOldTaskEntry(
-      oldTasks,
-      referenceType,
-      referenceId,
-      taskNameSnapshot
-    );
+    const sameLine = item._id
+      ? oldTasks.find((old) => old._id && String(old._id) === String(item._id) && !usedLineIds.has(String(old._id)))
+      : null;
+    const oldTask =
+      sameLine ||
+      findOldTaskEntry(
+        oldTasks,
+        referenceType,
+        referenceId,
+        taskNameSnapshot
+      );
+    const keptLineId = oldTask?._id && !usedLineIds.has(String(oldTask._id)) ? oldTask._id : null;
+    if (keptLineId) usedLineIds.add(String(keptLineId));
 
     const blockerResult = await prepareBlockers(
       item.blockers,
@@ -504,6 +514,8 @@ const prepareTasks = async (
     const now = new Date();
 
     prepared.push({
+      ...(keptLineId ? { _id: keptLineId } : {}),
+
       // Legacy reference stays null for new assignment/manual entries.
       task: predefinedTask?._id || null,
 

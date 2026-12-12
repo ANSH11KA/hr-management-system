@@ -2,6 +2,7 @@ import { useState } from "react";
 import { QrCode, ScanText } from "lucide-react";
 
 import FileDrop from "../../../../components/form/FileDrop";
+import { OcrAdvice, OcrFailure, OcrReading } from "../../../../components/form/OcrStatus";
 import useOcr from "../../../../hooks/useOcr";
 import { decodeAadhaarQrText } from "../../ocr/aadhaarQr";
 import { extractAadhaarFields } from "../../ocr/aadhaarExtract";
@@ -92,6 +93,7 @@ export default function DocumentReader({ kind, onRead }) {
       </div>
 
       <FileDrop id={`read-${kind}`} value={file} onChange={start} prompt={config.prompt} compact />
+      <OcrAdvice />
 
       {message && <p className="text-xs text-slate-600">{message}</p>}
 
@@ -100,16 +102,8 @@ export default function DocumentReader({ kind, onRead }) {
           Looking for the Secure QR…
         </p>
       )}
-      {step === "ocr" && (
-        <p role="status" className="text-sm text-slate-600">
-          Reading the text… {ocr.progress ? `${Math.round(ocr.progress)}%` : ""}
-        </p>
-      )}
-      {step === "error" && (
-        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-          {ocr.error || "Couldn't read this file. Enter the values by hand."}
-        </p>
-      )}
+      {step === "ocr" && <OcrReading ocr={ocr} />}
+      {step === "error" && <OcrFailure ocr={ocr} onRetry={() => file && start(file)} onManual={reset} />}
 
       {step === "review" && (
         <p role="status" className="text-xs text-slate-600">

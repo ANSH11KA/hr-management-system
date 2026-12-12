@@ -53,10 +53,6 @@ export default function Login() {
   }
 
   if (user) {
-    if (isManagerLogin && user.role !== "manager") {
-      return <Navigate to="/" replace />;
-    }
-
     return <Navigate to="/" replace />;
   }
 
@@ -76,8 +72,9 @@ export default function Login() {
           form.password
         );
 
-        // Only managers can use the manager login page
-        if (loggedInUser?.role !== "manager") {
+        // Only accounts whose sign-in page is this one (the server decides
+        // from permissions: team-level and no organisation-level access).
+        if (loggedInUser?.loginPath !== "/manager-login") {
           logout();
           setError(
             "This account is not registered as a manager."
@@ -229,6 +226,7 @@ export default function Login() {
             </label>
 
             {/* Password */}
+            <div>
             <label className="block text-sm font-semibold text-slate-700">
               Password
 
@@ -254,6 +252,16 @@ export default function Login() {
                 />
               </div>
             </label>
+            <div className="mt-2 text-right">
+              <Link
+                to={isManagerLogin ? "/forgot-password?from=manager" : "/forgot-password"}
+                state={{ email: form.email.trim() }}
+                className="text-sm font-semibold text-indigo-600 hover:text-indigo-700"
+              >
+                Forgot password?
+              </Link>
+            </div>
+            </div>
 
             {/* Submit */}
             <button

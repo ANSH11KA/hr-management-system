@@ -19,6 +19,7 @@ import {
 
 import { listCompanies } from "../services/organizationService";
 import { errMsg } from "../../../api";
+import { scrollPage } from "../../../utils/scrollPage";
 
 const emptyForm = {
   company: "",
@@ -32,6 +33,8 @@ export default function BusinessUnits() {
   const [units, setUnits] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
+  // The add/edit form is hidden until the Add button or a row's Edit opens it.
+  const [showForm, setShowForm] = useState(false);
 
   const [selectedCompany, setSelectedCompany] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -87,6 +90,21 @@ export default function BusinessUnits() {
     setEditingId(null);
   };
 
+  const closeForm = () => {
+    resetForm();
+    setShowForm(false);
+  };
+
+  // The Add button opens an empty form, or closes the open one.
+  const toggleForm = () => {
+    if (showForm) {
+      closeForm();
+      return;
+    }
+    resetForm();
+    setShowForm(true);
+  };
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
@@ -120,7 +138,7 @@ export default function BusinessUnits() {
         setSuccess("Business Unit created successfully.");
       }
 
-      resetForm();
+      closeForm();
       await loadUnits();
     } catch (err) {
       setError(errMsg(err));
@@ -130,6 +148,7 @@ export default function BusinessUnits() {
   };
 
   const handleEdit = (unit) => {
+    setShowForm(true);
     setEditingId(unit._id);
     setForm({
       company: unit.company?._id || unit.company || "",
@@ -141,7 +160,7 @@ export default function BusinessUnits() {
     setSelectedCompany(unit.company?._id || unit.company || "");
     setError("");
     setSuccess("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    scrollPage({ top: 0, behavior: "smooth" });
   };
 
   const handleStatus = async (unit) => {
@@ -190,11 +209,13 @@ export default function BusinessUnits() {
 
         <button
           type="button"
-          onClick={resetForm}
+          onClick={toggleForm}
+          aria-expanded={showForm}
+          aria-controls="business-unit-form"
           className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
         >
-          <Plus size={17} />
-          New Business Unit
+          {showForm ? <X size={17} /> : <Plus size={17} />}
+          {showForm ? "Close" : "New Business Unit"}
         </button>
       </div>
 
@@ -216,7 +237,9 @@ export default function BusinessUnits() {
         </div>
       )}
 
+      {showForm && (
       <form
+        id="business-unit-form"
         onSubmit={handleSubmit}
         className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
       >
@@ -313,13 +336,14 @@ export default function BusinessUnits() {
 
           <button
             type="button"
-            onClick={resetForm}
+            onClick={closeForm}
             className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
             Cancel
           </button>
         </div>
       </form>
+      )}
 
       <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-5">

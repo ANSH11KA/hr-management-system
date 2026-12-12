@@ -23,7 +23,7 @@ export const taskPermissions = (user) => {
   return {
     canCreate: codes.has("task_assignment.create"),
     // Assign to others: HR anyone, managers their team.
-    canAssignOthers: codes.has("task_assignment.create") && (org || team),
+    canAssignOthers: codes.has("task_assignment.assign") && (org || team),
     canReview: codes.has("task_assignment.review"),
     canProgress: codes.has("task_assignment.progress"),
     canHelpRequest: codes.has("help_request.create"),

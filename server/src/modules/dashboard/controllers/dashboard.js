@@ -9,6 +9,8 @@ import { wrap } from "../../../shared/utils/wrap.js";
 import { scopeLevel } from "../../../modules/employees/services/teamScope.js";
 import { buildWorkDashboard } from "../services/workDashboard.js";
 import { todayStr } from "../../../shared/utils/time.js";
+import { buildCalendar, buildOverview } from "../services/overview.js";
+import { buildMyHome } from "../services/myHome.js";
 
 // ==========================================
 // CONSTANTS
@@ -656,4 +658,18 @@ export const dashboard = wrap(async (req, res) => {
 
 export const workDashboard = wrap(async (req, res) => {
   res.json(await buildWorkDashboard({ permissions: req.permissions || [], employee: req.employee, user: req.user }));
+});
+// Home dashboard (docs/HOME_DASHBOARD.md): one day's overview and a month's
+// calendar for the organisation or the team.
+export const overview = wrap(async (req, res) => {
+  res.json(await buildOverview({ permissions: req.permissions || [], employee: req.employee, date: req.query?.date }));
+});
+
+export const calendar = wrap(async (req, res) => {
+  res.json(await buildCalendar({ permissions: req.permissions || [], employee: req.employee, month: req.query?.month, company: req.query?.company }));
+});
+
+// Employee version: the signed-in employee's own month (services/myHome.js).
+export const myHome = wrap(async (req, res) => {
+  res.json(await buildMyHome({ permissions: req.permissions || [], employee: req.employee, month: req.query?.month }));
 });

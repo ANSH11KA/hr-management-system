@@ -14,7 +14,7 @@ export default function DataTable({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-max text-left text-sm">
+      <table className="w-full min-w-max text-left text-ui">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
           <tr>
@@ -22,17 +22,17 @@ export default function DataTable({
               <th
                 key={column.key}
                 scope="col"
-                className={`px-4 py-3 font-medium ${column.align === "right" ? "text-right" : ""}`}
+                className={`whitespace-nowrap border-b border-line px-[9px] py-[7px] font-semibold ${column.align === "right" ? "text-right" : ""}`}
               >
                 {column.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-divider-row">
           {loading || rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="px-4 py-10 text-center text-slate-500">
+              <td colSpan={columns.length} className="px-[9px] py-10 text-center text-ink-muted">
                 {loading ? "Loading…" : emptyMessage}
               </td>
             </tr>
@@ -42,7 +42,7 @@ export default function DataTable({
                 {columns.map((column) => (
                   <td
                     key={column.key}
-                    className={`px-4 py-3 align-middle text-slate-700 ${column.mono ? "font-mono text-[13px]" : ""} ${
+                    className={`px-[9px] py-[7px] align-middle text-ink ${column.mono ? "font-mono" : ""} ${
                       column.align === "right" ? "text-right" : ""
                     } ${column.className || ""}`}
                   >

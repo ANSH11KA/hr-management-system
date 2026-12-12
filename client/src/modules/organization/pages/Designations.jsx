@@ -261,17 +261,24 @@ export default function Designations() {
           </p>
         </div>
 
+        {/* Opens an empty form, or closes the open one (resetForm hides it). */}
         <button
           onClick={() => {
+            if (showForm) {
+              resetForm();
+              return;
+            }
             resetForm();
             setForm({ ...emptyForm, company: selectedCompany });
             setShowForm(true);
           }}
-          disabled={!selectedCompany}
+          disabled={!showForm && !selectedCompany}
+          aria-expanded={showForm}
+          aria-controls="designation-form"
           className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
         >
-          <Plus size={17} />
-          Add Designation
+          {showForm ? <X size={17} /> : <Plus size={17} />}
+          {showForm ? "Close" : "Add Designation"}
         </button>
       </div>
 
@@ -341,6 +348,7 @@ export default function Designations() {
 
       {showForm && (
         <form
+          id="designation-form"
           onSubmit={handleSubmit}
           className="space-y-4 rounded-xl border border-gray-200 bg-white p-5"
         >

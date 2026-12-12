@@ -1,12 +1,16 @@
 // API smoke test of Company Profile and the Day 4-6 flows (Day 6 payroll
-// included), against the dev
-// database only:
+// included):
 //
-//   npm run dev          (in another terminal; the API on hrms_dev)
-//   npm run smoke:dev    node --env-file=.env.development.local scripts-dev/smoke.mjs
+//   npm run smoke:local  the usual run: a fresh hrms_smoke on the local
+//                        MongoDB with its own API (scripts-dev/smokeLocal.mjs),
+//                        dropped afterwards; nothing written to Atlas
+//   npm run dev + npm run smoke:dev
+//                        on hrms_dev (Atlas), on purpose only (a final run
+//                        before a deploy); its data stays in hrms_dev
 //
-// Refuses to run unless EXPECTED_DB_NAME is hrms_dev, the connection string
-// points at hrms_dev, and the running API uses that same database. Creates
+// Refuses to run unless EXPECTED_DB_NAME matches the connection string, the
+// database is hrms_dev or a local hrms_smoke, and the running API uses that
+// same database. Creates
 // fresh employees, a company, leave and attendance each run (data stays in
 // hrms_dev). Dates are relative to today, so it can be rerun any day.
 // Fixtures the API can't create (a second HR user, past attendance) and the
@@ -29,15 +33,24 @@ import Location from "../src/modules/organization/models/Location.js";
 import Holiday from "../src/modules/attendance/models/Holiday.js";
 import CompanyBankAccount from "../src/modules/organization/models/CompanyBankAccount.js";
 import Permission from "../src/modules/users/models/Permission.js";
+import AccountAudit from "../src/modules/auth/models/AccountAudit.js";
+import { applyActiveChange, applyEmailChange, loadActiveChange, loadEmailChange, loadFirstHr } from "../src/modules/users/services/accountAdmin.js";
+import { hashCode } from "../src/modules/auth/services/passwordService.js";
 import { encrypt } from "../src/modules/employees/utils/employeeEncryption.js";
 import { encryptSecret, hashSecret } from "../src/shared/utils/secretField.js";
 import { runCompOffCreditJob, runMonthlyCreditJob } from "../src/modules/leave/services/leavePolicyService.js";
 import { addDays, isWeeklyOff } from "../src/shared/utils/rules.js";
 import { todayStr } from "../src/shared/utils/time.js";
 
-const DEV_DB = "hrms_dev";
-if (process.env.EXPECTED_DB_NAME !== DEV_DB || dbNameFromUri(process.env.MONGO_URI) !== DEV_DB) {
-  console.error(`Refusing to run: the smoke test only runs against ${DEV_DB}. Use npm run smoke:dev (loads .env.development.local).`);
+// Two databases only: hrms_smoke on the local MongoDB (npm run smoke:local,
+// which creates it, starts its own API and drops it afterwards: the usual
+// run), or hrms_dev on Atlas on purpose (npm run smoke:dev, e.g. one final
+// run before a deploy).
+const SMOKE_DB = "hrms_smoke";
+const DEV_DB = dbNameFromUri(process.env.MONGO_URI);
+const localHost = /^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(process.env.MONGO_URI || "");
+if (process.env.EXPECTED_DB_NAME !== DEV_DB || !(DEV_DB === "hrms_dev" || (DEV_DB === SMOKE_DB && localHost))) {
+  console.error(`Refusing to run: the smoke test only runs against hrms_smoke on the local MongoDB (npm run smoke:local) or hrms_dev (npm run smoke:dev).`);
   process.exit(1);
 }
 await connectDB({ script: true });
@@ -428,6 +441,139 @@ await check("Invite", "a used link can't be reused; no new invite once set", asy
   return { pass: reuse.status === 404 && regen.status === 409, detail: `reuse ${reuse.status}, regenerate ${regen.status}` };
 });
 await check("Invite", "malformed token -> 404", async () => expect(await call("GET", "/auth/invite/not-a-token", null), 404));
+
+// ---------- Password: forgot (6-digit code) and change (docs/PASSWORD_RESET.md) ----------
+// The dev email transport only logs, and never the code, so the run plants
+// a known code's hash on its own throwaway account (pwa.<run>).
+const pwa = await createEmployee("pwa", "employee");
+const pwb = await createEmployee("pwb", "employee");
+const pwaEmail = `pwa.${RUN}@demo.com`;
+const pwbEmail = `pwb.${RUN}@demo.com`;
+const pwaUser = await User.findOne({ email: pwaEmail }).select("_id").lean();
+const pwbUser = await User.findOne({ email: pwbEmail }).select("_id").lean();
+const plantCode = (code) =>
+  User.updateOne({ _id: pwaUser._id }, { $set: { resetCodeHash: hashCode(pwaUser._id, code), resetExpiresAt: new Date(Date.now() + 10 * 60000), resetAttempts: 0 } });
+const resetCall = (body) => call("POST", "/auth/password-reset/confirm", null, body);
+await check("Password", "forgot: the same answer for an unknown email and a real one; only a hash is stored; no code in the answer", async () => {
+  const real = await call("POST", "/auth/password-reset/request", null, { email: pwaEmail.toUpperCase() });
+  const unknown = await call("POST", "/auth/password-reset/request", null, { email: `nobody.${RUN}@demo.com` });
+  const stored = await User.findById(pwaUser._id).select("+resetCodeHash +resetExpiresAt +resetAttempts").lean();
+  return {
+    pass:
+      real.status === 200 && unknown.status === 200 && real.data?.message === unknown.data?.message &&
+      !/\b\d{6}\b/.test(JSON.stringify(real.data)) && /^[0-9a-f]{64}$/.test(stored?.resetCodeHash || "") && stored?.resetAttempts === 0,
+    detail: `${real.status}/${unknown.status} same=${real.data?.message === unknown.data?.message}`,
+  };
+});
+await check("Password", "forgot: wrong codes get the unknown-email answer; after 5 the code is dead, even the right one", async () => {
+  await plantCode("246810");
+  const unknown = await resetCall({ email: `nobody.${RUN}@demo.com`, resetCode: "246810", password: "Harbour2027!" });
+  const wrong = [];
+  for (let i = 0; i < 5; i += 1) wrong.push(await resetCall({ email: pwaEmail, resetCode: "135791", password: "Harbour2027!" }));
+  const right = await resetCall({ email: pwaEmail, resetCode: "246810", password: "Harbour2027!" });
+  const message = unknown.data?.message;
+  return {
+    pass: unknown.status === 400 && wrong.every((r) => r.status === 400 && r.data?.message === message) && right.status === 400 && right.data?.message === message,
+    detail: `${unknown.status} wrong=${wrong.map((r) => r.status).join(",")} right-after-5=${right.status}`,
+  };
+});
+await check("Password", "forgot: the right code sets the password once; older sessions end; the new password signs in; audited without the code", async () => {
+  await new Promise((resolve) => setTimeout(resolve, 1100)); // the old session's iat is a whole second earlier
+  await plantCode("246810");
+  const weak = await resetCall({ email: pwaEmail, resetCode: "246810", password: "short" });
+  const ok = await resetCall({ email: pwaEmail, resetCode: "246810", password: "Harbour2027!" });
+  const again = await resetCall({ email: pwaEmail, resetCode: "246810", password: "Another2027!" });
+  const oldSession = await call("GET", "/auth/me", pwa.token);
+  const signIn = await call("POST", "/auth/login", null, { email: pwaEmail, password: "Harbour2027!" });
+  const audits = await AccountAudit.find({ user: pwaUser._id }).lean();
+  return {
+    pass:
+      weak.status === 400 && Boolean(weak.data?.fields?.password) && ok.status === 200 && again.status === 400 && oldSession.status === 401 && signIn.status === 200 &&
+      audits.some((a) => a.action === "reset_by_code") && audits.some((a) => a.action === "reset_code_sent") && !JSON.stringify(audits).includes("246810"),
+    detail: `weak=${weak.status} ok=${ok.status} reuse=${again.status} old=${oldSession.status} login=${signIn.status} audits=${audits.map((a) => a.action).join(",")}`,
+  };
+});
+await check("Password", "change mine: wrong current 400 (not 401); then other sessions end, this one gets a new token", async () => {
+  const otherDevice = await login(pwbEmail, false, NEW_PASSWORD);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const wrong = await call("POST", "/auth/change-password", pwb.token, { currentPassword: "not-it-1", newPassword: "Lantern2027!", confirmPassword: "Lantern2027!" });
+  const ok = await call("POST", "/auth/change-password", pwb.token, { currentPassword: NEW_PASSWORD, newPassword: "Lantern2027!", confirmPassword: "Lantern2027!" });
+  const old = await call("GET", "/auth/me", otherDevice);
+  const fresh = await call("GET", "/auth/me", ok.data?.token);
+  return {
+    pass: wrong.status === 400 && Boolean(wrong.data?.fields?.currentPassword) && ok.status === 200 && Boolean(ok.data?.token) && old.status === 401 && fresh.status === 200,
+    detail: `wrong=${wrong.status} ok=${ok.status} other=${old.status} this=${fresh.status}`,
+  };
+});
+await check("Password", "HR can't change another account's password through it: the body's user is ignored", async () => {
+  const r = await call("POST", "/auth/change-password", hr, { userId: String(pwbUser._id), email: pwbEmail, currentPassword: "Lantern2027!", newPassword: "Takeover2027!" });
+  const still = await call("POST", "/auth/login", null, { email: pwbEmail, password: "Lantern2027!" });
+  return { pass: r.status === 400 && still.status === 200, detail: `hr=${r.status} pwb still signs in=${still.status}` };
+});
+await check("Password", "forgot: a 6th code request for one email in the window is refused (429)", async () => {
+  const statuses = [];
+  for (let i = 0; i < 6; i += 1) statuses.push((await call("POST", "/auth/password-reset/request", null, { email: `limit.${RUN}@demo.com` })).status);
+  return { pass: statuses.slice(0, 5).every((s) => s === 200) && statuses[5] === 429, detail: statuses.join(",") };
+});
+
+// ---------- Account scripts: setUserEmail / createFirstHr (accountAdmin.js) ----------
+// Through the same service code the scripts use (their typed confirmation
+// needs a terminal). The new address is fictional; mail here is log only.
+// pwb's email is put back at the end so the run's clean-up still finds it.
+await check("Account scripts", "set email: dry plan, then the change: old session ends, the new email signs in (any case), the old one doesn't, audited", async () => {
+  const newEmail = `pwb.${RUN}@smoke-mail.in`;
+  const session = await login(pwbEmail, false, "Lantern2027!");
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  try {
+    const plan = await loadEmailChange({ currentEmail: ` ${pwbEmail.toUpperCase()} `, newEmail: newEmail.toUpperCase() });
+    const lines = (plan.lines || []).join("\n");
+    const placeholder = await loadEmailChange({ currentEmail: pwbEmail, newEmail: `pwb2.${RUN}@demo.com` });
+    await applyEmailChange(plan, { database: User.db.name });
+    const old = await call("GET", "/auth/me", session);
+    const viaNew = await call("POST", "/auth/login", null, { email: newEmail.toUpperCase(), password: "Lantern2027!" });
+    const viaOld = await call("POST", "/auth/login", null, { email: pwbEmail, password: "Lantern2027!" });
+    const audit = await AccountAudit.findOne({ user: pwbUser._id, action: "email_changed" }).lean();
+    return {
+      pass:
+        !plan.error && /every current session of this account ends/.test(lines) && /Notice email: +not sent/.test(lines) && /placeholder/.test(placeholder.error || "") &&
+        old.status === 401 && viaNew.status === 200 && viaOld.status === 401 && audit?.oldEmail === pwbEmail && audit?.newEmail === newEmail && audit?.via === "script",
+      detail: `old session=${old.status} new email=${viaNew.status} old email=${viaOld.status} audit=${Boolean(audit)}`,
+    };
+  } finally {
+    await User.updateOne({ _id: pwbUser._id }, { $set: { email: pwbEmail } });
+  }
+});
+await check("Account scripts", "set active: deactivate ends sessions and blocks sign-in, profile inactive; activate lets sign-in back; both audited", async () => {
+  const session = await login(pwbEmail, false, "Lantern2027!");
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const pwbEmployee = await Employee.findOne({ user: pwbUser._id }).select("employmentStatus").lean();
+  try {
+    const off = await loadActiveChange({ email: pwbEmail.toUpperCase(), mode: "deactivate" });
+    await applyActiveChange(off, { database: User.db.name });
+    const old = await call("GET", "/auth/me", session);
+    const blocked = await call("POST", "/auth/login", null, { email: pwbEmail, password: "Lantern2027!" });
+    const profile = await Employee.findOne({ user: pwbUser._id }).select("employmentStatus").lean();
+    const on = await loadActiveChange({ email: pwbEmail, mode: "activate" });
+    await applyActiveChange(on, { database: User.db.name });
+    const back = await call("POST", "/auth/login", null, { email: pwbEmail, password: "Lantern2027!" });
+    const audits = (await AccountAudit.find({ user: pwbUser._id, action: { $in: ["account_deactivated", "account_activated"] } }).lean()).map((a) => a.action);
+    return {
+      pass: !off.error && old.status === 401 && blocked.status !== 200 && profile?.employmentStatus === "inactive" && back.status === 200 && audits.includes("account_deactivated") && audits.includes("account_activated"),
+      detail: `old session=${old.status} sign-in while off=${blocked.status} profile=${profile?.employmentStatus} sign-in after=${back.status} audits=${audits.join(",")}`,
+    };
+  } finally {
+    await User.updateOne({ _id: pwbUser._id }, { $set: { isActive: true } });
+    await Employee.updateOne({ user: pwbUser._id }, { $set: { employmentStatus: pwbEmployee?.employmentStatus || "active" } });
+  }
+});await check("Account scripts", "first HR: refused while an active HR exists, and for a placeholder email", async () => {
+  const exists = await loadFirstHr({ email: `first.${RUN}@smoke-mail.in`, name: "First Hr" });
+  const placeholder = await loadFirstHr({ email: `first.${RUN}@demo.com`, name: "First Hr" });
+  const made = await User.exists({ email: `first.${RUN}@smoke-mail.in` });
+  return {
+    pass: /active HR account already exists/.test(exists.error || "") && /placeholder/.test(placeholder.error || "") && !made,
+    detail: `${exists.error} | ${placeholder.error}`,
+  };
+});
 
 let draft;
 await check("Drafts", "HR creates a draft", async () => {
@@ -1544,6 +1690,163 @@ await check("DAR", "monthly report for HR covers the organisation", async () => 
   return { pass: r.status === 200 && r.data?.period === "month" && ids.includes(emp2.id) && ids.includes(mgr.id), detail: `${msg(r)} rows=${ids.length}` };
 });
 
+// ---------- Work breakdown (docs/WORK_BREAKDOWN.md) ----------
+// emp2 owns a task and a daily report; mgr is their manager; helperEmp
+// helps on helpTasks.team; outsider is another employee.
+const WB_DAY = addDays(TODAY, -2);
+const wbTask = await ownTask("Breakdown");
+const wbAdd = (token, body) => call("POST", "/work-entries", token, body);
+const wbList = (token, query) => call("GET", `/work-entries?${new URLSearchParams(query)}`, token);
+const wb = {};
+await check("Work breakdown", "the owner adds three levels; totals count the top level's time once", async () => {
+  const top = await wbAdd(emp2.token, { task: wbTask, text: "Client onboarding", date: WB_DAY, startTime: "10:00", endTime: "12:00", employeeRemark: "Went well" });
+  wb.top = top.data?.entry?._id;
+  const child = await wbAdd(emp2.token, { task: wbTask, parentEntry: wb.top, text: "Kick-off call", date: WB_DAY, startTime: "10:00", endTime: "11:00" });
+  wb.child = child.data?.entry?._id;
+  const grand = await wbAdd(emp2.token, { task: wbTask, parentEntry: wb.child, text: "Agenda", date: WB_DAY, startTime: "10:00", endTime: "10:15" });
+  const list = await wbList(emp2.token, { task: wbTask });
+  const root = list.data?.summary?.root;
+  return {
+    pass: top.status === 201 && child.status === 201 && grand.status === 201 && grand.data?.entry?.depth === 3 && root?.count === 1 && root?.allCount === 3 && root?.minutes === 120 && list.data?.access?.canAdd === true,
+    detail: `${top.status} ${child.status} ${msg(grand)} root=${JSON.stringify(root)}`,
+  };
+});
+await check("Work breakdown", "a sub-entry outside its parent's time is refused; an overlap saves with a warning", async () => {
+  const outside = await wbAdd(emp2.token, { task: wbTask, parentEntry: wb.top, text: "Late", date: WB_DAY, startTime: "11:30", endTime: "12:30" });
+  const overlap = await wbAdd(emp2.token, { task: wbTask, parentEntry: wb.top, text: "Notes", date: WB_DAY, startTime: "10:30", endTime: "11:15", helped: true, helpers: [helperEmp.id] });
+  wb.overlap = overlap.data?.entry?._id;
+  return {
+    pass: outside.status === 400 && overlap.status === 201 && overlap.data?.warnings?.length === 1 && overlap.data?.entry?.helpers?.length === 1,
+    detail: `${msg(outside)} ${overlap.status} warnings=${overlap.data?.warnings?.length}`,
+  };
+});
+await check("Work breakdown", "another employee gets 404 on reading, adding, changing and deleting", async () => {
+  const read = await wbList(outsider.token, { task: wbTask });
+  const add = await wbAdd(outsider.token, { task: wbTask, text: "Mine", date: WB_DAY, startTime: "09:00", endTime: "09:30" });
+  const edit = await call("PATCH", `/work-entries/${wb.top}`, outsider.token, { text: "Changed" });
+  const del = await call("DELETE", `/work-entries/${wb.top}`, outsider.token);
+  const sum = await call("GET", `/work-entries/summary?tasks=${wbTask}`, outsider.token);
+  return {
+    pass: read.status === 404 && add.status === 404 && edit.status === 404 && del.status === 404 && sum.status === 200 && !sum.data?.tasks?.[wbTask],
+    detail: `${read.status} ${add.status} ${edit.status} ${del.status} summary=${JSON.stringify(sum.data?.tasks)}`,
+  };
+});
+await check("Work breakdown", "the manager reads and remarks (who and when) but doesn't add; the employee can't remark", async () => {
+  const list = await wbList(mgr.token, { task: wbTask });
+  const add = await wbAdd(mgr.token, { task: wbTask, text: "No", date: WB_DAY, startTime: "09:00", endTime: "09:30" });
+  const remark = await call("PATCH", `/work-entries/${wb.top}/manager-remark`, mgr.token, { managerRemark: "Good start" });
+  const own = await call("PATCH", `/work-entries/${wb.top}/manager-remark`, emp2.token, { managerRemark: "Me" });
+  const e = remark.data?.entry;
+  return {
+    pass: list.status === 200 && list.data?.access?.canRemark === true && list.data?.access?.canAdd === false && add.status === 403 && remark.status === 200 && e?.managerRemark === "Good start" && Boolean(e?.managerRemarkBy?.name) && Boolean(e?.managerRemarkAt) && own.status === 403,
+    detail: `${list.status} add=${add.status} ${msg(remark)} own=${own.status}`,
+  };
+});
+await check("Work breakdown", "a helper adds on the task they help with, but can't change the owner's entry", async () => {
+  const ownerEntry = await wbAdd(emp2.token, { task: helpTasks.team, text: "Owner work", date: WB_DAY, startTime: "14:00", endTime: "15:00" });
+  const mine = await wbAdd(helperEmp.token, { task: helpTasks.team, text: "Helped with data", date: WB_DAY, startTime: "15:00", endTime: "15:30" });
+  const edit = await call("PATCH", `/work-entries/${ownerEntry.data?.entry?._id}`, helperEmp.token, { text: "Changed" });
+  return { pass: ownerEntry.status === 201 && mine.status === 201 && edit.status === 403, detail: `${ownerEntry.status} ${msg(mine)} edit=${edit.status}` };
+});
+await check("Work breakdown", "deleting an entry with sub-entries needs confirmation, then the branch goes", async () => {
+  const blocked = await call("DELETE", `/work-entries/${wb.top}`, emp2.token);
+  const ok = await call("DELETE", `/work-entries/${wb.top}?withChildren=1`, emp2.token);
+  const list = await wbList(emp2.token, { task: wbTask });
+  return {
+    pass: blocked.status === 409 && ok.status === 200 && ok.data?.deleted?.length === 4 && list.data?.entries?.length === 0,
+    detail: `${msg(blocked)} ${ok.status} deleted=${ok.data?.deleted?.length} left=${list.data?.entries?.length}`,
+  };
+});
+// Plans (docs/WORK_BREAKDOWN.md, "Plans"): To do / Done on a task.
+await check("Work breakdown", "plans: To do without times, also after the due date (warning); totals count done and planned apart", async () => {
+  const first = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Draft the agenda", date: TODAY });
+  const second = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Book the room", date: addDays(TODAY, 2) }); // future, no times
+  const late = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Follow up", date: addDays(D(5), 3), startTime: "10:00", endTime: "11:00" });
+  const doneOne = await wbAdd(emp2.token, { task: wbTask, status: "done", text: "Called the client", date: WB_DAY, startTime: "09:00", endTime: "09:30" });
+  const planThatDay = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Planned that day", date: WB_DAY });
+  wb.first = first.data?.entry?._id;
+  wb.second = second.data?.entry?._id;
+  wb.late = late.data?.entry?._id;
+  const sum = (await call("GET", `/work-entries/summary?tasks=${wbTask}`, emp2.token)).data?.tasks?.[wbTask];
+  return {
+    pass:
+      first.status === 201 && first.data?.entry?.status === "todo" && first.data?.entry?.startTime === null &&
+      second.status === 201 && second.data?.entry?.date === addDays(TODAY, 2) && second.data?.entry?.startTime === null &&
+      late.status === 201 && /after the task's due date/.test((late.data?.warnings || []).join(" ")) &&
+      doneOne.status === 201 && planThatDay.status === 201 &&
+      sum?.allCount === 5 && sum?.doneCount === 1 && sum?.doneMinutes === 30 && sum?.plannedMinutes === 60,
+    detail: `${first.status} ${late.status} warn=${(late.data?.warnings || []).length} sum=${JSON.stringify(sum)}`.slice(0, 160),
+  };
+});
+await check("Work breakdown", "plans: ticking Done needs times and no future; only who added it ticks it; moving reorders plans without a time", async () => {
+  const noTimes = await call("PATCH", `/work-entries/${wb.first}`, emp2.token, { status: "done" });
+  const future = await call("PATCH", `/work-entries/${wb.late}`, emp2.token, { status: "done" });
+  const futureNoTimes = await call("PATCH", `/work-entries/${wb.second}`, emp2.token, { status: "done" });
+  const futureWithTimes = await call("PATCH", `/work-entries/${wb.second}`, emp2.token, { status: "done", startTime: "09:00", endTime: "10:00" });
+  const byManager = await call("PATCH", `/work-entries/${wb.first}`, mgr.token, { status: "done", date: WB_DAY, startTime: "11:00", endTime: "11:30" });
+  const tick = await call("PATCH", `/work-entries/${wb.first}`, emp2.token, { status: "done", date: WB_DAY, startTime: "11:00", endTime: "11:30" });
+  const move = await call("PATCH", `/work-entries/${wb.second}/move`, emp2.token, { direction: "up" });
+  const moveTimed = await call("PATCH", `/work-entries/${wb.late}/move`, emp2.token, { direction: "up" });
+  const outsiderMove = await call("PATCH", `/work-entries/${wb.second}/move`, outsider.token, { direction: "down" });
+  return {
+    pass:
+      noTimes.status === 400 && future.status === 400 && futureNoTimes.status === 400 && futureWithTimes.status === 400 && byManager.status === 403 &&
+      tick.status === 200 && tick.data?.entry?.status === "done" && Boolean(tick.data?.entry?.doneAt) && tick.data?.entry?.doneBy?.name &&
+      move.status === 400 /* the only untimed plan left on that date */ && moveTimed.status === 400 && outsiderMove.status === 404,
+    detail: `noTimes=${noTimes.status} future=${future.status}/${futureNoTimes.status}/${futureWithTimes.status} mgr=${byManager.status} tick=${tick.status} move=${move.status} timed=${moveTimed.status} outsider=${outsiderMove.status}`,
+  };
+});
+await check("Work breakdown", "plans: plans without a time move up and down among themselves", async () => {
+  const day = addDays(TODAY, 1);
+  const a = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step A", date: day });
+  const b = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step B", date: day });
+  const c = await wbAdd(emp2.token, { task: wbTask, status: "todo", text: "Step C", date: day });
+  const order = async () => ((await wbList(emp2.token, { task: wbTask })).data?.entries || []).filter((e) => e.date === day).map((e) => e.text.slice(-1)).join("");
+  const start = await order();
+  const up = await call("PATCH", `/work-entries/${c.data?.entry?._id}/move`, emp2.token, { direction: "up" });
+  const afterUp = await order();
+  const down = await call("PATCH", `/work-entries/${a.data?.entry?._id}/move`, emp2.token, { direction: "down" });
+  const afterDown = await order();
+  const lastDown = await call("PATCH", `/work-entries/${b.data?.entry?._id}/move`, emp2.token, { direction: "down" });
+  return {
+    pass: a.status === 201 && start === "ABC" && up.status === 200 && afterUp === "ACB" && down.status === 200 && afterDown === "CAB" && lastDown.status === 400,
+    detail: `${start} up=${up.status} ${afterUp} down=${down.status} ${afterDown} last=${lastDown.status}`,
+  };
+});
+let wbDar;
+let wbLine;
+await check("Work breakdown", "a daily report line: done entries on the report date; the linked task's done ones (not its plans) shown read-only", async () => {
+  const report = await call("POST", "/reports", emp2.token, { reportDate: WB_DAY, draft: true, tasks: [{ taskAssignment: wbTask, description: "Onboarding" }] });
+  wbDar = report.data?.report?._id;
+  wbLine = report.data?.report?.tasks?.[0]?._id;
+  await wbAdd(emp2.token, { task: wbTask, text: "Prepared the welcome pack", date: WB_DAY, startTime: "13:00", endTime: "13:30" });
+  const add = await wbAdd(emp2.token, { report: wbDar, line: wbLine, text: "Sent the welcome mail", startTime: "13:30", endTime: "13:45" });
+  const list = await wbList(emp2.token, { report: wbDar, line: wbLine });
+  return {
+    // From the task: its three done breakdowns of that day, not the plan dated that day.
+    pass:
+      report.status === 201 && add.status === 201 && add.data?.entry?.date === WB_DAY && add.data?.entry?.status === "done" && list.data?.entries?.length === 1 &&
+      list.data?.fromTask?.entries?.length === 3 && list.data.fromTask.entries.every((e) => e.status === "done"),
+    detail: `${msg(report)} add=${msg(add)} fromTask=${list.data?.fromTask?.entries?.length}`,
+  };
+});
+await check("Work breakdown", "the line keeps its id through submit; read-only but the manager can remark; revision: editable again, still the same line", async () => {
+  const submit = await call("PUT", `/reports/${wbDar}`, emp2.token, { tasks: [{ _id: wbLine, taskAssignment: wbTask, description: "Onboarding", hoursSpent: 1 }] });
+  const line = submit.data?.report?.tasks?.[0]?._id || wbLine;
+  const locked = await wbAdd(emp2.token, { report: wbDar, line, text: "Too late", startTime: "14:00", endTime: "14:15" });
+  const entryId = (await wbList(mgr.token, { report: wbDar, line })).data?.entries?.[0]?._id;
+  const remark = await call("PATCH", `/work-entries/${entryId}/manager-remark`, mgr.token, { managerRemark: "Fine" });
+  const review = await call("POST", `/reports/${wbDar}/review`, mgr.token, { decision: "revision", remarks: "Add the times" });
+  const again = await wbAdd(emp2.token, { report: wbDar, line, text: "Follow-up", startTime: "14:00", endTime: "14:15" });
+  const resubmit = await call("PUT", `/reports/${wbDar}`, emp2.token, { tasks: [{ _id: line, taskAssignment: wbTask, description: "Onboarding, with times", hoursSpent: 1 }] });
+  const after = await wbList(emp2.token, { report: wbDar, line });
+  const sameLine = String(line) === String(wbLine) && String(resubmit.data?.report?.tasks?.[0]?._id) === String(wbLine);
+  return {
+    pass: submit.status === 200 && sameLine && Boolean(entryId) && locked.status === 400 && remark.status === 200 && review.status === 200 && again.status === 201 && resubmit.status === 200 && after.data?.entries?.length === 2,
+    detail: `same=${sameLine} submit=${submit.status} locked=${locked.status} remark=${remark.status} review=${review.status} again=${again.status} resubmit=${resubmit.status} entries=${after.data?.entries?.length}`.slice(0, 160),
+  };
+});
+
 // ---------- Performance reviews ----------
 // emp2 and helperEmp report to mgr; far reports to mgr2.
 const PERIOD = addDays(`${TODAY.slice(0, 7)}-01`, -1).slice(0, 7); // last month
@@ -1696,6 +1999,69 @@ await check("Dashboard", "HR: organisation statistics, productivity by departmen
 await check("Dashboard", "the summary dashboard follows the attendance scope", async () => {
   const [e, m, h] = [await call("GET", "/dashboard", emp2.token), await call("GET", "/dashboard", mgr.token), await call("GET", "/dashboard", hr)];
   return { pass: e.data?.role === "employee" && m.data?.role === "manager" && h.data?.role === "hr", detail: `${e.data?.role} ${m.data?.role} ${h.data?.role}` };
+});
+
+// ---------- Home dashboard (docs/HOME_DASHBOARD.md) ----------
+await check("Home dashboard", "overview and calendar need a signed-in user", async () => {
+  const statuses = [(await call("GET", "/dashboard/overview", null)).status, (await call("GET", "/dashboard/calendar", null)).status];
+  return { pass: statuses.every((s) => s === 401), detail: statuses.join(" ") };
+});
+await check("Home dashboard", "an employee gets no organisation or team numbers (403)", async () => {
+  const o = await call("GET", "/dashboard/overview", emp2.token);
+  const c = await call("GET", `/dashboard/calendar?month=${TODAY.slice(0, 7)}`, emp2.token);
+  return { pass: o.status === 403 && c.status === 403 && o.data?.counts === undefined && c.data?.presentByDate === undefined, detail: `${msg(o)} | ${msg(c)}` };
+});
+let homeOrgExpected = null;
+await check("Home dashboard", "HR: organisation numbers for today, 7 present days, 6 hours days, departments", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${TODAY}`, hr);
+  homeOrgExpected = r.data?.counts?.expected ?? null;
+  return expect(r, 200, (d) =>
+    d.level === "org" && d.date === TODAY &&
+    ["expected", "onLeave"].every((k) => typeof d.counts?.[k] === "number") &&
+    Array.isArray(d.presentByDay) && d.presentByDay.length === 7 && d.presentByDay.every((x) => x.office === null && x.remote === null) &&
+    Array.isArray(d.hoursByDay) && d.hoursByDay.length === 6 &&
+    Array.isArray(d.departments));
+});
+await check("Home dashboard", "a manager: their team only, fewer people than the organisation", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${TODAY}`, mgr.token);
+  return expect(r, 200, (d) => d.level === "team" && typeof d.counts?.expected === "number" && homeOrgExpected !== null && d.counts.expected < homeOrgExpected);
+});
+await check("Home dashboard", "a future day: no attendance numbers, approved leave still counted", async () => {
+  const r = await call("GET", `/dashboard/overview?date=${addDays(TODAY, 30)}`, hr);
+  return expect(r, 200, (d) => d.day?.future === true && d.counts?.present === null && d.counts?.late === null && typeof d.counts?.onLeave === "number");
+});
+await check("Home dashboard", "bad date and bad month are refused (400)", async () => {
+  const a = await call("GET", "/dashboard/overview?date=2026-13-40", hr);
+  const b = await call("GET", "/dashboard/calendar?month=2026-1", hr);
+  return { pass: a.status === 400 && b.status === 400, detail: `${msg(a)} | ${msg(b)}` };
+});
+await check("Home dashboard", "calendar: holidays, announcements, important tasks and present per past day", async () => {
+  const r = await call("GET", `/dashboard/calendar?month=${TODAY.slice(0, 7)}`, hr);
+  return expect(r, 200, (d) =>
+    d.month === TODAY.slice(0, 7) && ["holidays", "announcements", "tasks"].every((k) => Array.isArray(d[k])) &&
+    d.presentByDate && typeof d.presentByDate === "object" && Object.keys(d.presentByDate).every((date) => date <= TODAY));
+});
+// Part D: the employee version (own month only).
+await check("Home dashboard", "employee version: own month, same counts as the Attendance page, nothing about other people", async () => {
+  const month = TODAY.slice(0, 7);
+  const r = await call("GET", `/dashboard/me?month=${month}`, emp2.token);
+  const a = await call("GET", `/attendance/me?month=${month}`, emp2.token);
+  const text = JSON.stringify(r.data || {});
+  const others = [mgr.id, hr2.id].filter(Boolean).map(String);
+  const leaks = ["counts", "departments", "presentByDate", "presentByDay", "assignee"].filter((k) => text.includes(`"${k}"`));
+  const sameSummary = ["Present", "Late", "Half Day", "Leave", "Absent"].every((k) => (r.data?.summary?.[k] || 0) === (a.data?.summary?.[k] || 0));
+  const lastDay = Number(addDays(`${addDays(`${month}-28`, 4).slice(0, 7)}-01`, -1).slice(8));
+  return {
+    pass: r.status === 200 && r.data?.level === "self" && r.data?.days?.length === lastDay && sameSummary &&
+      Array.isArray(r.data?.holidays) && Array.isArray(r.data?.announcements) &&
+      leaks.length === 0 && others.every((otherId) => !text.includes(otherId)),
+    detail: `${msg(r)} days=${r.data?.days?.length}/${lastDay} summary=${JSON.stringify(r.data?.summary)} vs ${JSON.stringify(a.data?.summary)} leaks=${leaks.join(",")}`,
+  };
+});
+await check("Home dashboard", "employee version: needs a signed-in user (401); a bad month is refused (400)", async () => {
+  const a = await call("GET", "/dashboard/me", null);
+  const b = await call("GET", "/dashboard/me?month=2026-13", emp2.token);
+  return { pass: a.status === 401 && b.status === 400, detail: `${a.status} | ${msg(b)}` };
 });
 
 // ---------- Day 5 across modules ----------

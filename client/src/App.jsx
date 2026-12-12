@@ -8,6 +8,8 @@ import Layout from "./components/Layout";
 
 import Login from "./pages/Login";
 import SetPassword from "./pages/SetPassword";
+import ForgotPassword from "./pages/ForgotPassword";
+import ChangePassword from "./pages/ChangePassword";
 import Dashboard from "./pages/Dashboard";
 import Employees from "./pages/Employees";
 import Attendance from "./pages/Attendance";
@@ -61,6 +63,8 @@ export default function App() {
           <Route path="/manager-login" element={<Login />} />
           {/* Public: new employees set their password from an invite link */}
           <Route path="/set-password/:token" element={<SetPassword />} />
+          {/* Public: a 6-digit code by email, then a new password */}
+          <Route path="/forgot-password" element={<ForgotPassword />} />
 
           {/* Protected Routes */}
           <Route element={<ProtectedRoute />}>
@@ -79,6 +83,7 @@ export default function App() {
               <Route path="/holidays" element={<Holidays />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/profile" element={<Profile />} />
+              <Route path="/change-password" element={<ChangePassword />} />
               <Route element={<ProtectedRoute permission="dsc.own.manage" />}>
                 <Route path="/my-dscs" element={<MyDscs />} />
               </Route>
@@ -128,12 +133,21 @@ export default function App() {
                 <Route path="/manager-performance" element={<ManagerPerformance />} />
               </Route>
 
-              {/* HR / Admin Only */}
-              <Route element={<ProtectedRoute role="hr" />}>
+              {/* Organisation administration: each page by the permission
+                  that manages it (the server checks the same codes). */}
+              <Route element={<ProtectedRoute permissions={["employee.create", "employee.update", "employee.deactivate"]} />}>
                 <Route path="/employees" element={<Employees />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="employee.create" />}>
                 <Route path="/employees/new" element={<CreateEmployeePage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="shift.manage" />}>
                 <Route path="/shifts" element={<Shifts />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="leave.policy.manage" />}>
                 <Route path="/leave-policy" element={<LeavePolicyAdmin />} />
+              </Route>
+              <Route element={<ProtectedRoute permissions={["organization.company.manage", "organization.company.approve"]} />}>
                 <Route
                   path="/organization/company"
                   element={<CompanyList />}
@@ -156,19 +170,27 @@ export default function App() {
                     }
                   />
                 )}
+              </Route>
+              <Route element={<ProtectedRoute permission="organization.business_unit.manage" />}>
                 <Route
                   path="/organization/business-units"
                   element={<BusinessUnits />}
                 />
-                <Route path="/organization/departments" element={<Departments />} />
-                <Route path="/organization/job-levels" element={<JobLevels />} />
-                <Route path="/organization/designations" element={<Designations />} />
-                <Route path="/organization/locations" element={<Locations />} />
-                <Route path="/organization/transfers" element={<EmployeeTransfers />} />
               </Route>
-
-              {/* Employee Only */}
-              <Route element={<ProtectedRoute role="employee" />}>
+              <Route element={<ProtectedRoute permission="organization.department.manage" />}>
+                <Route path="/organization/departments" element={<Departments />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="organization.job_level.manage" />}>
+                <Route path="/organization/job-levels" element={<JobLevels />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="organization.designation.manage" />}>
+                <Route path="/organization/designations" element={<Designations />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="organization.location.manage" />}>
+                <Route path="/organization/locations" element={<Locations />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="organization.transfer.manage" />}>
+                <Route path="/organization/transfers" element={<EmployeeTransfers />} />
               </Route>
             </Route>
           </Route>

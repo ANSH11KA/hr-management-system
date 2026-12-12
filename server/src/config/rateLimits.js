@@ -10,6 +10,12 @@ import { logger } from "../shared/utils/logger.js";
 //   RATE_LIMIT_LOGIN_MAX        failed logins per IP per window (20)
 //   RATE_LIMIT_INVITE_MAX       invite lookups/uses per IP per window (30)
 //   RATE_LIMIT_DSC_REVEAL_MAX   wrong DSC reveal passwords per window (10)
+//   RATE_LIMIT_RESET_REQUEST_MAX          reset codes asked for, per IP (10)
+//   RATE_LIMIT_RESET_REQUEST_ACCOUNT_MAX  reset codes asked for, per email (5)
+//   RATE_LIMIT_RESET_CHECK_MAX            failed code checks, per IP (20)
+//   RATE_LIMIT_RESET_CHECK_ACCOUNT_MAX    failed code checks, per email (10)
+//                                         (each code also dies after 5 wrong tries)
+//   RATE_LIMIT_PASSWORD_CHANGE_MAX        failed "Change my password", per user (5)
 // With NODE_ENV=production an override may only tighten a limit (a
 // smaller max, a longer window); a looser one is ignored with a warning.
 
@@ -18,12 +24,22 @@ export const RATE_LIMIT_DEFAULTS = Object.freeze({
   login: Object.freeze({ limit: 20, skipSuccessfulRequests: true }),
   invite: Object.freeze({ limit: 30, skipSuccessfulRequests: false }),
   dscReveal: Object.freeze({ limit: 10, skipSuccessfulRequests: true }),
+  resetRequest: Object.freeze({ limit: 10, skipSuccessfulRequests: false }),
+  resetRequestAccount: Object.freeze({ limit: 5, skipSuccessfulRequests: false }),
+  resetCheck: Object.freeze({ limit: 20, skipSuccessfulRequests: true }),
+  resetCheckAccount: Object.freeze({ limit: 10, skipSuccessfulRequests: true }),
+  passwordChange: Object.freeze({ limit: 5, skipSuccessfulRequests: true }),
 });
 
 const ENV_KEYS = Object.freeze({
   login: "RATE_LIMIT_LOGIN_MAX",
   invite: "RATE_LIMIT_INVITE_MAX",
   dscReveal: "RATE_LIMIT_DSC_REVEAL_MAX",
+  resetRequest: "RATE_LIMIT_RESET_REQUEST_MAX",
+  resetRequestAccount: "RATE_LIMIT_RESET_REQUEST_ACCOUNT_MAX",
+  resetCheck: "RATE_LIMIT_RESET_CHECK_MAX",
+  resetCheckAccount: "RATE_LIMIT_RESET_CHECK_ACCOUNT_MAX",
+  passwordChange: "RATE_LIMIT_PASSWORD_CHANGE_MAX",
 });
 
 // A whole number from 1 to `max`, or null (unset or invalid).

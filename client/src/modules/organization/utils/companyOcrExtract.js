@@ -5,7 +5,7 @@
 // Every finder returns a string ("" when nothing was found). Values are
 // candidates only: the OcrReviewTable validates them and the user decides.
 
-import { ID_SHAPES, findIds, pickNearKeyword } from "./ocrIds.js";
+import { ID_SHAPES, findIds, pickCandidate, pickPan } from "./ocrIds.js";
 
 const MONTHS = {
   JANUARY: 1, JAN: 1, FEBRUARY: 2, FEB: 2, MARCH: 3, MAR: 3, APRIL: 4, APR: 4,
@@ -53,10 +53,15 @@ const wordsToNumber = (phrase) => {
 const upper = (text) => String(text || "").toUpperCase();
 
 // IDs are found with ocrIds.js: spaces inside an ID are tolerated and
-// O/0, I/L/1, S/5 and B/8 are repaired where the format needs a letter or
-// a digit.
-export const findCin = (text) =>
-  pickNearKeyword(text, findIds(text, ID_SHAPES.CIN), ["CORPORATE IDENTITY NUMBER", "CIN"]);
+// O/0, I/L/1, S/5, B/8 and Z/2/7 are repaired where the format needs a
+// letter or a digit. The *Candidate finders also say whether a character
+// was repaired ({ value, repaired } or null).
+const CIN_KEYWORDS = ["CORPORATE IDENTITY NUMBER", "CIN"];
+const LLPIN_KEYWORDS = ["LLPIN", "LLP IDENTIFICATION NUMBER"];
+const TAN_KEYWORDS = ["TAX DEDUCTION AND COLLECTION ACCOUNT NUMBER", "TAN"];
+
+export const findCinCandidate = (text) => pickCandidate(text, findIds(text, ID_SHAPES.CIN), CIN_KEYWORDS);
+export const findCin = (text) => findCinCandidate(text)?.value || "";
 
 // CIN layout: L/U + 5-digit industry + 2-letter state + 4-digit year +
 // 3-letter ownership code + 6-digit number, e.g. U72900MH2019PTC123456.
@@ -84,16 +89,16 @@ export const cinYear = (cin) => {
 
 // An LLPIN always has its hyphen in print; without one, "ABC1234" is too
 // common a pattern to trust, so only hyphenated candidates count.
-export const findLlpin = (text) => {
-  const hyphenated = findIds(text, ID_SHAPES.LLPIN).filter((candidate) => candidate.raw.includes("-"));
-  return pickNearKeyword(text, hyphenated, ["LLPIN", "LLP IDENTIFICATION NUMBER"]);
-};
+export const findLlpinCandidate = (text) =>
+  pickCandidate(text, findIds(text, ID_SHAPES.LLPIN).filter((candidate) => candidate.raw.includes("-")), LLPIN_KEYWORDS);
+export const findLlpin = (text) => findLlpinCandidate(text)?.value || "";
 
-export const findPan = (text) =>
-  pickNearKeyword(text, findIds(text, ID_SHAPES.PAN), ["PERMANENT ACCOUNT NUMBER", "PAN"]);
+// A company's PAN: 4th letter C preferred; never the TAN (ocrIds pickPan).
+export const findPanCandidate = (text) => pickPan(text, { prefer: "C" });
+export const findPan = (text) => findPanCandidate(text)?.value || "";
 
-export const findTan = (text) =>
-  pickNearKeyword(text, findIds(text, ID_SHAPES.TAN), ["TAX DEDUCTION AND COLLECTION ACCOUNT NUMBER", "TAN"]);
+export const findTanCandidate = (text) => pickCandidate(text, findIds(text, ID_SHAPES.TAN), TAN_KEYWORDS);
+export const findTan = (text) => findTanCandidate(text)?.value || "";
 
 export const findLegalName = (text) => {
   const flat = String(text || "").replace(/\s+/g, " ");
@@ -301,11 +306,20 @@ export const splitAddress = (address) => {
 
 export const extractCompanyFields = (text) => {
   const legalName = findLegalName(text);
+  const ids = {
+    cin: findCinCandidate(text),
+    llpin: findLlpinCandidate(text),
+    pan: findPanCandidate(text),
+    tan: findTanCandidate(text),
+  };
   return {
-    cin: findCin(text),
-    llpin: findLlpin(text),
-    pan: findPan(text),
-    tan: findTan(text),
+    cin: ids.cin?.value || "",
+    llpin: ids.llpin?.value || "",
+    pan: ids.pan?.value || "",
+    tan: ids.tan?.value || "",
+    // IDs where a look-alike character was changed: shown with a warning
+    // and not ticked by default.
+    repaired: Object.fromEntries(Object.entries(ids).map(([field, candidate]) => [field, Boolean(candidate?.repaired)])),
     legalName,
     incorporationDate: findIncorporationDate(text),
     registeredAddress: findRegisteredAddress(text, legalName),

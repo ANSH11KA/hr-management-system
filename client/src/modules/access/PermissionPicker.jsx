@@ -4,6 +4,11 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, ShieldAlert } from "lucide-react";
 
+// Notes shown under a permission, for what its name doesn't say.
+const NOTES = {
+  "organization.company.manage": "There is no read-only access to company profiles yet: this permission also allows editing them.",
+};
+
 export default function PermissionPicker({ groups, selected, onChange, readOnly = false, held = null }) {
   const [open, setOpen] = useState(() => new Set(groups.filter((g) => g.permissions.some((p) => selected.includes(p.code))).map((g) => g.module)));
   const toggleGroup = (module) =>
@@ -50,6 +55,7 @@ export default function PermissionPicker({ groups, selected, onChange, readOnly 
                             )}
                           </span>
                           <span className="block text-xs text-slate-500">{p.description}</span>
+                          {NOTES[p.code] && <span className="mt-0.5 block text-xs font-medium text-amber-700">{NOTES[p.code]}</span>}
                           <span className="block font-mono text-[11px] text-slate-400">
                             {p.code}
                             {!readOnly && !canTick(p.code) ? " · you don't hold this" : ""}

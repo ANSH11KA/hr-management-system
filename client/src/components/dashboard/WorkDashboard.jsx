@@ -26,7 +26,8 @@ const DAR_LABEL = {
 const DAR_TONE = { approved: "green", submitted: "indigo", revision: "amber", rejected: "red", missing: "red", draft: "amber", due: "sky", not_expected: "violet" };
 const PRIORITY_TONE = { Urgent: "bg-rose-100 text-rose-700", High: "bg-amber-100 text-amber-700", Medium: "bg-sky-100 text-sky-700", Low: "bg-slate-100 text-slate-600" };
 
-const grid = "grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";
+// Number cards: one row, never wraps (UI redesign spec).
+const grid = "number-cards";
 
 function taskRow(task) {
   return (
@@ -234,18 +235,30 @@ function GroupSection({ data, org }) {
   );
 }
 
-export default function WorkDashboard({ reloadKey }) {
+// onData: optional; gets the loaded data (or an error) so the Home
+// dashboard's "My day" and "Pending approvals" use the same request.
+export default function WorkDashboard({ reloadKey, onData }) {
   const [state, setState] = useState({ key: -1, data: null, error: "" });
 
   useEffect(() => {
     let ignore = false;
     api
       .get("/dashboard/work")
-      .then((res) => !ignore && setState({ key: reloadKey, data: res.data, error: "" }))
-      .catch((err) => !ignore && setState({ key: reloadKey, data: null, error: errMsg(err) }));
+      .then((res) => {
+        if (ignore) return;
+        setState({ key: reloadKey, data: res.data, error: "" });
+        onData?.({ data: res.data, error: "" });
+      })
+      .catch((err) => {
+        if (ignore) return;
+        setState({ key: reloadKey, data: null, error: errMsg(err) });
+        onData?.({ data: null, error: errMsg(err) });
+      });
     return () => {
       ignore = true;
     };
+    // onData is read when the request ends; reloading on its identity is not wanted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadKey]);
 
   if (state.error) return <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">Work overview failed to load: {state.error}</p>;

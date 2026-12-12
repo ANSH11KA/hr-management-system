@@ -98,7 +98,8 @@ const reset = async (email) => {
   const result = await User.collection.updateOne(
     { _id: user._id },
     {
-      $set: { passwordHash: await bcrypt.hash(password, 10), mustSetPassword: false, updatedAt: new Date() },
+      // passwordChangedAt: sign-in tokens issued before now stop working.
+      $set: { passwordHash: await bcrypt.hash(password, 10), mustSetPassword: false, passwordChangedAt: new Date(), updatedAt: new Date() },
       $unset: { inviteTokenHash: 1, inviteExpiresAt: 1 },
     }
   );

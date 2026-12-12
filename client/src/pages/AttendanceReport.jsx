@@ -105,7 +105,7 @@ export default function AttendanceReport() {
   const set = (name) => (event) => setFilters((current) => ({ ...current, [name]: event.target.value }));
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 pb-8">
+    <div className="space-y-6 pb-8">
       <div>
         <div className="mb-2 flex items-center gap-2 text-indigo-600">
           <FileSpreadsheet size={18} aria-hidden="true" />

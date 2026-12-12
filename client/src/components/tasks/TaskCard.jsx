@@ -13,7 +13,8 @@ import {
 } from "lucide-react";
 
 import ProgressBar from "./ProgressBar";
-import BreakdownAccordion from "./breakdown/BreakdownAccordion";
+import WorkBreakdownTree from "../workBreakdown/WorkBreakdownTree";
+import { summaryLabel } from "../workBreakdown/workBreakdownUtils";
 import {
   priorityStyles,
   statusStyles,
@@ -50,8 +51,11 @@ export default function TaskCard({
   onOpenDetails,
   onUpdateProgress,
   onDeactivate,
-  onOpenBreakdown,
   onRequestHelp,
+  breakdownSummary,
+  helpRequests,
+  loadPeople,
+  onBreakdownChanged,
 }) {
   const [open, setOpen] = useState(false);
 
@@ -59,8 +63,11 @@ export default function TaskCard({
   const employeeName = getEmployeeName(task.assignedTo);
   const assignedByName = getUserName(task.assignedBy);
 
+  // Old one-level steps: shown read-only under the work breakdown.
   const steps = task.breakdown || [];
-  const doneSteps = steps.filter((s) => s.status === "Completed").length;
+  const breakdownLabel =
+    summaryLabel(breakdownSummary, { plan: true }) ||
+    (steps.length ? `${steps.length} earlier ${steps.length === 1 ? "step" : "steps"}` : "No breakdown yet");
   const blockedSteps = steps.filter(
     (s) => s.blocker?.hasBlocker && s.blocker?.status === "Open"
   ).length;
@@ -149,9 +156,7 @@ export default function TaskCard({
               className={`${badge} inline-flex items-center gap-1 bg-slate-100 text-slate-600 hover:bg-slate-200`}
             >
               <ListChecks size={11} />
-              {steps.length
-                ? `${doneSteps}/${steps.length} steps done`
-                : "No breakdown yet"}
+              {breakdownLabel}
             </button>
 
             {blockedSteps > 0 && (
@@ -285,11 +290,12 @@ export default function TaskCard({
 
       {open && (
         <div className="rounded-b-xl border-t border-slate-100 bg-slate-50/70 p-3">
-          <BreakdownAccordion
-            steps={steps}
-            isEmployee={works}
-            taskLocked={task.status === "Completed"}
-            onOpenBreakdown={() => onOpenBreakdown(task)}
+          <WorkBreakdownTree
+            parent={{ task: task._id }}
+            earlierSteps={steps}
+            helpRequests={helpRequests}
+            loadPeople={loadPeople}
+            onChanged={onBreakdownChanged}
           />
         </div>
       )}

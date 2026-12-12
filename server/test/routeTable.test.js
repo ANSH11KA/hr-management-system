@@ -58,7 +58,7 @@ test("the route table is unchanged (see the header to re-record it)", async () =
 });
 
 test("every route starts with protect, apart from the listed public ones", async () => {
-  const PUBLIC = ["POST /auth/login", "POST /auth/manager-login", "GET /auth/invite/:token", "POST /auth/invite/:token"];
+  const PUBLIC = ["POST /auth/login", "POST /auth/manager-login", "GET /auth/invite/:token", "POST /auth/invite/:token", "POST /auth/password-reset/request", "POST /auth/password-reset/confirm"];
   const rows = (await routeTable()).filter((r) => r.method !== "USE");
   const open = rows.filter((r) => r.chain[0] !== "middleware/auth.js#protect").map((r) => `${r.method} ${r.path}`);
   assert.deepEqual(open.sort(), [...PUBLIC].sort());

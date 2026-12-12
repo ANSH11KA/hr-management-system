@@ -33,6 +33,7 @@ import EducationSection from "./sections/EducationSection";
 import DocumentsSection from "./sections/DocumentsSection";
 import LoginSection from "./sections/LoginSection";
 import ReviewSection from "./sections/ReviewSection";
+import { scrollPage } from "../../../utils/scrollPage";
 
 const STATUS_TEXT = { done: "Done", attention: "Needs attention", not_started: "Not started" };
 const isRequired = (f, form) => (typeof f?.required === "function" ? f.required(form) : Boolean(f?.required));
@@ -201,7 +202,7 @@ export default function CreateEmployeePage() {
     });
     if (key === "review") setShowAll(true);
     setActive(key);
-    window.scrollTo({ top: 0 });
+    scrollPage({ top: 0 });
   };
 
   const submit = async () => {
@@ -329,7 +330,7 @@ export default function CreateEmployeePage() {
         </div>
       )}
 
-      <nav aria-label="Create employee sections" style={{ top }} className="sticky z-[9] -mx-4 mb-4 border-b border-slate-200 bg-white md:-mx-6">
+      <nav aria-label="Create employee sections" style={{ top }} className="sticky z-[9] -mx-4 mb-4 border-b border-slate-200 bg-white">
         <ol className="flex overflow-x-auto px-4 [scrollbar-width:none] md:px-6">
           {SECTIONS.map((section, i) => {
             const current = section.key === active;
@@ -386,7 +387,7 @@ export default function CreateEmployeePage() {
         )}
       </div>
 
-      <footer className="sticky bottom-0 z-20 -mx-4 mt-6 border-t border-slate-200 bg-white/95 backdrop-blur md:-mx-6">
+      <footer className="sticky bottom-0 z-20 -mx-4 mt-6 border-t border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1100px] flex-wrap items-center justify-between gap-3 px-4 py-3">
           <p className="text-xs text-slate-500" role="status" aria-live="polite">
             {saveText}

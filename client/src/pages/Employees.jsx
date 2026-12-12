@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { recognizeImage } from "../utils/ocr";
+import { OCR_ADVICE, extractText, ocrErrorMessage } from "../utils/ocr";
 import {
   Plus,
   Search,
@@ -43,6 +43,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import api, { errMsg } from "../api";
 import StatusBadge from "../components/shared/StatusBadge";
+import { NumberCards, NumberCard } from "../components/shared/NumberCards";
 import AddressFields from "../components/form/AddressFields";
 import EmploymentLifecycle from "../components/employees/EmploymentLifecycle";
 import EmployeeHistory from "../components/employees/EmployeeHistory";
@@ -53,6 +54,7 @@ import {
   toAddressValue,
 } from "../components/form/addressMapping";
 import { useAuth } from "../hooks/useAuth";
+import { scopeOf, SCOPES } from "../utils/access";
 import InviteLinkDialog from "../modules/employees/create/components/InviteLinkDialog";
 import { aadhaarFieldValue, maskAadhaar, readAadhaarInput } from "../modules/employees/aadhaarInput";
 
@@ -777,29 +779,9 @@ function SectionHeading({ title, description }) {
   );
 }
 
-function StatCard({ title, value, description, icon: Icon, color }) {
-  const colors = {
-    indigo: "bg-indigo-50 text-indigo-600",
-    emerald: "bg-emerald-50 text-emerald-600",
-    amber: "bg-amber-50 text-amber-600",
-    rose: "bg-rose-50 text-rose-600",
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm font-medium text-slate-500">{title}</p>
-          <h3 className="mt-3 text-3xl font-bold tracking-tight text-slate-900">{value}</h3>
-          <p className="mt-1 text-xs text-slate-400">{description}</p>
-        </div>
-
-        <div className={`rounded-xl p-3 ${colors[color]}`}>
-          <Icon size={22} />
-        </div>
-      </div>
-    </div>
-  );
+// Number card (shared component); the description shows in its detail box.
+function StatCard({ title, value, description, icon }) {
+  return <NumberCard label={title} value={value} detail={description} icon={icon} />;
 }
 
 function Avatar({ name, size = "md" }) {
@@ -894,8 +876,10 @@ export default function Employees() {
   // Employee whose set-password link is being replaced.
   const [inviteFor, setInviteFor] = useState(null);
 
-  const isAdmin = user?.role === "hr";
-  const isManager = user?.role === "manager";
+  // Everyone (employee.update) or a manager's reports (employee.read), as
+  // the server lists them.
+  const isAdmin = scopeOf(user, SCOPES.employees) === "org";
+  const isManager = scopeOf(user, SCOPES.employees) === "team";
 
   const [data, setData] = useState({ items: [], pages: 1, total: 0 });
   const [managers, setManagers] = useState([]);
@@ -1180,7 +1164,7 @@ export default function Employees() {
       setOcrMessage("");
       setOcrText("");
 
-      const recognizedText = await recognizeImage(selectedFile, { onProgress: setOcrProgress });
+      const { text: recognizedText } = await extractText(selectedFile, { onProgress: setOcrProgress });
       setOcrText(recognizedText);
 
       const documentType = target === "identity" ? identityDocumentType : addressDocumentType;
@@ -1244,7 +1228,7 @@ export default function Employees() {
       setActiveTab(target === "identity" ? "personal" : "address");
     } catch (scanError) {
       console.error("OCR scanning error:", scanError);
-      setOcrError("Unable to scan this image. Try a clearer JPG or PNG image.");
+      setOcrError(ocrErrorMessage(scanError));
       setOcrErrorTarget(target);
     } finally {
       setOcrLoading(false);
@@ -1277,7 +1261,7 @@ export default function Employees() {
       setBankOcrMessage("");
       setBankOcrText("");
 
-      const recognizedText = await recognizeImage(selectedFile, { onProgress: setBankOcrProgress });
+      const { text: recognizedText } = await extractText(selectedFile, { onProgress: setBankOcrProgress });
 
       setBankOcrText(recognizedText);
 
@@ -1328,7 +1312,7 @@ export default function Employees() {
       setActiveTab("bank");
     } catch (scanError) {
       console.error("Bank OCR error:", scanError);
-      setBankOcrError("Unable to scan this document. Please try a clearer image.");
+      setBankOcrError(ocrErrorMessage(scanError));
     } finally {
       setBankOcrLoading(false);
     }
@@ -1821,6 +1805,7 @@ export default function Employees() {
               {selectedFile?.name || "Choose document image"}
             </span>
             <span className="mt-1 text-xs text-slate-400">JPG, PNG or WEBP · Maximum 5 MB</span>
+            <span className="mt-1 text-xs text-slate-500">{OCR_ADVICE}</span>
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
@@ -1985,7 +1970,7 @@ export default function Employees() {
   const currentTabIndex = FORM_TABS.findIndex(tab => tab.id === activeTab);
 
   return (
-    <div className="min-h-screen space-y-7 bg-slate-50/50 pb-8">
+    <div className="space-y-7 pb-8">
       {inviteFor && <InviteLinkDialog employee={inviteFor} onClose={() => setInviteFor(null)} />}
       {/* PAGE HEADER */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -2035,7 +2020,7 @@ export default function Employees() {
       </div>
 
       {/* STATISTICS */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <NumberCards label="Employee summary">
         <StatCard
           title="Total employees"
           value={data.total}
@@ -2067,7 +2052,7 @@ export default function Employees() {
           icon={UserMinus}
           color="rose"
         />
-      </div>
+      </NumberCards>
 
       {/* SEARCH AND FILTERS */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -2833,6 +2818,7 @@ export default function Employees() {
                           <span className="mt-2 text-sm font-semibold text-slate-800">Choose bank document</span>
 
                           <span className="mt-1 text-xs text-slate-500">JPG, PNG or WEBP · Maximum 5 MB</span>
+                          <span className="mt-1 text-xs text-slate-500">{OCR_ADVICE}</span>
                         </label>
 
                         {bankOcrFile && (

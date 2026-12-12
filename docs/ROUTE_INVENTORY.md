@@ -17,7 +17,7 @@ permission, apart from the routes it lists by name with a reason.
 
 | Routes | Public | Any signed-in user | Permission | Matched by a client call |
 |---|---|---|---|---|
-| 304 | 4 | 4 | 296 | 251 |
+| 317 | 6 | 5 | 306 | 264 |
 
 Client calls with no matching route: 0.
 
@@ -73,6 +73,9 @@ Client calls with no matching route: 0.
 | GET | `/auth/me` | Any signed-in user |  | yes |
 | GET | `/auth/invite/:token` | Public |  | yes |
 | POST | `/auth/invite/:token` | Public |  | yes |
+| POST | `/auth/password-reset/request` | Public |  | yes |
+| POST | `/auth/password-reset/confirm` | Public |  | yes |
+| POST | `/auth/change-password` | Any signed-in user |  | yes |
 
 ## /dashboard
 
@@ -80,6 +83,9 @@ Client calls with no matching route: 0.
 |---|---|---|---|---|
 | GET | `/dashboard` | `dashboard.read` | requireManagerProfile | yes |
 | GET | `/dashboard/work` | `dashboard.read` |  | - |
+| GET | `/dashboard/overview` | `dashboard.read` |  | yes |
+| GET | `/dashboard/calendar` | `dashboard.read` |  | yes |
+| GET | `/dashboard/me` | `dashboard.read` | employee profile | yes |
 
 ## /dscs
 
@@ -210,46 +216,46 @@ Client calls with no matching route: 0.
 
 | Method | Path | Access | Also | Client |
 |---|---|---|---|---|
-| POST | `/organization/companies` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id` | `organization.company.manage` | account type hr | yes |
-| PATCH | `/organization/companies/:id/status` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/basic` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/legal` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/legal` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/tax` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/tax` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/documents` | `organization.company.manage` | account type hr, multerMiddleware | yes |
-| GET | `/organization/companies/:id/documents/:documentId/file` | `organization.company.manage` | account type hr | yes |
+| POST | `/organization/companies` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id` | `organization.company.manage` |  | yes |
+| PATCH | `/organization/companies/:id/status` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/basic` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/legal` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/legal` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/tax` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/tax` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/documents` | `organization.company.manage` | multerMiddleware | yes |
+| GET | `/organization/companies/:id/documents/:documentId/file` | `organization.company.manage` |  | yes |
 | GET | `/organization/ifsc/:ifsc` | any of `organization.company.manage`, `employee.create` |  | yes |
 | GET | `/organization/banks` | any of `organization.company.manage`, `employee.create` |  | - |
 | GET | `/organization/pincode/:pin` | Any signed-in user |  | yes |
 | GET | `/organization/pincode/:pin/localities` | Any signed-in user |  | yes |
-| GET | `/organization/companies/:id/bank-accounts` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/bank-accounts/:accountId` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/withdraw` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/close` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/approve` | `organization.company.approve` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/reject` | `organization.company.approve` | account type hr | yes |
-| POST | `/organization/companies/:id/bank-accounts/:accountId/verify` | `organization.company.approve` | account type hr | yes |
-| GET | `/organization/companies/:id/portals` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/portals` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/signatories` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/signatories` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/reveal` | `organization.company.manage` + `dsc.secret.read` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/clear-download-key` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/issue` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/cancel-issue` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/dscs/:dscId/accept-return` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/contact` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/settings` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/documents` | `organization.company.manage` | account type hr | yes |
-| PUT | `/organization/companies/:id/documents/:documentId` | `organization.company.manage` | account type hr | yes |
-| POST | `/organization/companies/:id/documents/:documentId/review` | `organization.company.manage` | account type hr | yes |
-| DELETE | `/organization/companies/:id/documents/:documentId` | `organization.company.manage` | account type hr | yes |
-| GET | `/organization/companies/:id/audit` | `organization.company.manage` | account type hr | yes |
+| GET | `/organization/companies/:id/bank-accounts` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/bank-accounts/:accountId` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/withdraw` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/close` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/approve` | `organization.company.approve` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/reject` | `organization.company.approve` |  | yes |
+| POST | `/organization/companies/:id/bank-accounts/:accountId/verify` | `organization.company.approve` |  | yes |
+| GET | `/organization/companies/:id/portals` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/portals` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/signatories` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/signatories` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/reveal` | `organization.company.manage` + `dsc.secret.read` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/clear-download-key` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/issue` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/cancel-issue` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/dscs/:dscId/accept-return` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/contact` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/settings` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/documents` | `organization.company.manage` |  | yes |
+| PUT | `/organization/companies/:id/documents/:documentId` | `organization.company.manage` |  | yes |
+| POST | `/organization/companies/:id/documents/:documentId/review` | `organization.company.manage` |  | yes |
+| DELETE | `/organization/companies/:id/documents/:documentId` | `organization.company.manage` |  | yes |
+| GET | `/organization/companies/:id/audit` | `organization.company.manage` |  | yes |
 | POST | `/organization/business-units` | `organization.business_unit.manage` |  | yes |
 | GET | `/organization/business-units` | `organization.business_unit.manage` |  | yes |
 | GET | `/organization/business-units/:id` | `organization.business_unit.manage` |  | - |
@@ -454,3 +460,15 @@ Client calls with no matching route: 0.
 | GET | `/tasks` | any of `task.read`, `task.manage` |  | - |
 | PUT | `/tasks/:id` | `task.manage` |  | - |
 | PATCH | `/tasks/:id/deactivate` | `task.manage` |  | - |
+
+## /work-entries
+
+| Method | Path | Access | Also | Client |
+|---|---|---|---|---|
+| GET | `/work-entries` | any of `task_assignment.read`, `task_assignment.team.read`, `task_assignment.org.read`, `dar.own.read`, `dar.team.read`, `dar.org.read` |  | yes |
+| GET | `/work-entries/summary` | any of `task_assignment.read`, `task_assignment.team.read`, `task_assignment.org.read`, `dar.own.read`, `dar.team.read`, `dar.org.read` |  | yes |
+| POST | `/work-entries` | `work_breakdown.write` |  | yes |
+| PATCH | `/work-entries/:id` | `work_breakdown.write` |  | yes |
+| DELETE | `/work-entries/:id` | `work_breakdown.write` |  | yes |
+| PATCH | `/work-entries/:id/move` | `work_breakdown.write` |  | yes |
+| PATCH | `/work-entries/:id/manager-remark` | `work_breakdown.remark` |  | yes |

@@ -20,6 +20,7 @@ import {
 import { listCompanies } from "../services/organizationService";
 import { listBusinessUnits } from "../services/businessUnitService";
 import { errMsg } from "../../../api";
+import { scrollPage } from "../../../utils/scrollPage";
 
 const emptyForm = {
   company: "",
@@ -44,6 +45,8 @@ export default function Departments() {
 
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
+  // The add/edit form is hidden until the Add button or a row's Edit opens it.
+  const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
 
   const [loading, setLoading] = useState(false);
@@ -128,6 +131,21 @@ export default function Departments() {
     setEditingId(null);
   };
 
+  const closeForm = () => {
+    resetForm();
+    setShowForm(false);
+  };
+
+  // The Add button opens an empty form, or closes the open one.
+  const toggleForm = () => {
+    if (showForm) {
+      closeForm();
+      return;
+    }
+    resetForm();
+    setShowForm(true);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -162,7 +180,7 @@ export default function Departments() {
         );
       }
 
-      resetForm();
+      closeForm();
       await loadDepartments();
     } catch (err) {
       setError(errMsg(err));
@@ -172,6 +190,7 @@ export default function Departments() {
   };
 
   const handleEdit = (department) => {
+    setShowForm(true);
     setEditingId(department._id);
 
     const companyId =
@@ -196,7 +215,7 @@ export default function Departments() {
 
     setError("");
     setSuccess("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    scrollPage({ top: 0, behavior: "smooth" });
   };
 
   const handleStatus = async (department) => {
@@ -250,11 +269,13 @@ export default function Departments() {
 
         <button
           type="button"
-          onClick={resetForm}
+          onClick={toggleForm}
+          aria-expanded={showForm}
+          aria-controls="department-form"
           className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
         >
-          <Plus size={17} />
-          New Department
+          {showForm ? <X size={17} /> : <Plus size={17} />}
+          {showForm ? "Close" : "New Department"}
         </button>
       </div>
 
@@ -276,7 +297,9 @@ export default function Departments() {
         </div>
       )}
 
+      {showForm && (
       <form
+        id="department-form"
         onSubmit={handleSubmit}
         className="space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
       >
@@ -431,13 +454,14 @@ export default function Departments() {
 
           <button
             type="button"
-            onClick={resetForm}
+            onClick={closeForm}
             className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
             Cancel
           </button>
         </div>
       </form>
+      )}
 
       <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-5">

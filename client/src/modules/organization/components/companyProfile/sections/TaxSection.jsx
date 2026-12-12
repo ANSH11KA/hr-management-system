@@ -291,7 +291,7 @@ export default function TaxSection({ company, setDirty, registerActions }) {
       const rows = [];
       if (found.pan) {
         const check = validatePan(found.pan, company.entityType);
-        rows.push({ field: "pan", label: "PAN", extracted: found.pan, current: values.pan, error: check.ok ? null : check.error });
+        rows.push({ field: "pan", label: "PAN", extracted: found.pan, current: values.pan, error: check.ok ? null : check.error, repaired: found.repaired.pan });
       }
       if (found.tan) {
         const check = validateTan(found.tan);
@@ -301,6 +301,7 @@ export default function TaxSection({ company, setDirty, registerActions }) {
           label: "TAN (adds a row)",
           extracted: found.tan,
           current: listed ? found.tan : "",
+          repaired: found.repaired.tan,
           error: check.ok ? null : check.error,
         });
       }
@@ -768,7 +769,7 @@ export default function TaxSection({ company, setDirty, registerActions }) {
         </div>
 
         {proofOcr.error && <Alert msg={{ type: "error", text: proofOcr.error }} />}
-        <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} />
+        <OcrPanel ocr={proofOcr.ocr} rows={proofOcr.rows} onApply={applyOcr} onDiscard={proofOcr.discard} onRetry={readProof} />
 
         <FieldGrid>
           <FormField

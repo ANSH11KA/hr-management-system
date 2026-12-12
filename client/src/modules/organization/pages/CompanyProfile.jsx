@@ -21,6 +21,7 @@ import SettingsSection from "../components/companyProfile/sections/SettingsSecti
 import { COMPANY_SECTIONS, companySectionPath, findSection } from "../config/companySections";
 import { getCompany, listCompanies } from "../services/organizationService";
 import { errMsg } from "../../../api";
+import { scrollPage } from "../../../utils/scrollPage";
 
 // Each section receives:
 //   company                       the loaded company (with .profile)
@@ -136,7 +137,7 @@ export default function CompanyProfile() {
       return;
     }
     headingRef.current?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0 });
+    scrollPage({ top: 0 });
   }, [viewKey]);
 
   const confirmLeave = useCallback(() => !dirty || window.confirm(UNSAVED_PROMPT), [dirty]);
@@ -228,7 +229,7 @@ export default function CompanyProfile() {
 
       {/* Tabs and the section header stick together below the app bar, so
           Save/Cancel stay visible while scrolling. */}
-      <div ref={setStickyNode} style={{ top: appHeaderHeight }} className="cp-compact sticky z-[9] -mx-4 mb-4 md:-mx-6">
+      <div ref={setStickyNode} style={{ top: appHeaderHeight }} className="cp-compact sticky z-[9] -mx-4 mb-4">
         <SectionTabs
           companyId={companyId}
           activeKey={section.key}

@@ -15,6 +15,11 @@ describe("rate limit defaults (production values)", () => {
       login: { limit: 20, skipSuccessfulRequests: true },
       invite: { limit: 30, skipSuccessfulRequests: false },
       dscReveal: { limit: 10, skipSuccessfulRequests: true },
+      resetRequest: { limit: 10, skipSuccessfulRequests: false },
+      resetRequestAccount: { limit: 5, skipSuccessfulRequests: false },
+      resetCheck: { limit: 20, skipSuccessfulRequests: true },
+      resetCheckAccount: { limit: 10, skipSuccessfulRequests: true },
+      passwordChange: { limit: 5, skipSuccessfulRequests: true },
     });
     assert.ok(Object.isFrozen(RATE_LIMIT_DEFAULTS) && Object.isFrozen(RATE_LIMIT_DEFAULTS.login));
   });
@@ -43,7 +48,19 @@ describe("rate limit defaults (production values)", () => {
     assert.match(app, /rateLimitSettings\(\)/);
     assert.doesNotMatch(app, /limit:\s*\d+/);
     assert.doesNotMatch(app, /windowMs:\s*\d/);
-    for (const path of ["/api/auth/login", "/api/auth/manager-login", "/api/auth/invite", "/api/organization/companies/:id/dscs/:dscId/reveal"]) assert.ok(app.includes(`"${path}"`), path);
+    for (const path of [
+      "/api/auth/login",
+      "/api/auth/manager-login",
+      "/api/auth/invite",
+      "/api/organization/companies/:id/dscs/:dscId/reveal",
+      "/api/auth/password-reset/request",
+      "/api/auth/password-reset/confirm",
+      "/api/auth/change-password",
+    ]) assert.ok(app.includes(`"${path}"`), path);
+    // Both reset routes are limited per IP and per email; the change per user.
+    assert.match(app, /"\/api\/auth\/password-reset\/request", limiter\(limits\.resetRequest,[^\n]*limiter\(limits\.resetRequestAccount,[^\n]*byEmail\)/);
+    assert.match(app, /"\/api\/auth\/password-reset\/confirm", limiter\(limits\.resetCheck,[^\n]*limiter\(limits\.resetCheckAccount,[^\n]*byEmail\)/);
+    assert.match(app, /"\/api\/auth\/change-password", limiter\(limits\.passwordChange,[^\n]*byUser\)/);
   });
 });
 

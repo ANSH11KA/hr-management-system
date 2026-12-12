@@ -15,11 +15,14 @@ const PUBLIC = {
   "POST /auth/manager-login": "manager sign-in",
   "GET /auth/invite/:token": "invite link: shows who the invite is for",
   "POST /auth/invite/:token": "invite link: sets the first password",
+  "POST /auth/password-reset/request": "forgot password: a code to the account's own email (same answer for any email)",
+  "POST /auth/password-reset/confirm": "forgot password: the emailed code sets a new password (the code is the credential)",
 };
 
 // Any signed-in user, whatever their permissions.
 const SIGNED_IN_ONLY = {
   "GET /auth/me": "the signed-in user's own account",
+  "POST /auth/change-password": "change my own password (req.user only)",
   "GET /leave-types": "leave type names and rules, shown to everyone who can apply or review",
   "GET /organization/pincode/:pin": "public postal data for address forms",
   "GET /organization/pincode/:pin/localities": "public postal data for address forms",

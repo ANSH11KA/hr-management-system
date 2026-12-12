@@ -56,6 +56,9 @@ const publicUser = async (user) => {
     email: user.email,
     role: user.role,
     roles: [...assignedRoles],
+    // Active roles given on User access, in the order given: the account
+    // block shows a custom role's name (client utils/accountRoles.js).
+    roleList: (account?.roles || []).filter((role) => role?.code).map((role) => ({ code: role.code, name: role.name })),
     permissions,
     hasEmployeeProfile,
     // Where to sign in again (e.g. after logging out).
@@ -64,7 +67,7 @@ const publicUser = async (user) => {
 };
 
 // Generate JWT
-const generateToken = user => {
+export const generateToken = user => {
   if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is not configured.");
   }
@@ -242,7 +245,7 @@ export const acceptInvite = wrap(async (req, res) => {
   const updated = await User.findOneAndUpdate(
     { _id: user._id, inviteTokenHash: hashInviteToken(req.params.token), mustSetPassword: true },
     {
-      $set: { passwordHash: await bcrypt.hash(password, 10), mustSetPassword: false },
+      $set: { passwordHash: await bcrypt.hash(password, 10), mustSetPassword: false, passwordChangedAt: new Date() },
       $unset: { inviteTokenHash: 1, inviteExpiresAt: 1 },
     }
   );

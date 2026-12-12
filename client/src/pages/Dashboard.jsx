@@ -19,6 +19,7 @@ import {
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
+import { can } from "../utils/access";
 import { MAX_LUNCH_MINUTES, fmtTime, fmtDuration, liveLunch, liveWorking } from "../components/dashboard/utils";
 import { StatCard } from "../components/dashboard/StatCard";
 import { TrendChart } from "../components/dashboard/TrendChart";
@@ -30,9 +31,16 @@ import { PeopleCards } from "../components/dashboard/PeopleCards";
 import { adminStats, managerStats } from "../components/dashboard/statConfig";
 import { leaveRow, reportRow } from "../components/dashboard/ListRows";
 import WorkDashboard from "../components/dashboard/WorkDashboard";
+import HomeOverview from "../components/home/HomeOverview";
+import EmployeeHome from "../components/home/EmployeeHome";
+import { canSeeHome, canSeeMyHome } from "../components/home/homeUtils";
 
 const istDay = v => new Date(v).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
+// Quick actions by the dashboard's view (organisation, team or own; the
+// server picks it from the attendance permissions: d.role), each shown only
+// with its permission. A view with none of its actions held (e.g. a
+// read-only organisation-wide role) falls back to the personal ones.
 const quickActions = {
   hr: [
     { label: "Add Employee", description: "Create a new employee profile", to: "/employees", icon: UserPlus, permission: "employee.create" },
@@ -41,7 +49,7 @@ const quickActions = {
     { label: "Review Transfers", description: "Manage employee transfers", to: "/organization/transfers", icon: ArrowLeftRight, permission: "organization.transfer.manage" },
   ],
   manager: [
-    { label: "Assign Tasks", description: "Create and assign team tasks", to: "/tasks", icon: ClipboardList, permission: "task_assignment.create" },
+    { label: "Assign Tasks", description: "Create and assign team tasks", to: "/tasks", icon: ClipboardList, permission: "task_assignment.assign" },
     { label: "Review Leaves", description: "Review team leave requests", to: "/leaves", icon: CalendarDays, permission: "leave.review" },
     { label: "Review Reports", description: "Review daily activity reports", to: "/reports", icon: FileText, permission: "dar.review" },
     { label: "Team Performance", description: "Review team performance", to: "/manager-performance", icon: Award, permission: "performance.team.read" },
@@ -72,25 +80,6 @@ const employeeStats = (d, now) => {
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const assignedRoles = [
-  ...new Set([
-    ...(Array.isArray(user?.roles) ? user.roles : []),
-    user?.role,
-  ].filter(Boolean)),
-];
-
-const userPermissions = Array.isArray(user?.permissions)
-  ? user.permissions
-  : [];
-
-const actions = [
-  ...assignedRoles.flatMap((role) => quickActions[role] || []),
-].filter((action, index, all) => {
-  const hasPermission = userPermissions.includes(action.permission);
-  const isDuplicate = all.findIndex((item) => item.to === action.to) !== index;
-
-  return hasPermission && !isDuplicate;
-});
   const { announcements = [], refreshAnnouncements } = useOutletContext() || {};
   const [d, setD] = useState(null);
   // The server picks the view from the attendance scope (permissions).
@@ -100,6 +89,7 @@ const actions = [
   const [reloadKey, setReloadKey] = useState(0);
   const [calOpen, setCalOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [work, setWork] = useState({ data: null, error: "" });
 
   useEffect(() => {
     let ignore = false;
@@ -144,12 +134,27 @@ const actions = [
       ]
     : [{ title: "Hours worked · last 7 days", series: [{ name: "Hours", color: "#6366f1", values: t.workHours }] }];
 
+  const held = (list) => list.filter((action) => can(user, action.permission));
+  const viewActions = held(quickActions[admin ? "hr" : manager ? "manager" : "employee"]);
+  const actions = viewActions.length ? viewActions : held(quickActions.employee);
+
   const who = admin || manager;
+  const showHome = who && canSeeHome(user);
+  const showMine = !who && canSeeMyHome(user);
   return (
+    <div className="space-y-5">
+    {/* New Home dashboard (docs/HOME_DASHBOARD.md): HR and managers get the
+        organisation or team version, employees their own (part D). Both have
+        their own month calendar, so the old calendar panel is shown only
+        without them. */}
+    {showHome && <HomeOverview dashboard={d} work={work.data} workError={work.error} />}
+    {showMine && <EmployeeHome work={work.data} workError={work.error} />}
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-      <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-20 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
-        <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
-      </aside>
+      {!showHome && !showMine && (
+        <aside className={`w-full shrink-0 transition-all duration-300 lg:sticky lg:top-0 ${calOpen ? "lg:w-1/3" : "lg:w-72"}`}>
+          <CalendarPanel events={events} expanded={calOpen} onToggle={() => setCalOpen(o => !o)} />
+        </aside>
+      )}
 
       <div className="min-w-0 flex-1 space-y-5">
         <div className="flex items-center justify-between gap-3">
@@ -166,12 +171,12 @@ const actions = [
 
         <section>
           <SectionHeader title="Summary" subtitle="Hover a card for details, click it to open the full page." />
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          <div className="number-cards">
             {cards.map(c => <StatCard key={c.label} {...c} />)}
           </div>
         </section>
 
-        <WorkDashboard reloadKey={reloadKey} />
+        <WorkDashboard reloadKey={reloadKey} onData={setWork} />
 
 {actions.length > 0 && (
   <section>
@@ -228,6 +233,7 @@ const actions = [
           <ListCard title={who ? "Recent daily reports" : "My recent reports"} empty="No recent daily reports." items={d.recentReports || []} link="/reports" render={reportRow(who)} />
         </div>
       </div>
+    </div>
     </div>
   );
 }

@@ -32,7 +32,7 @@ export default function ProfileHeader({ company, companies = [], onSwitch, onBac
   // One ~52px row: back, logo, name, badges, (CIN on wide screens),
   // completeness, company switcher, Audit log. Wraps on narrow screens.
   return (
-    <header className="-mx-4 -mt-4 border-b border-slate-200 bg-white px-4 py-2 md:-mx-6 md:-mt-6 md:px-6">
+    <header className="-mx-4 -mt-3 border-b border-slate-200 bg-white px-4 py-2">
       <div className="mx-auto flex min-h-9 max-w-[1360px] flex-wrap items-center gap-x-3 gap-y-2">
         <Link
           to="/organization/company"

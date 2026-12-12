@@ -6,6 +6,15 @@ import { getUserPermissionCodes } from "../modules/users/services/permissionServ
 import { profileStep } from "../shared/utils/dbProfiler.js";
 
 
+// A token signed before the password was last set (reset script, invite)
+// no longer counts. iat is in whole seconds; a token from the same second
+// as the change is still accepted.
+export const issuedBeforePasswordChange = (decoded, user) => {
+  const changedAt = user?.passwordChangedAt ? new Date(user.passwordChangedAt).getTime() : NaN;
+  if (!Number.isFinite(changedAt)) return false;
+  return !Number.isFinite(decoded?.iat) || decoded.iat < Math.floor(changedAt / 1000);
+};
+
 // Authenticate user using JWT
 export const protect = async (req, res, next) => {
   try {
@@ -64,6 +73,12 @@ export const protect = async (req, res, next) => {
     if (!user || user.isActive === false) {
       return res.status(401).json({
         message: "Account inactive or not found.",
+      });
+    }
+
+    if (issuedBeforePasswordChange(decoded, user)) {
+      return res.status(401).json({
+        message: "Your sign-in details were changed. Please sign in again.",
       });
     }
 

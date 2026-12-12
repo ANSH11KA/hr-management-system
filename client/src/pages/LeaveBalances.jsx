@@ -3,6 +3,7 @@ import { Scale, Search, X } from "lucide-react";
 
 import api, { errMsg } from "../api";
 import { useAuth } from "../hooks/useAuth";
+import { scopeOf, SCOPES } from "../utils/access";
 import Alert from "../components/shared/Alert";
 import { BalanceChips, EmployeeLedger, LedgerTable } from "../components/leave/LeaveLedger";
 
@@ -249,8 +250,9 @@ function TeamBalances() {
 
 export default function LeaveBalances() {
   const { user } = useAuth();
-  const isHr = user?.role === "hr";
-  const isManager = user?.role === "manager";
+  // Everyone's balances with leave.org.read, the team's with leave.team.read.
+  const isHr = scopeOf(user, SCOPES.leave) === "org";
+  const isManager = scopeOf(user, SCOPES.leave) === "team";
   const [view, setView] = useState(isHr ? "team" : "mine");
 
   return (

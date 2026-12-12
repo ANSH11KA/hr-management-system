@@ -1,7 +1,21 @@
-import { useState } from "react";
-import { X, Loader2, CircleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { X, Loader2, CircleAlert, ListTodo } from "lucide-react";
 
 import { statusChoices } from "./taskAccess";
+import { openPlans } from "../workBreakdown/workBreakdownUtils";
+
+// The breakdowns still To do when the task is completed (they don't block
+// completing it); [] when there are none or they can't be read (then
+// nothing stands in the way).
+const stillToDo = async (taskId) => {
+  try {
+    return await openPlans(taskId);
+  } catch {
+    return [];
+  }
+};
+
+const MAX_LISTED = 10;
 
 const labelClass = "mb-1.5 block text-sm font-semibold text-slate-700";
 
@@ -17,13 +31,23 @@ export default function UpdateProgressModal({
     employeeRemarks: task.employeeRemarks || "",
   });
   const [error, setError] = useState("");
+  // Breakdowns still To do, shown in the window for "Complete anyway?"
+  // (instead of a browser popup); null when not asking.
+  const [toDo, setToDo] = useState(null);
+  const confirmRef = useRef(null);
 
-  const handleStatusChange = (status) =>
+  useEffect(() => {
+    if (toDo) confirmRef.current?.focus();
+  }, [toDo]);
+
+  const handleStatusChange = (status) => {
+    setToDo(null);
     setForm((prev) => ({
       ...prev,
       status,
       progress: status === "Completed" ? 100 : prev.progress,
     }));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -40,6 +64,16 @@ export default function UpdateProgressModal({
 
     setError("");
 
+    if (form.status === "Completed" && task.status !== "Completed") {
+      const open = await stillToDo(task._id);
+      if (open.length) return setToDo(open);
+    }
+
+    return save(progress);
+  };
+
+  const save = async (progress = Number(form.progress)) => {
+    setToDo(null);
     const message = await onSubmit(task._id, {
       status: form.status,
       progress,
@@ -147,6 +181,30 @@ export default function UpdateProgressModal({
             />
           </div>
 
+          {toDo ? (
+            <div role="alertdialog" aria-labelledby="still-to-do-title" aria-describedby="still-to-do-list" className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <p id="still-to-do-title" className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+                <ListTodo size={16} aria-hidden="true" />
+                {toDo.length} {toDo.length === 1 ? "breakdown is" : "breakdowns are"} still To do
+              </p>
+              <ul id="still-to-do-list" className="max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-sm text-amber-900">
+                {toDo.slice(0, MAX_LISTED).map((entry) => (
+                  <li key={entry._id || entry.text} className="break-words">{entry.text}</li>
+                ))}
+                {toDo.length > MAX_LISTED && <li>and {toDo.length - MAX_LISTED} more</li>}
+              </ul>
+              <p className="text-sm text-amber-900">Complete the task anyway? They stay To do.</p>
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button type="button" onClick={() => setToDo(null)} className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+                  Go back
+                </button>
+                <button ref={confirmRef} type="button" disabled={submitting} onClick={() => save()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+                  {submitting && <Loader2 size={16} className="animate-spin" />}
+                  Complete anyway
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
             <button
               type="button"
@@ -165,6 +223,7 @@ export default function UpdateProgressModal({
               Save Progress
             </button>
           </div>
+          )}
         </form>
       </div>
     </div>

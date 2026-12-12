@@ -15,6 +15,7 @@ import Alert from "../../../../../components/shared/Alert";
 import { errMsg } from "../../../../../api";
 import DocumentButton from "./DocumentButton";
 import OcrPanel from "./OcrPanel";
+import { OcrAdvice } from "../../../../../components/form/OcrStatus";
 import useSectionBridge from "../../../hooks/useSectionBridge";
 import {
   deleteCompanyDocument,
@@ -74,7 +75,7 @@ const documentOcrRows = (fields, item) => {
   if (fields.number) {
     const check = NUMBER_CHECKS[fields.category || item.category];
     const result = check ? check(fields.number) : { ok: true };
-    rows.push({ field: "number", label: "Number", extracted: fields.number, current: item.number, error: result.ok ? undefined : result.error });
+    rows.push({ field: "number", label: "Number", extracted: fields.number, current: item.number, error: result.ok ? undefined : result.error, repaired: fields.numberRepaired });
   }
   if (fields.issuedOn) {
     rows.push({ field: "issuedOn", label: "Issued", extracted: fields.issuedOn, extractedLabel: formatDate(fields.issuedOn), current: item.issuedOn, currentLabel: item.issuedOn && formatDate(item.issuedOn) });
@@ -405,6 +406,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
           onChange={addFiles}
           onError={(text) => setNotice({ type: "error", text })}
         />
+        <OcrAdvice />
 
         {queue.length > 0 && (
           <div className="space-y-3">
@@ -435,6 +437,7 @@ export default function DocumentsSection({ company, setDirty, registerActions, o
                         closeOcr();
                       }}
                       onDiscard={closeOcr}
+                      onRetry={() => readQueued(item)}
                     />
                   </div>
                 ) : (

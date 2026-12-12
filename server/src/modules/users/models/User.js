@@ -68,6 +68,17 @@ const userSchema = new mongoose.Schema(
     mustSetPassword: { type: Boolean, default: false },
     inviteTokenHash: { type: String, default: null, select: false },
     inviteExpiresAt: { type: Date, default: null },
+
+    // When the password was last set (invite accepted, reset script).
+    // Sign-in tokens issued before it are refused (middleware/auth.js).
+    passwordChangedAt: { type: Date, default: null },
+
+    // Forgot password: one 6-digit code at a time (auth/services/
+    // passwordService.js). Only an HMAC of the code is stored; 10 minutes,
+    // single use, at most 5 wrong tries. A new request replaces it.
+    resetCodeHash: { type: String, default: null, select: false },
+    resetExpiresAt: { type: Date, default: null, select: false },
+    resetAttempts: { type: Number, default: 0, select: false },
   },
   {
     timestamps: true,

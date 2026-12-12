@@ -7,6 +7,7 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { rateLimitSettings } from "./config/rateLimits.js";
+import { byEmail, byUser } from "./config/rateLimitKeys.js";
 import { connectDB } from "./config/db.js";
 import routes from "./routes/index.js";
 import { notFound, errorHandler } from "./middleware/error.js";
@@ -15,6 +16,16 @@ import { registerEmailChannel } from "./modules/notifications/services/emailChan
 import { logger } from "./shared/utils/logger.js";
 import { listenCallback } from "./config/listen.js";
 import { requestContext } from "./middleware/requestContext.js";
+import { defaultBody, rejectOperatorKeys } from "./middleware/bodyGuard.js";
+import { jwtSecretProblem } from "./config/secretCheck.js";
+
+// S5: no production start with a missing or short JWT_SECRET (the value
+// itself is never logged).
+const secretProblem = jwtSecretProblem();
+if (secretProblem) {
+  logger.error("Refusing to start in production", { reason: `${secretProblem} Generate 32 random bytes and set JWT_SECRET (docs/DAY7_PLAN.md, deploy step 3).` });
+  process.exit(1);
+}
 
 // Notifications also go by email (log-only unless production SMTP is set).
 registerEmailChannel();
@@ -60,16 +71,19 @@ app.use(
 );
 
 app.use(express.json({ limit: "100kb" }));
+app.use(defaultBody, rejectOperatorKeys);
 
 // Rate limits: production values by default, relaxed only by env in
 // development (config/rateLimits.js).
 const limits = rateLimitSettings();
 if (limits.overridden.length) logger.info("Rate limits overridden by env", { settings: limits.overridden });
-const limiter = ({ limit, skipSuccessfulRequests }, message) =>
+// keyGenerator: per IP by default; byEmail / byUser for per-account limits.
+const limiter = ({ limit, skipSuccessfulRequests }, message, keyGenerator) =>
   rateLimit({
     windowMs: limits.windowMs,
     limit,
     skipSuccessfulRequests,
+    ...(keyGenerator ? { keyGenerator } : {}),
     standardHeaders: true,
     legacyHeaders: false,
     message: { message: `${message} Please try again in ${limits.windowMinutes} minutes.` },
@@ -81,6 +95,13 @@ app.use(["/api/auth/login", "/api/auth/manager-login"], limiter(limits.login, "T
 
 // Invite links: looking up or using a token, per IP.
 app.use("/api/auth/invite", limiter(limits.invite, "Too many attempts."));
+
+// Forgot password: asking for codes (every request counts) and checking
+// them (failed checks count), per IP and per email. Change my password:
+// wrong current passwords, per user.
+app.use("/api/auth/password-reset/request", limiter(limits.resetRequest, "Too many code requests."), limiter(limits.resetRequestAccount, "Too many code requests for this email.", byEmail));
+app.use("/api/auth/password-reset/confirm", limiter(limits.resetCheck, "Too many attempts."), limiter(limits.resetCheckAccount, "Too many attempts for this email.", byEmail));
+app.use("/api/auth/change-password", limiter(limits.passwordChange, "Too many attempts.", byUser));
 
 // DSC secret reveals ask for the user's password again: limit wrong tries.
 app.use("/api/organization/companies/:id/dscs/:dscId/reveal", limiter(limits.dscReveal, "Too many attempts."));
