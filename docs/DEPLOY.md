@@ -200,6 +200,8 @@ Open the live site at 1366 px wide and on a phone:
 - [ ] sign in as a manager (`/manager-login`) and an employee: their own menus, Attendance check-in screen, My Leaves
 - [ ] the browser's developer tools, Network tab: no request to `localhost`, every API call goes to the Render address
 - [ ] Render log: no "Blocked CORS origin" for the live site's address
+- [ ] Create employee: the Education, Contact (two emergency contacts) and Experience tabs open; a certificate dropped in a qualification is read and suggests values, filling nothing until "Fill" (step 10b)
+- [ ] as an employee, Profile shows "Contacts, education and experience"; as a manager, a report's record shows none of it
 
 ### 9. Second HR account (HR)
 
@@ -265,6 +267,45 @@ state, add salary revisions from the switch month (the annual CTC then
 includes employer PF), start entering TDS, then switch the mode. Locked
 salary slips keep their simple mode.
 
+### 10b. Education, emergency contacts and experience (HR)
+
+What changed, for HR:
+
+- **Create employee** has Education (one entry per qualification; level,
+  course, specialisation, institution, board or university, year of
+  passing, marks as percentage or CGPA, roll number, certificate), two
+  emergency contacts under Contact (the first required; the two numbers
+  must differ and neither can be the employee's own), and a new
+  **Experience** tab: a "Fresher" tick, previous employers (no salary
+  field) with an optional experience letter, and two official references
+  (the first required unless Fresher).
+- **Certificate reader**: dropping a certificate in a qualification reads
+  it in the browser and suggests the details. Nothing is filled until HR
+  presses Fill; guessed values start unticked; a warning shows when the
+  name on it isn't the employee's. Tables printed in boxes read worst
+  (tested 2026-12-12: 34 of 36 values right on five made-up layouts; the
+  two misses were in a boxed table).
+- **Employees, Edit, Background tab**: these sections are viewed and
+  edited there with their own Save. The record's own Save no longer
+  touches them.
+- **Who sees them**: HR and the employee only. Managers no longer see
+  education, emergency contacts or previous employment in their reports'
+  records (they could before). Nothing from them is logged.
+- **Employees can update their own emergency contacts** from Profile; HR
+  users get a bell notice naming the employee (not the contacts). Email
+  for it is off by default (preference "Employee record changes made by
+  employees").
+
+Nothing to run: no migration and no new permission. Records saved before
+show their one emergency contact and last company, marked "Recorded before
+the new form", until HR saves the Background tab once (which completes and
+replaces them). Contacts, the fresher tick, employers and references are
+stored encrypted with `EMPLOYEE_DATA_KEY`, like the other sensitive fields.
+
+Certificates and experience letters are uploaded files: **the High gap at
+the top applies to them too** (lost on every Render restart until storage
+is fixed). Tell HR to keep their own copies.
+
 ### 11. Email (SMTP) (you)
 
 Create the free email-service account yourself and enter on Render:
@@ -291,6 +332,15 @@ environment variables as the web service), schedules in UTC:
 DAR, task and policy reminders can be run by HR from the app (Profile,
 Reminder jobs) until they are scheduled. Render bills cron jobs by run
 time.
+
+### 12a. Later: DigiLocker (nothing built)
+
+Pulling certificates straight from DigiLocker is **not built**. It needs
+either approval as a DigiLocker requesting partner (an application to
+DigiLocker / MeitY, with the company's details and a stated purpose) or a
+paid provider that already has that approval. Decide which before any
+work starts; until then HR uploads certificates and the reader suggests
+the details.
 
 ### 13. Handover
 
@@ -329,6 +379,16 @@ drill.
 3. Sign in on the live site and check the main lists.
 
 ## Later deploys
+
+### Release 2 (branch `release-2`, 2026-12-12)
+
+`release-2` joins three branches: celebrations (below), simple payroll
+(step 10a) and the employee form's education, emergency contacts and
+experience (step 10b). Deploy it once, instead of merging the three
+separately: backup, merge `release-2` (step 4), then
+`initializePermissions.js` once (dry run first; only celebrations adds a
+permission, `award.manage`), then the checks below and in steps 8, 10a
+and 10b. No migration; no new environment variables.
 
 ### Celebrations and awards (branch `celebrations`, 2026-12-12)
 

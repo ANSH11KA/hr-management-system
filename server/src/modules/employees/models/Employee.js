@@ -69,15 +69,23 @@ const employmentSchema = new mongoose.Schema(
   { _id: false }
 );
 
-// Educational qualifications
+// Educational qualifications. qualification is the course or degree name.
+// level, marksType, rollNumber and certificate come with the education
+// section (shared/validation/employeeBackground.js); older entries have
+// none of them.
 const educationSchema = new mongoose.Schema(
   {
+    level: { type: String, trim: true, default: "" },
     qualification: {
       type: String,
       required: true,
       trim: true,
       maxlength: 100,
     },
+    marksType: { type: String, enum: ["", "percentage", "cgpa"], default: "" },
+    rollNumber: { type: String, trim: true, maxlength: 30, default: "" },
+    // The certificate: one of this employee's documents.
+    certificate: { type: mongoose.Schema.Types.ObjectId, default: null },
     institution: { type: String, trim: true, default: "" },
     boardOrUniversity: { type: String, trim: true, default: "" },
     specialization: { type: String, trim: true, default: "" },
@@ -115,6 +123,9 @@ const documentSchema = new mongoose.Schema(
         "Photograph",
         "Relieving Letter",
         "Payslip",
+        // Linked from an education entry / a previous employer.
+        "Qualification Certificate",
+        "Experience Letter",
         "Other",
       ],
       default: "Other",
@@ -503,6 +514,14 @@ const employeeSchema = new mongoose.Schema(
       phone: { type: String, default: "" },
       alternatePhone: { type: String, default: "" },
     },
+
+    // Emergency contacts (two), fresher or not, previous employers and
+    // official references: JSON encrypted with EMPLOYEE_DATA_KEY
+    // (services/employeeBackgroundService.js). Other people's personal
+    // data: never selected unless asked for, never logged. Replaces
+    // emergencyContact and previousEmployment above and below, which stay
+    // readable for records saved before (cleared when this is saved).
+    backgroundData: { type: String, select: false, default: "" },
 
     // Previous employment
     previousEmployment: {

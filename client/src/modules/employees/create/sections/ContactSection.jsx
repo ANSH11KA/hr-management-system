@@ -1,6 +1,7 @@
 import AddressFields from "../../../../components/form/AddressFields";
 import FormField, { FieldGrid } from "../../../../components/form/FormField";
 import Field from "./Field";
+import { EmergencyContactsEditor } from "../../../../components/employeeBackground/BackgroundEditors";
 import { SectionCard, StillNeeded } from "./SectionCard";
 
 // 3 Contact & address. Addresses use the shared <AddressFields> (PIN first,
@@ -52,12 +53,8 @@ export default function ContactSection({ form, bind, update, needed }) {
         )}
       </SectionCard>
 
-      <SectionCard title="Emergency contact">
-        <FieldGrid>
-          {field("emergency.name", "name", "Name", {})}
-          {field("emergency.relationship", "relationship", "Relationship", { size: "s" })}
-          {field("emergency.phone", "emergencyPhone", "Phone", { kind: "tel" })}
-        </FieldGrid>
+      <SectionCard title="Emergency contacts" description="The first is required. The two numbers must differ, and neither can be the employee's own.">
+        <EmergencyContactsEditor background={form.background} bind={(path) => bind(`background.${path}`)} />
       </SectionCard>
 
       <StillNeeded items={needed} />

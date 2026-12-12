@@ -58,7 +58,7 @@ reaching only the public routes.
 | /dashboard | 5 | 5 | 4 | 5 | 5 | 5 | 0 |
 | /dscs | 4 | 4 | 0 | 4 | 4 | 4 | 0 |
 | /employee-drafts | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
-| /employees | 16 | 16 | 16 | 6 | 3 | 3 | 0 |
+| /employees | 21 | 21 | 19 | 9 | 6 | 6 | 0 |
 | /help-requests | 9 | 9 | 4 | 9 | 7 | 7 | 0 |
 | /holidays | 6 | 6 | 4 | 3 | 3 | 3 | 0 |
 | /leave-balances | 4 | 4 | 3 | 3 | 1 | 1 | 0 |
@@ -86,6 +86,8 @@ caller's own employee record (check-in, own leave, own DAR, own payslips,
 self-assessment, own DSCs, …): those need `requireEmployeeProfile` or,
 for team views, a profile or `leave.org.read`.
 
+- `GET /employees/me/background`
+- `PUT /employees/me/emergency-contacts`
 - `POST /attendance/check-in`
 - `POST /attendance/check-out`
 - `GET /attendance/me`
@@ -247,6 +249,11 @@ for team views, a profile or `leave.org.read`.
 | GET | `/employees/:id/profile-picture` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | GET | `/employees/:id/documents/:documentId` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/employees/manager-options` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| GET | `/employees/me/background` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| PUT | `/employees/me/emergency-contacts` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
+| GET | `/employees/:id/background` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| PUT | `/employees/:id/background` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| POST | `/employees/:id/background/documents` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/employees/:id` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
 | PATCH | `/employees/:id/deactivate` | ✓ | ✓ | 403 | 403 | 403 | 401 |
 | GET | `/employees/:id/lifecycle` | ✓ | ✓ | 403 | 403 | 403 | 401 |

@@ -17,6 +17,7 @@ import {
   sectionStatus,
   toCreatePayload,
   toDraftData,
+  backgroundUploads,
 } from "./formModel.js";
 
 const today = "2026-12-06";
@@ -31,13 +32,15 @@ const complete = () => {
   Object.assign(form.job, { employeeId: "EMP100", department: "Engineering", joiningDate: "2026-12-15" });
   Object.assign(form.bank, { accountHolderName: "Asha Rao", accountNumber: "50100123456789", confirmAccountNumber: "50100123456789", ifscCode: "hdfc0001234" });
   form.login.email = "asha.rao@example.com";
+  form.background.emergencyContacts[0] = { name: "Lata Rao", relation: "Mother", relationOther: "", phone: "9123456780", email: "", address: "12 Lake Road, Pune" };
+  form.background.isFresher = true;
   return form;
 };
 const messageFor = (form, path, c = ctx) => problems(form, c).find((p) => p.path === path)?.message;
 
 describe("sections", () => {
-  it("Identity first, then Personal, Contact, Job, Bank, Education, Documents, Access, Review", () => {
-    assert.deepEqual(SECTION_KEYS, ["identity", "personal", "contact", "job", "bank", "education", "documents", "login", "review"]);
+  it("Identity first, then Personal, Contact, Job, Bank, Education, Experience, Documents, Access, Review", () => {
+    assert.deepEqual(SECTION_KEYS, ["identity", "personal", "contact", "job", "bank", "education", "experience", "documents", "login", "review"]);
   });
 
   it("an empty form: nothing started, review needs attention, can't create", () => {
@@ -184,12 +187,68 @@ describe("rules in the form", () => {
 
   it("optional sections block only on what was entered wrongly", () => {
     const form = complete();
-    form.education.items = [{ qualification: "", passingYear: "1900" }];
+    form.background.education = [{ level: "Graduate", course: "", institution: "Example College", passingYear: "1900" }];
     assert.equal(canCreate(form, ctx), false);
-    form.education.items = [{ qualification: "B.E.", passingYear: "2016", marks: "8.4" }];
+    form.background.education = [{ level: "Graduate", course: "B.E.", institution: "Example College", passingYear: "2016", marksType: "cgpa", marks: "8.4" }];
     assert.equal(canCreate(form, ctx), true);
     assert.equal(canCreate(form, { today, files: [{ type: "" }] }), false, "a document needs a type");
     assert.equal(canCreate(form, { today, files: [{ type: "Resume" }] }), true);
+  });
+});
+
+describe("education, emergency contacts and experience", () => {
+  it("the first emergency contact is required (Contact), errors keyed by the field", () => {
+    const form = complete();
+    form.background.emergencyContacts[0] = { name: "", relation: "", relationOther: "", phone: "", email: "", address: "" };
+    const list = problems(form, ctx).filter((p) => p.section === "contact");
+    assert.deepEqual(list.map((p) => p.path).sort(), ["background.emergencyContacts.0.address", "background.emergencyContacts.0.name", "background.emergencyContacts.0.phone", "background.emergencyContacts.0.relation"]);
+    assert.equal(list.find((p) => p.path.endsWith("phone")).label, "Emergency contact 1: phone");
+    assert.ok(list.every((p) => p.kind === "missing"));
+  });
+  it("not a fresher: an employer and the first reference are needed (Experience)", () => {
+    const form = complete();
+    form.background.isFresher = false;
+    assert.equal(sectionStatus(form, "experience", ctx), "not_started", "like any required section nobody opened");
+    assert.equal(canCreate(form, ctx), false);
+    assert.equal(messageFor(form, "background.employmentHistory"), "Add the previous employer, or tick Fresher.");
+    form.background.employmentHistory = [{ uid: "a", company: "Acme Pvt Ltd", designation: "Accountant", fromDate: "2017-01-02", toDate: "2027-01-01" }];
+    assert.equal(messageFor(form, "background.employmentHistory.0.toDate"), "To date can't be in the future.");
+    form.background.employmentHistory[0].toDate = "2022-03-31";
+    form.background.references[0] = { name: "Ravi Menon", company: "Acme Pvt Ltd", designation: "Finance Manager", phone: "9988776655", email: "ravi@example.com" };
+    assert.equal(sectionStatus(form, "experience", ctx), "done");
+  });
+  it("the year of passing is checked against the date of birth", () => {
+    const form = complete();
+    form.background.education = [{ uid: "q", level: "Graduate", course: "B.Com", institution: "Example College", passingYear: "2005" }];
+    assert.match(messageFor(form, "background.education.0.passingYear"), /born in 1994/);
+  });
+  it("the request carries the entries without page ids; a fresher sends no employers", () => {
+    const form = complete();
+    form.background.education = [{ uid: "q1", level: "Graduate", course: "B.Com", institution: "Example College", passingYear: "2016", marksType: "percentage", marks: "72", certificate: null }];
+    form.background.employmentHistory = [{ uid: "j1", company: "Old Co" }];
+    const { background } = toCreatePayload(form);
+    assert.equal(background.education[0].uid, undefined);
+    assert.equal(background.education[0].course, "B.Com");
+    assert.deepEqual(background.employmentHistory, []);
+    assert.equal(toCreatePayload(form).emergencyContact, undefined, "the old single contact is gone");
+  });
+  it("files are linked to their entries by index; a fresher's letters are left out", () => {
+    const form = complete();
+    form.background.education = [{ uid: "q1" }, { uid: "q2" }];
+    form.background.employmentHistory = [{ uid: "j1" }];
+    const cert = { name: "degree.pdf" };
+    const letter = { name: "letter.pdf" };
+    assert.deepEqual(backgroundUploads(form.background, { q2: cert, j1: letter }), [{ file: cert, type: "Qualification Certificate", link: "education.1.certificate" }]);
+    form.background.isFresher = false;
+    assert.equal(backgroundUploads(form.background, { q2: cert, j1: letter })[1].link, "employmentHistory.0.experienceLetter");
+  });
+  it("a draft saved before keeps its qualifications, contact and last company", () => {
+    const back = formFromDraft({ contact: { emergency: { name: "Lata Rao", relationship: "Mother", phone: "9123456780" } }, education: { items: [{ qualification: "B.Com", passingYear: "2016" }], previous: { companyName: "Old Co", designation: "Clerk" } } });
+    assert.equal(back.background.emergencyContacts[0].name, "Lata Rao");
+    assert.equal(back.background.emergencyContacts.length, 2);
+    assert.equal(back.background.education[0].course, "B.Com");
+    assert.ok(back.background.education[0].uid);
+    assert.equal(back.background.employmentHistory[0].company, "Old Co");
   });
 });
 
@@ -239,6 +298,8 @@ describe("request and draft", () => {
     assert.equal(back.bank.confirmAccountNumber, "", "typed again after reload");
     assert.equal(back.contact.current.pin, "560038");
     assert.deepEqual(back.verified, form.verified);
+    assert.equal(back.background.emergencyContacts[0].name, "Lata Rao");
+    assert.equal(back.background.isFresher, true);
   });
 
   it("unknown or missing draft keys fall back to defaults", () => {
