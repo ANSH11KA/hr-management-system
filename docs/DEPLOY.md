@@ -52,13 +52,42 @@ npm run prod -- src/scripts/backupDatabase.js
 | `EXPECTED_DB_NAME` | `hrms` (the API refuses any other database) |
 | `JWT_SECRET` | **new** in step 3: at least 32 characters, or the API won't start |
 | `CLIENT_URL` | the Vercel address, e.g. `https://<project>.vercel.app` (comma-separated if several; no trailing slash) |
-| `EMPLOYEE_DATA_KEY` | **keep the current value** (the stored employee data is encrypted with it) |
-| `COMPANY_DATA_KEY` | **keep the current value** (company data is encrypted with it) |
-| `DSC_SECRET_KEY` | keep the current value if set; if unset, DSC passwords and PINs can't be stored |
+| `EMPLOYEE_DATA_KEY` | **copy from `server/.env.production.local`**, only after the key check below shows 0 under "neither" |
+| `COMPANY_DATA_KEY` | **copy from `server/.env.production.local`**, same condition |
+| `DSC_SECRET_KEY` | **copy from `server/.env.production.local`**, same condition |
 | `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS` | as today (optional) |
 | `EMAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | step 11 |
 | `LOG_LEVEL` | optional, default `info` |
 | `IFSC_LOOKUP_URL` | optional; unset = Razorpay's public IFSC directory, `off` = no look-up |
+
+**The three data keys.** Until now Render had none of them (only
+`MONGO_URI`, `JWT_SECRET` and `CLIENT_URL`), which is why saving a PAN,
+bank account, voter ID, passport or driving licence on the live site
+failed with a server error, company bank accounts and signatory PANs
+couldn't be saved, and DSC secrets were refused. The few encrypted values
+in production were written with the keys in your local
+`server/.env.production.local`, so Render gets the same keys:
+
+1. Check first (you; reads only; prints counts, never values or keys),
+   from `hrms-join\server` with `integration` checked out:
+   ```powershell
+   npm run prod -- src/scripts/checkDataKeys.js
+   ```
+   Good result: **0 under "neither" on every row** (on the copy of
+   2026-12-11: 3 values in all, 1 employee PAN and 2 old Aadhaar numbers,
+   all opening with `EMPLOYEE_DATA_KEY`; no company or DSC values).
+2. Copy `EMPLOYEE_DATA_KEY`, `COMPANY_DATA_KEY` and `DSC_SECRET_KEY` from
+   `server/.env.production.local` into Render yourself (never into chat
+   or another file). Copy them exactly; no new keys.
+3. If any row shows a number under "neither", **stop and don't set the
+   keys**: some values were written with another key, which has to be
+   found first. If a company row opens only under "fallback", leave
+   `COMPANY_DATA_KEY` unset (or give it the same value as
+   `EMPLOYEE_DATA_KEY`), since once it is set the code no longer tries
+   `EMPLOYEE_DATA_KEY` for company fields.
+
+Changing `JWT_SECRET` (step 3) makes no stored data unreadable: nothing is
+encrypted with it.
 
 **Do not set on Render**: any `RATE_LIMIT_*` (production limits are fixed
 in the code and can only be tightened), `DEMO_PASSWORD`, `HRMS_TARGET`,
