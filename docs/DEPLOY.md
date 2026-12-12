@@ -54,7 +54,7 @@ npm run prod -- src/scripts/backupDatabase.js
 | `CLIENT_URL` | the Vercel address, e.g. `https://<project>.vercel.app` (comma-separated if several; no trailing slash) |
 | `EMPLOYEE_DATA_KEY` | **copy from `server/.env.production.local`**, only after the key check below shows 0 under "neither" |
 | `COMPANY_DATA_KEY` | **copy from `server/.env.production.local`**, same condition |
-| `DSC_SECRET_KEY` | **copy from `server/.env.production.local`**, same condition |
+| `DSC_SECRET_KEY` | **a new key**, the same value on Render and in `server/.env.production.local` (the one in the file wasn't a valid key; see below) |
 | `DAR_REVIEW_HOURS`, `DAR_REOPEN_HOURS` | as today (optional) |
 | `EMAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | step 11 |
 | `LOG_LEVEL` | optional, default `info` |
@@ -76,11 +76,20 @@ in production were written with the keys in your local
    Good result: **0 under "neither" on every row** (on the copy of
    2026-12-11: 3 values in all, 1 employee PAN and 2 old Aadhaar numbers,
    all opening with `EMPLOYEE_DATA_KEY`; no company or DSC values).
-2. Copy `EMPLOYEE_DATA_KEY`, `COMPANY_DATA_KEY` and `DSC_SECRET_KEY` from
+   **Done on production on 2026-12-12: 0 under "neither" for every
+   field.** The same check showed that `DSC_SECRET_KEY` in the local
+   production file is **not a valid base64 32-byte key**.
+2. Copy `EMPLOYEE_DATA_KEY` and `COMPANY_DATA_KEY` from
    `server/.env.production.local` into Render yourself (never into chat
-   or another file). Copy them exactly; no new keys.
-3. If any row shows a number under "neither", **stop and don't set the
-   keys**: some values were written with another key, which has to be
+   or another file). Copy them exactly; no new keys for these two.
+3. `DSC_SECRET_KEY`: generate a new key in your own PowerShell (the same
+   command as for `JWT_SECRET` in step 3) and put that one value both on
+   Render and in `server/.env.production.local`, replacing the invalid
+   one. Nothing is lost: no DSC secret is stored in production yet (the
+   check showed 0 on all three DSC rows). Run the check again afterwards:
+   it should say `DSC_SECRET_KEY set (valid)`.
+4. (For any later check.) If any row shows a number under "neither",
+   **stop and don't set the keys**: some values were written with another key, which has to be
    found first. If a company row opens only under "fallback", leave
    `COMPANY_DATA_KEY` unset (or give it the same value as
    `EMPLOYEE_DATA_KEY`), since once it is set the code no longer tries
