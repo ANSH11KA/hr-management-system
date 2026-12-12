@@ -93,13 +93,13 @@ describe("HR saves", () => {
   test("errors keyed like the form, 400", async () => {
     const row = employeeRow();
     mock.method(Employee, "findById", () => chain(row));
-    await assert.rejects(service.saveBackground(row._id, { background: background({ emergencyContacts: [{ name: "Meera Rao", relation: "Mother", phone: "9876500000", address: "Pune" }] }) }, {}), (e) => e.statusCode === 400 && /own number/.test(e.errors["background.emergencyContacts.0.phone"]));
+    await assert.rejects(service.saveBackground(row._id, { background: background({ emergencyContacts: [{ name: "Meera Rao", relation: "Mother", phone: "9876500000", address: "Pune" }] }) }, {}), (e) => e.statusCode === 400 && /own number/.test(e.fields["background.emergencyContacts.0.phone"]));
   });
 
   test("a linked file must be one of this employee's documents", async () => {
     const row = employeeRow({ documents: [] });
     mock.method(Employee, "findById", () => chain(row));
-    await assert.rejects(service.saveBackground(row._id, { background: background() }, {}), (e) => e.statusCode === 400 && Boolean(e.errors["education.0.certificate"]));
+    await assert.rejects(service.saveBackground(row._id, { background: background() }, {}), (e) => e.statusCode === 400 && Boolean(e.fields["background.education.0.certificate"]));
   });
 });
 

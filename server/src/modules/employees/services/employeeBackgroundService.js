@@ -77,7 +77,7 @@ const assertOwnDocuments = (background, documents = []) => {
     ...background.education.map((q, i) => [q.certificate, `education.${i}.certificate`]),
     ...background.employmentHistory.map((e, i) => [e.experienceLetter, `employmentHistory.${i}.experienceLetter`]),
   ].filter(([id]) => id && !own.has(String(id)));
-  if (bad.length) throw fail(400, "A linked file isn't one of this employee's documents.", { errors: Object.fromEntries(bad.map(([, p]) => [p, "Upload the file again."])) });
+  if (bad.length) throw fail(400, "A linked file isn't one of this employee's documents.", { fields: Object.fromEntries(bad.map(([, p]) => [`background.${p}`, "Upload the file again."])) });
 };
 
 // Stored values from a checked background (education rows and the blob).
@@ -97,13 +97,13 @@ export const storedFrom = (background) => ({
   backgroundData: encrypt(JSON.stringify({ emergencyContacts: background.emergencyContacts, isFresher: background.isFresher, employmentHistory: background.employmentHistory, references: background.references })),
 });
 
-// Checks a background for an employee; throws 400 with { errors } keyed
-// like the form ("background.<path>").
+// Checks a background for an employee; throws 400 with { fields } keyed
+// like the form ("background.<path>"; the error handler sends fields).
 export const checkedBackground = (input, { dob = "", ownPhone = "", today = todayStr(), parts } = {}) => {
   const errors = checkBackground(input || {}, { today, dob, ownPhone, ...(parts ? { parts } : {}) });
   if (Object.keys(errors).length) {
     const prefixed = Object.fromEntries(Object.entries(errors).map(([path, message]) => [`background.${path}`, message]));
-    throw fail(400, Object.values(errors)[0], { errors: prefixed });
+    throw fail(400, Object.values(errors)[0], { fields: prefixed });
   }
   return normaliseBackground(input || {});
 };

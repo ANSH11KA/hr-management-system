@@ -15,6 +15,7 @@ export const uploadBackgroundDocument = async (employeeId, file, kind) => {
   return (await api.post(`/employees/${employeeId}/background/documents`, body)).data;
 };
 
-// Server errors are keyed "background.<path>"; the editors use <path>.
+// Server errors are keyed "background.<path>" (in fields, from the error
+// handler; errors on create); the editors use <path>.
 export const errorsFromServer = (error) =>
-  Object.fromEntries(Object.entries(error?.response?.data?.errors || {}).map(([path, message]) => [path.replace(/^background\./, ""), message]));
+  Object.fromEntries(Object.entries(error?.response?.data?.fields || error?.response?.data?.errors || {}).map(([path, message]) => [path.replace(/^background\./, ""), message]));
