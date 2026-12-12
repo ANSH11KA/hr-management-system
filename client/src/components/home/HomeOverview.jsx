@@ -154,7 +154,7 @@ export default function HomeOverview({ dashboard, work, workError, children }) {
       <div className="grid gap-3 xl:grid-cols-3">
         <HomeCard
           title="Calendar"
-          subtitle="H holiday · A announcement · T important task"
+          subtitle="H holiday · A announcement · T important task · B birthday · W work anniversary"
           loading={!shownCal}
           error={shownCal?.error}
           onRetry={() => setCalReload((n) => n + 1)}

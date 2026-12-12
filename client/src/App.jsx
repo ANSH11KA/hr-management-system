@@ -32,6 +32,7 @@ import UserAccessPage from "./modules/access/UserAccessPage";
 import AccessAuditPage from "./modules/access/AccessAuditPage";
 import Announcements from "./pages/Announcements";
 import MyAnnouncements from "./pages/MyAnnouncements";
+import Awards from "./pages/Awards";
 import Policies from "./pages/Policies";
 import ManagerPerformance from "./pages/ManagerPerformance";
 import EmployeePerformance from "./pages/EmployeePerformance";
@@ -115,6 +116,10 @@ export default function App() {
               </Route>
               <Route element={<ProtectedRoute permission="announcement.read" />}>
                 <Route path="/my-announcements" element={<MyAnnouncements />} />
+              </Route>
+              {/* Awards: give, change, withdraw (award.manage); everyone sees them on the dashboard */}
+              <Route element={<ProtectedRoute permission="award.manage" />}>
+                <Route path="/awards" element={<Awards />} />
               </Route>
               {/* Policies: HR manages (policy.manage); everyone reads the ones meant for them (policy.read) */}
               <Route element={<ProtectedRoute permission="policy.manage" />}>

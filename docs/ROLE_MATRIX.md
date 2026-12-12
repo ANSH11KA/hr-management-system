@@ -53,6 +53,8 @@ reaching only the public routes.
 | /announcements | 10 | 10 | 10 | 3 | 3 | 3 | 0 |
 | /attendance | 13 | 13 | 5 | 12 | 8 | 8 | 0 |
 | /auth | 8 | 8 | 8 | 8 | 8 | 8 | 6 |
+| /awards | 8 | 8 | 8 | 2 | 2 | 2 | 0 |
+| /celebrations | 2 | 2 | 1 | 2 | 2 | 2 | 0 |
 | /dashboard | 5 | 5 | 4 | 5 | 5 | 5 | 0 |
 | /dscs | 4 | 4 | 0 | 4 | 4 | 4 | 0 |
 | /employee-drafts | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
@@ -124,6 +126,7 @@ for team views, a profile or `leave.org.read`.
 - `POST /dscs/:dscId/decline`
 - `POST /dscs/:dscId/return`
 - `GET /dashboard/me`
+- `PUT /celebrations/me`
 
 ## /access
 
@@ -180,6 +183,26 @@ for team views, a profile or `leave.org.read`.
 | POST | `/auth/password-reset/request` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | POST | `/auth/password-reset/confirm` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | POST | `/auth/change-password` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+
+## /awards
+
+| Method | Path | HR | HR, no employee profile | Manager | Employee | Employee + organization.department.manage | No token |
+|---|---|---|---|---|---|---|---|
+| GET | `/awards/current` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/awards/employee/:employeeId` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| GET | `/awards` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| GET | `/awards/employees` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| POST | `/awards` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| PUT | `/awards/:id` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| POST | `/awards/:id/withdraw` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+| GET | `/awards/:id/history` | ✓ | ✓ | 403 | 403 | 403 | 401 |
+
+## /celebrations
+
+| Method | Path | HR | HR, no employee profile | Manager | Employee | Employee + organization.department.manage | No token |
+|---|---|---|---|---|---|---|---|
+| GET | `/celebrations` | ✓ | ✓ | ✓ | ✓ | ✓ | 401 |
+| PUT | `/celebrations/me` | ✓ | 403 | ✓ | ✓ | ✓ | 401 |
 
 ## /dashboard
 

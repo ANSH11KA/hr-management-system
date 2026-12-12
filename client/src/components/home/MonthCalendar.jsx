@@ -4,10 +4,11 @@ import { TAGS, kindsByDay, shiftMonth } from "./calendarUtils";
 
 // Month calendar of the Home dashboard. Each day: its number, the present
 // count for past days (small, muted), and one lettered tag per kind of
-// item (H holiday, A announcement, T important task); the letter carries
+// item (H holiday, A announcement, T important task, B birthday, W work
+// anniversary); the letter carries
 // the meaning, never the colour alone. Today: accent border. Selected day:
 // soft accent background and a dark ring. Every day is a button.
-const ORDER = ["holiday", "announcement", "task", "meeting"];
+const ORDER = ["holiday", "announcement", "task", "meeting", "birthday", "anniversary"];
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -104,7 +105,7 @@ export default function MonthCalendar({ month, onMonth, calendar, today, selecte
         {cells}
       </div>
       <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-muted">
-        {["holiday", "announcement", "task"].map((kind) => (
+        {["holiday", "announcement", "task", "birthday", "anniversary"].map((kind) => (
           <span key={kind} className="flex items-center gap-1">
             <span className={`grid h-4 min-w-4 place-items-center rounded-[3px] px-0.5 text-[10px] font-bold ${TAGS[kind].className}`} aria-hidden="true">
               {TAGS[kind].letter}

@@ -31,6 +31,8 @@ const adminLinks = [
   ["/payroll", "Payroll", ["payroll.manage", "payroll.approve", "salary.read", "salary.manage"], "pay"],
   ["/announcements", "Announcements", ["announcement.manage"], "updates"],
   ["/policies", "Company Policies", ["policy.manage"], "updates"],
+  // Added with celebrations and awards (2026-12-12): award.manage, HR by default.
+  ["/awards", "Awards", ["award.manage"], "updates"],
   ["/performance", "Performance Reviews", ["performance.hr.manage", "performance.review.finalise"], "performance"],
   ["/hr-performance", "Monthly Ratings", ["performance.hr.manage"], "performance"],
   ["/access/roles", "Roles", ["role.read"], "access"],
